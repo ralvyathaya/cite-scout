@@ -80,7 +80,7 @@
     "wrangler": "4.154.0"
   },
   "overrides": {
-    "minimatch": "^11.0.8",
+    "minimatch": "^11.0.10",
     "@esbuild-kit/core-utils": {
       "esbuild": "0.25.12"
     }
