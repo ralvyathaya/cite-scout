@@ -1,3 +1,4 @@
+import { legacyPlan } from '../../src/shared/plans';
 import { expect, test, type Page } from '@playwright/test';
 import type { V2ProjectPayload, V2QuestionsPayload, V2Observation } from '../../src/shared/v2';
 import type { RequestContext } from '../../src/shared/evidence';
@@ -159,14 +160,29 @@ async function workspace(page: Page, data = project) {
     await route.fulfill({ json: body });
   });
 }
-test('signs out through the real auth endpoint without sending empty JSON', async ({ page }) => {
+test('shows the signed-in account and reveals sign out only inside the account menu', async ({
+  page,
+}) => {
   await workspace(page);
+  await page.route('**/api/me', (route) =>
+    route.fulfill({ json: { data: { user: { email: 'owner@example.test' } } } }),
+  );
   await page.route('**/api/auth/sign-out', (route) => route.continue());
   await page.goto('/app/overview');
   if (await page.getByRole('button', { name: 'Open navigation' }).isVisible())
     await page.getByRole('button', { name: 'Open navigation' }).click();
+  await expect(page.getByText('owner@example.test', { exact: true })).toBeVisible();
+  const account = page.getByRole('button', { name: 'Account', exact: true });
+  const signOut = page.getByRole('menuitem', { name: 'Sign out', exact: true });
+  await expect(signOut).toHaveCount(0);
+  await account.focus();
+  await page.keyboard.press('Enter');
+  await expect(signOut).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(account).toBeFocused();
+  await account.click();
   const finished = page.waitForResponse('**/api/auth/sign-out');
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await signOut.click();
   const response = await finished;
   expect(await response.json()).toEqual({ success: true });
   expect(response.status()).toBe(200);
@@ -230,6 +246,7 @@ test('staging owner onboarding saves a project without launching a legacy baseli
   await page.getByLabel('Company name', { exact: true }).fill('CedarFlow');
   await expect(page.getByLabel('Company domain', { exact: true })).toHaveValue('cedarflow.example');
   await page.getByLabel('Competitor 1 name', { exact: true }).fill('Rival');
+  await page.getByRole('button', { name: 'Continue to prompts' }).click();
   for (let index = 1; index <= 3; index++)
     await page
       .getByLabel(`Buyer question ${String(index)}`)
@@ -241,12 +258,12 @@ test('staging owner onboarding saves a project without launching a legacy baseli
   await expect(
     page.getByRole('link', { name: 'Review monitoring settings', exact: true }),
   ).toBeVisible();
-  await page.getByText('Monitoring details', { exact: true }).click();
+  await page.getByRole('button', { name: 'Monitoring details', exact: true }).click();
   await expect(page.getByRole('heading', { name: /Monitoring setup/ })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Configure engines', exact: true })).toBeVisible();
   await expect(page.getByText(/Legacy Perplexity workspace/)).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Monitor Prompts', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Monitor Prompts', exact: true })).toHaveCount(0);
   await expect(
     page.getByText('Save monitoring engines and configuration in Settings.'),
   ).toBeVisible();
@@ -309,14 +326,17 @@ test('a new account starts with a website and saves setup without enrollment or 
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByLabel('Company name', { exact: true }).fill('CedarFlow');
   await page.getByLabel('Competitor 1 name', { exact: true }).fill('Rival');
+  await page.getByRole('button', { name: 'Continue to prompts' }).click();
   for (let index = 1; index <= 3; index++)
     await page
       .getByLabel(`Buyer question ${String(index)}`)
       .fill(`Which scheduling tools suit marketing team ${String(index)}?`);
+  await page.getByRole('button', { name: 'Back to brand' }).click();
   await page.getByRole('button', { name: 'Back to website', exact: true }).click();
   await expect(website).toHaveValue('https://www.cedarflow.example/features');
   await page.getByRole('button', { name: 'Set up manually', exact: true }).click();
   await expect(page.getByLabel('Company name', { exact: true })).toHaveValue('CedarFlow');
+  await page.getByRole('button', { name: 'Continue to prompts' }).click();
   await page.getByRole('button', { name: 'Review project', exact: true }).click();
   await expect(page.getByText(/Save your project without starting a check/)).toBeVisible();
   await page.getByRole('button', { name: 'Create project', exact: true }).click();
@@ -328,7 +348,7 @@ test('a new account starts with a website and saves setup without enrollment or 
   await page.getByRole('button', { name: 'Review project', exact: true }).click();
   await page.getByRole('button', { name: 'Create project', exact: true }).click();
   await expect(page).toHaveURL(/\/app\/overview$/);
-  await expect(page.getByRole('button', { name: 'Monitor Prompts', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Monitor Prompts', exact: true })).toHaveCount(0);
   expect(payloads).toHaveLength(2);
   expect(payloads[0]).toEqual(payloads[1]);
   expect(requests).toEqual([]);
@@ -339,18 +359,25 @@ test('a new account starts with a website and saves setup without enrollment or 
 test('an existing subscription requests monitoring only after the final setup confirmation', async ({
   page,
 }) => {
-  await workspace(page, { ...project, project: null });
+  const initial = {
+    ...project,
+    project: null,
+    plan: { ...legacyPlan, interval: 'month' as const },
+  };
+  await workspace(page, initial);
   const scans: unknown[] = [];
-  await page.route('**/api/v2/project', (route) =>
-    route.fulfill({
+  let created = false;
+  await page.route('**/api/v2/project', async (route) => {
+    const creating = route.request().method() === 'POST';
+    if (creating) created = true;
+    await route.fulfill({
       json: {
-        data:
-          route.request().method() === 'POST'
-            ? { projectId: 'project' }
-            : { ...project, project: null },
+        data: creating
+          ? { projectId: 'project' }
+          : { ...initial, project: created ? project.project : null },
       },
-    }),
-  );
+    });
+  });
   await page.route('**/api/v2/scans', async (route) => {
     scans.push(route.request().postDataJSON());
     await route.fulfill({
@@ -363,6 +390,7 @@ test('an existing subscription requests monitoring only after the final setup co
   await page.getByRole('button', { name: 'Set up manually', exact: true }).click();
   await page.getByLabel('Company name', { exact: true }).fill('CedarFlow');
   await page.getByLabel('Competitor 1 name', { exact: true }).fill('Rival');
+  await page.getByRole('button', { name: 'Continue to prompts' }).click();
   for (let index = 1; index <= 3; index++)
     await page
       .getByLabel(`Buyer question ${String(index)}`)
@@ -370,10 +398,10 @@ test('an existing subscription requests monitoring only after the final setup co
   await page.getByRole('button', { name: 'Review baseline', exact: true }).click();
   expect(scans).toEqual([]);
   await page.getByRole('button', { name: 'Run my baseline', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('Synthetic monitoring unavailable.');
+  await expect(page).toHaveURL('/app/questions');
+  await expect(page.getByText('Synthetic monitoring unavailable.')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Review your first check' })).toHaveCount(0);
   expect(scans).toEqual([{ mode: 'today' }]);
-  await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await expect(page.getByLabel('Company name', { exact: true })).toHaveValue('CedarFlow');
 });
 
 test('automatic onboarding fills an editable draft and preserves edits before explicit project creation', async ({
@@ -427,25 +455,27 @@ test('automatic onboarding fills an editable draft and preserves edits before ex
   await expect(page.getByLabel('Company name', { exact: true })).toHaveValue('CedarFlow');
   await expect(page.getByLabel('Company domain', { exact: true })).toHaveAttribute('readonly', '');
   await expect(page.getByLabel('Competitor 1 name', { exact: true })).toHaveValue('Rival');
+  await page.screenshot({ path: testInfo.outputPath('onboarding-suggested.png'), fullPage: true });
+  await page.getByText('Why these suggestions?', { exact: true }).click();
+  await expect(
+    page.getByText(syntheticOnboardingSuggestion.draft.brandEvidence, { exact: false }),
+  ).toBeVisible();
+  await page.getByText('Why these suggestions?', { exact: true }).click();
+  await page.getByLabel('Company name', { exact: true }).fill('Edited CedarFlow');
+  await page.getByLabel('Competitor 1 name', { exact: true }).fill('Chosen Rival');
+  await page.getByRole('button', { name: 'Continue to prompts' }).click();
   await expect(page.getByLabel('Buyer question 1')).toHaveValue(
     syntheticOnboardingSuggestion.draft.questions[0]?.text ?? '',
   );
-  await page.screenshot({ path: testInfo.outputPath('onboarding-suggested.png'), fullPage: true });
-  await page.getByText('Why these suggestions?', { exact: true }).click();
-  await expect(page.getByText(/Brand evidence from the homepage/)).toBeVisible();
-  await page
-    .getByRole('dialog', { name: 'Why these suggestions?' })
-    .getByRole('button', { name: 'Close', exact: true })
-    .click();
-  await page.getByLabel('Company name', { exact: true }).fill('Edited CedarFlow');
-  await page.getByLabel('Competitor 1 name', { exact: true }).fill('Chosen Rival');
   await page
     .getByLabel('Buyer question 1')
     .fill('Which onboarding tools fit a remote marketing team?');
+  await page.getByRole('button', { name: 'Back to brand' }).click();
   await page.getByRole('button', { name: 'Back to website', exact: true }).click();
   await page.getByRole('button', { name: 'Suggest setup', exact: true }).click();
   await expect(page.getByLabel('Company name', { exact: true })).toHaveValue('Edited CedarFlow');
   expect(suggestions).toHaveLength(1);
+  await page.getByRole('button', { name: 'Continue to prompts' }).click();
   await page.getByRole('button', { name: 'Review project', exact: true }).click();
   expect(saves).toEqual([]);
   expect(scans).toEqual([]);
@@ -484,13 +514,14 @@ test('staging owner reviews onboarding from an empty draft without saving over t
   await expect(page.getByRole('link', { name: 'Review onboarding', exact: true })).toHaveCount(0);
   await page.goto('/app/onboarding?review=1');
   await expect(page).toHaveURL(/\/app\/onboarding\?review=1$/);
-  await expect(page.getByText('Staging onboarding review', { exact: true })).toBeVisible();
+  await expect(page.getByText('Staging onboarding review.', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Website to monitor', { exact: true })).toHaveValue('');
   await page.getByLabel('Website to monitor', { exact: true }).fill('cedarflow.example');
   await page.getByRole('button', { name: 'Suggest setup', exact: true }).click();
   await expect(page.getByLabel('Company name', { exact: true })).toHaveValue('CedarFlow');
   expect(suggestionInput).toMatchObject({ review: true, website: 'cedarflow.example' });
   await page.getByLabel('Company name', { exact: true }).fill('Review only brand');
+  await page.getByRole('button', { name: 'Continue to prompts' }).click();
   await page.getByRole('button', { name: 'Review project', exact: true }).click();
   await page.screenshot({
     path: testInfo.outputPath('onboarding-review-ready.png'),
@@ -591,6 +622,7 @@ test('changed onboarding websites receive a distinct suggestion request without 
   await page.getByRole('button', { name: 'Back to website', exact: true }).click();
   await page.getByLabel('Website to monitor', { exact: true }).fill('other.example');
   await page.getByRole('button', { name: 'Suggest setup', exact: true }).click();
+  await page.getByRole('button', { name: 'Start new draft' }).click();
   await expect(page.getByLabel('Company domain', { exact: true })).toHaveValue('other.example');
   await expect(page.getByLabel('Company name', { exact: true })).toHaveValue('CedarFlow');
   expect(ids).toHaveLength(2);
@@ -617,7 +649,7 @@ test('clipboard rejection produces immediate retryable feedback', async ({ page 
   );
   await page.goto('/app/questions/question?observation=answer');
   await page.getByRole('button', { name: 'Copy evidence link' }).click();
-  await expect(page.getByRole('alert')).toHaveText('Clipboard permission denied');
+  await expect(page.getByText('Clipboard permission denied', { exact: true })).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Copy evidence link' })).toBeEnabled();
 });
 test('missing clipboard support offers an accessible error', async ({ page }) => {
@@ -627,7 +659,9 @@ test('missing clipboard support offers an accessible error', async ({ page }) =>
   );
   await page.goto('/app/questions/question?observation=answer');
   await page.getByRole('button', { name: 'Copy evidence link' }).click();
-  await expect(page.getByRole('alert')).toHaveText('Clipboard is unavailable in this browser.');
+  await expect(
+    page.getByText('Clipboard is unavailable in this browser.', { exact: true }),
+  ).toBeInViewport();
 });
 test('pause remains unchanged after a delayed failure', async ({ page }) => {
   await workspace(page);
@@ -652,7 +686,7 @@ test('pause remains unchanged after a delayed failure', async ({ page }) => {
   await expect(page.getByRole('menuitem', { name: 'Pause', exact: true })).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('table').getByText('Active', { exact: true })).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveText('Could not update question.');
+  await expect(page.getByText('Could not update question.', { exact: true })).toBeInViewport();
 });
 for (const status of ['completed', 'partial', 'failed', 'deferred'])
   test(`reports the durable ${status} scan outcome`, async ({ page }) => {
@@ -698,7 +732,7 @@ test('archive retains question context after failure', async ({ page }) => {
   await page.goto('/app/questions');
   await page.getByRole('button', { name: 'Manage prompt: ' + question.text }).click();
   await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('Archive unavailable. Try again.');
+  await expect(page.getByText('Archive unavailable. Try again.', { exact: true })).toBeInViewport();
   await expect(page.getByRole('rowheader', { name: question.text, exact: true })).toBeVisible();
 });
 test('consumed trial never offers another free baseline', async ({ page }) => {
@@ -724,7 +758,8 @@ test('unpaid checkout return does not unlock monitoring', async ({ page }) => {
     }),
   );
   await page.goto('/app/settings?checkout=complete');
-  await expect(page.getByText(/Subscription: unpaid/)).toBeVisible();
+  await expect(page).toHaveURL('/app/billing?checkout=complete');
+  await expect(page.getByRole('heading', { name: 'unpaid' })).toBeVisible();
   if ((page.viewportSize()?.width ?? 1440) < 1024)
     await page.getByRole('button', { name: 'Open navigation' }).click();
   await page
@@ -741,8 +776,8 @@ test('account deletion preserves confirmation after a verification failure', asy
       json: { error: { message: 'Subscription could not be verified.' } },
     }),
   );
-  await page.goto('/app/settings');
-  await page.getByText('Delete account permanently', { exact: true }).click();
+  await page.goto('/app/settings#account');
+  await expect(page.getByRole('heading', { name: 'Delete account permanently' })).toBeVisible();
   await page.getByLabel('Type DELETE', { exact: true }).fill('DELETE');
   await page
     .getByRole('checkbox', {
@@ -750,7 +785,9 @@ test('account deletion preserves confirmation after a verification failure', asy
     })
     .check();
   await page.getByRole('button', { name: 'Delete account', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('Subscription could not be verified.');
+  await expect(
+    page.getByText('Subscription could not be verified.', { exact: true }),
+  ).toBeInViewport();
   await expect(page.getByLabel('Type DELETE', { exact: true })).toHaveValue('DELETE');
 });
 for (const width of [320, 390, 1440])
@@ -787,3 +824,38 @@ for (const width of [320, 390, 1440])
       fullPage: true,
     });
   });
+
+test('required setup blocks direct links and keyboard navigation until setup is complete', async ({
+  page,
+}) => {
+  await workspace(page, { ...project, project: null, plan: null, enrolled: false, canScan: false });
+  const monitoringReads: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/api/v2/geo/') || request.url().includes('/api/billing/'))
+      monitoringReads.push(request.url());
+  });
+  await page.goto('/app/observations/answer?planId=pro&interval=year');
+  await expect(page).toHaveURL('/app/onboarding?planId=pro&interval=year');
+  const setup = page.getByRole('dialog', { name: 'Which website do you want to check?' });
+  await expect(setup.getByRole('heading')).toBeFocused();
+  await expect(page.getByRole('navigation', { name: 'Application' })).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Escape');
+  await expect(setup).toBeVisible();
+  for (let index = 0; index < 7; index++) {
+    await page.keyboard.press('Tab');
+    expect(await setup.evaluate((dialog) => dialog.contains(document.activeElement))).toBe(true);
+  }
+  await page.reload();
+  await expect(setup).toBeVisible();
+  await setup.getByLabel('Website to monitor').fill('first.example');
+  await setup.getByRole('button', { name: 'Set up manually' }).click();
+  await page.getByLabel('Company name').fill('Original brand');
+  await page.getByRole('button', { name: 'Back to website' }).click();
+  await page.getByLabel('Website to monitor').fill('second.example');
+  await page.getByRole('button', { name: 'Set up manually' }).click();
+  await page.getByRole('button', { name: 'Start new draft' }).click();
+  await expect(page.getByLabel('Company name')).toHaveValue('');
+  await expect(page.getByLabel('Company domain')).toHaveValue('second.example');
+  expect(monitoringReads).toEqual([]);
+});

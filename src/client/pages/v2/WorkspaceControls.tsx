@@ -2,6 +2,7 @@ import { useId, useState, type ReactElement, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { cn } from '../../lib/utils';
 import {
   Dialog,
   DialogContent,
@@ -17,6 +18,7 @@ export function WorkspaceModal({
   children,
   footer,
   wide = false,
+  contentClassName,
   open,
   onOpenChange,
 }: {
@@ -26,6 +28,7 @@ export function WorkspaceModal({
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  contentClassName?: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -33,11 +36,15 @@ export function WorkspaceModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent
-        className={`workspace-theme workspace-modal flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden bg-card p-0 ${wide ? 'sm:max-w-[960px]' : 'sm:max-w-[560px]'}`}
+        className={cn(
+          'workspace-theme workspace-modal flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden bg-card p-0',
+          wide ? 'sm:max-w-[960px]' : 'sm:max-w-[560px]',
+          contentClassName,
+        )}
         {...(description ? {} : { 'aria-describedby': undefined })}
       >
         <header className="min-w-0 shrink-0 break-words border-b px-5 py-4 pr-14">
-          <DialogTitle className="break-words text-lg font-medium leading-6">{title}</DialogTitle>
+          <DialogTitle className="break-words text-xl font-semibold leading-7">{title}</DialogTitle>
           {description && (
             <DialogDescription className="mt-1 break-words text-sm leading-5">
               {description}
@@ -46,7 +53,7 @@ export function WorkspaceModal({
         </header>
         <div className="min-h-0 overflow-y-auto overscroll-contain p-5">{children}</div>
         {footer && (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-5 py-4">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t bg-background px-5 py-4">
             {footer}
           </div>
         )}
@@ -64,17 +71,19 @@ export function ChoiceButtons({
   value,
   onChange,
   options,
+  className,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   options: readonly Choice[];
+  className?: string;
 }) {
   return (
     <div
       role="group"
       aria-label={label}
-      className="flex min-w-0 flex-wrap gap-1 rounded-lg border bg-card p-1"
+      className={cn('flex min-w-0 flex-wrap gap-1 rounded-lg border bg-card p-1', className)}
     >
       {options.map((option) => (
         <Button

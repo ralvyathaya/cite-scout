@@ -123,6 +123,7 @@ test('discovers scheduled uncertainty and follows operator settlement without pa
   await expect(progress).toBeHidden();
   await page.keyboard.press('Enter');
   await expect(progress).toBeVisible();
+  await page.getByText('Check details', { exact: true }).click();
   await expect(page.getByText('SUBMISSION_LEASE_EXPIRED').first()).toBeVisible();
   run.status = 'failed';
   run.completedAt = new Date().toISOString();

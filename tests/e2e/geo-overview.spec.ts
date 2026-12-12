@@ -95,7 +95,7 @@ test('workspace index exposes monitoring, quota reason and original proof', asyn
   page,
 }, testInfo) => {
   await page.goto('/app');
-  await expect(page.getByRole('heading', { name: 'Visibility & action overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Monitor Prompts' })).toBeDisabled();
   await expect(page.getByText('Daily observation limit reached.')).toBeVisible();
   await expect(page.getByText(prompt, { exact: true }).last()).toBeVisible();

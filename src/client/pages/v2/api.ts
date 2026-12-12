@@ -45,21 +45,28 @@ export async function api<T>(
 export function useResource<T>(
   path: string | null,
   poll: boolean | ((data: T) => boolean) = false,
-): { data: T | null; error: Error | null; loading: boolean; reload: () => Promise<void> } {
+): {
+  data: T | null;
+  error: Error | null;
+  loading: boolean;
+  reload: () => Promise<void>;
+  refresh: () => Promise<T | null>;
+} {
   const [result, setResult] = useState<{
     path: string | null;
     data: T | null;
     error: Error | null;
   }>({ path: null, data: null, error: null });
   const generation = useRef(0);
-  const reload = useCallback(async () => {
-    if (!path) return;
+  const refresh = useCallback(async () => {
+    if (!path) return null;
     const current = ++generation.current;
     try {
       const value = await api<T>(path);
       if (current === generation.current) {
         setResult({ path, data: value, error: null });
       }
+      return value;
     } catch (reason) {
       if (current === generation.current)
         setResult((previous) => ({
@@ -67,8 +74,12 @@ export function useResource<T>(
           data: previous.path === path ? previous.data : null,
           error: reason instanceof Error ? reason : new Error('Could not load data.'),
         }));
+      return null;
     }
   }, [path]);
+  const reload = useCallback(async () => {
+    await refresh();
+  }, [refresh]);
   useEffect(() => {
     const counter = generation;
     void reload();
@@ -101,6 +112,7 @@ export function useResource<T>(
     error: result.path === path ? result.error : null,
     loading: path !== null && result.path !== path,
     reload,
+    refresh,
   };
 }
 export function emitEvent(

@@ -28,10 +28,9 @@ test('disabled Claude is hidden in settings, legacy capabilities are safe, and f
   page,
 }) => {
   await workspace(page, false, true);
-  await page.goto('/app/settings');
+  await page.goto('/app/settings#monitoring');
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Edit monitoring', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Edit monitoring configuration' })).toBeVisible();
+  await expect(page.getByRole('form', { name: 'Monitoring configuration' })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Claude Web Search API' })).toHaveCount(0);
   await expect(page.getByText('4 of 4 engine slots selected.')).toBeVisible();
   const openai = page.getByRole('checkbox', { name: 'OpenAI Web Search API', exact: true });
@@ -49,18 +48,16 @@ test('enabled Claude shares four slots and cancelling keeps the saved selection'
   page,
 }) => {
   const { writes } = await workspace(page, true, false, true);
-  await page.goto('/app/settings');
-  await page.getByRole('button', { name: 'Edit monitoring', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Edit monitoring configuration' });
-  const claude = dialog.getByRole('checkbox', { name: 'Claude Web Search API', exact: true });
-  const openai = dialog.getByRole('checkbox', { name: 'OpenAI Web Search API', exact: true });
+  await page.goto('/app/settings#monitoring');
+  const form = page.getByRole('form', { name: 'Monitoring configuration' });
+  const claude = form.getByRole('checkbox', { name: 'Claude Web Search API', exact: true });
+  const openai = form.getByRole('checkbox', { name: 'OpenAI Web Search API', exact: true });
   await expect(claude).toBeChecked();
   await expect(openai).toBeDisabled();
   await claude.uncheck();
   await openai.check();
   await expect(claude).toBeDisabled();
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Edit monitoring', exact: true }).click();
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(claude).toBeChecked();
   await expect(openai).not.toBeChecked();
   expect(writes).toEqual([]);

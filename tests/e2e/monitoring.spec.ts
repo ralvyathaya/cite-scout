@@ -208,9 +208,9 @@ for (const count of [0, 1, 3]) {
         .getByRole('button', { name: '7 days', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
     if (count === 0) {
-      await expect(
-        page.getByText('No eligible daily samples for this metric.', { exact: false }),
-      ).toBeVisible();
+      const chart = page.getByRole('region', { name: 'Visibility over time' });
+      await expect(chart.getByText('No answers in this scope')).toBeVisible();
+      await expect(chart.getByRole('link', { name: 'Review monitoring prompts' })).toBeVisible();
       await expect(page.locator('.recharts-line-dot')).toHaveCount(0);
     } else {
       await expect(
@@ -219,13 +219,25 @@ for (const count of [0, 1, 3]) {
         }),
       ).toBeVisible();
       await expect(page.locator('.recharts-line-dot')).toHaveCount(count);
-      await expect(page.getByText('One daily result is available.', { exact: false })).toHaveCount(
+      await expect(page.getByText('More checks needed for a trend')).toHaveCount(
         count === 1 ? 1 : 0,
       );
       if (count === 3) {
         const path = await page.locator('.recharts-line-curve').getAttribute('d');
         expect(path?.match(/L/g)?.length).toBe(1);
         expect(path?.match(/M/g)?.length).toBe(2);
+        if ((page.viewportSize()?.width ?? 1440) >= 1024) {
+          const ticks = page.locator('svg text').filter({ hasText: /^\d{1,2} Oct$/u });
+          await expect(ticks).toHaveCount(5);
+          await page.getByRole('button', { name: /Metric & series/ }).click();
+          await page
+            .getByRole('group', { name: 'Date labels' })
+            .getByRole('button', { name: 'Daily' })
+            .click();
+          await page.keyboard.press('Escape');
+          await expect(ticks).toHaveCount(8);
+          await expect(page.locator('.recharts-line-dot')).toHaveCount(count);
+        }
       }
       await page.getByRole('button', { name: /Metric & series/ }).click();
       await page.getByRole('radio', { name: /^Series 2/ }).check();
@@ -234,6 +246,9 @@ for (const count of [0, 1, 3]) {
       await expect(page.getByRole('img', { name: /0 of 1 eligible daily samples/ })).toBeVisible();
     }
     await page.getByRole('button', { name: 'Measurement details', exact: true }).click();
+    await expect(page.getByText('First eligible answer per UTC day')).toBeVisible();
+    await expect(page.getByText('Different prompt versions,', { exact: false })).toBeHidden();
+    await page.getByText('View methodology', { exact: true }).click();
     await expect(page.getByText('Different prompt versions,', { exact: false })).toBeVisible();
     expect(requests.filter((path) => !path.startsWith('GET '))).toEqual([]);
     await page.evaluate(() => {

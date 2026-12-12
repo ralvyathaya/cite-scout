@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { GeoCapture, GeoRequestContext } from './geo';
+import type { GeoCapture, GeoEngine, GeoRequestContext } from './geo';
 import type { GeoClassification } from './geo-analysis';
 import type { GeoActionScope } from './geo-actions';
 export const geoMeasurementVersion = 'geo-measurement-1';
@@ -43,6 +43,11 @@ export interface GeoDailySample {
   observationId: string;
   analysisId: string | null;
   capturedAt: string;
+}
+export interface GeoEngineMentions {
+  engine: GeoEngine;
+  mentions: number;
+  samples: number;
 }
 export type GeoOutcome = 'improved' | 'unchanged' | 'worsened' | 'inconclusive';
 export interface GeoMetricComparison {

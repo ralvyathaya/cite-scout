@@ -38,15 +38,73 @@ test('dashboard keeps monitoring and all four summaries above the desktop fold',
     await expect(page.getByRole('button', { name: 'Monitor Prompts' })).toBeInViewport();
     for (const label of [
       'Saved observations',
-      'Classification coverage',
+      'Brand mentions',
       'Work to review',
       'Evidence freshness',
     ]) {
       await expect(page.getByText(label, { exact: true })).toBeInViewport();
     }
-    await expect(page.getByText('Latest capture in the selected scope')).toBeInViewport();
+    await expect(page.getByRole('heading', { name: 'Performance by engine' })).toBeVisible();
+    const chart = await page.getByRole('region', { name: 'Visibility over time' }).boundingBox();
+    const engines = await page.getByRole('region', { name: 'Performance by engine' }).boundingBox();
+    expect(chart).not.toBeNull();
+    expect(engines).not.toBeNull();
+    expect(chart?.height).toBe(engines?.height);
+    const table = page.getByRole('table', { name: 'Priority work' });
+    await expect(table.getByRole('columnheader', { name: 'Evidence' })).toBeVisible();
+    await expect(table.getByRole('link', { name: 'View task' }).first()).toHaveAttribute(
+      'href',
+      /\/app\/playbook\/[^/]+$/u,
+    );
     await expect(page.getByText('1. Choose answer engines')).not.toBeVisible();
   }
+});
+
+test('header search and notifications open saved workspace items', async ({ page }) => {
+  await page.goto('/app/overview?fixture=1');
+  const search = page.getByRole('button', { name: 'Search workspace' });
+  await search.click();
+  const dialog = page.getByRole('dialog', { name: 'Search workspace' });
+  const query = dialog.getByRole('searchbox');
+  await expect(query).toBeFocused();
+  await query.fill('rival.example');
+  await dialog.getByRole('link', { name: /^Rival/ }).click();
+  await expect(page).toHaveURL(/\/app\/competitors\?q=Rival$/);
+
+  const bell = page.getByRole('button', { name: 'Notifications' });
+  await bell.click();
+  const notifications = page.getByRole('dialog', { name: 'Notifications' });
+  await notifications
+    .getByRole('link', { name: /Monitoring completed/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/app\/overview\?geoRun=/);
+  await expect(notifications).toBeHidden();
+});
+
+test('a workspace without a paid plan shows one billing action and keeps usage in details', async ({
+  page,
+}) => {
+  const fixture = new GeoFixtureWorkspace();
+  await page.route('**/api/v2/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace('/api/v2', '') + url.search;
+    let data = await fixture.request(path);
+    if (path === '/geo/allowance')
+      data = { ...(data as object), enabled: false, reason: 'PAID_ACCESS_REQUIRED' };
+    await route.fulfill({ json: { data } });
+  });
+  await page.goto('/app/overview');
+  const reason = page.getByText('Paid plan required for new checks', { exact: true });
+  await expect(reason).toHaveCount(1);
+  const plans = page.getByRole('link', { name: 'View plans', exact: true });
+  await expect(plans).toHaveAttribute('href', '/app/billing');
+  await expect(plans).toHaveAttribute('data-variant', 'default');
+  await expect(page.getByRole('button', { name: 'Monitor Prompts', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Checks used', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Monitoring details', exact: true }).click();
+  const details = page.getByRole('dialog', { name: 'Monitoring details', exact: true });
+  await expect(details.getByText('Checks used', { exact: true })).toBeVisible();
 });
 
 test('overview filters do not silently change the scope of a new monitoring check', async ({
@@ -72,7 +130,7 @@ test('overview filters do not silently change the scope of a new monitoring chec
   await expect(page.getByRole('button', { name: 'Remove Perplexity filter' })).toBeVisible();
   expect(submitted).toEqual([]);
   await page.getByRole('button', { name: 'Monitor Prompts', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('Synthetic check intercepted');
+  await expect(page.getByText('Synthetic check intercepted')).toBeInViewport();
   expect(submitted).toHaveLength(1);
   expect(submitted[0]).toMatchObject({
     engines: ['perplexity', 'google_aio', 'chatgpt_search', 'bing_copilot'],
@@ -94,7 +152,7 @@ for (const state of ['new owner', 'quota reached', 'inactive prompts'] as const)
       let data = await fixture.request(path);
       if (path === '/project') {
         const project = data as V2ProjectPayload;
-        project.internalTestAccess = true;
+        project.internalTestAccess = state !== 'new owner';
         project.canScan = false;
         if (state === 'inactive prompts' && project.project) {
           project.project.brandName = 'CedarFlow'.repeat(12);
@@ -119,7 +177,9 @@ for (const state of ['new owner', 'quota reached', 'inactive prompts'] as const)
       await route.fulfill({ json: { data } });
     });
     await page.goto('/app/overview');
-    await expect(page.getByRole('button', { name: 'Monitor Prompts' })).toBeDisabled();
+    if (state === 'new owner')
+      await expect(page.getByRole('button', { name: 'Monitor Prompts' })).toHaveCount(0);
+    else await expect(page.getByRole('button', { name: 'Monitor Prompts' })).toBeDisabled();
     if ((page.viewportSize()?.width ?? 1440) < 1024) {
       await page.getByRole('button', { name: 'Open navigation' }).click();
       const drawer = page.getByRole('dialog', { name: 'Workspace navigation' });
@@ -148,7 +208,9 @@ for (const state of ['new owner', 'quota reached', 'inactive prompts'] as const)
     );
     await page.getByRole('button', { name: 'Refresh saved evidence' }).click();
     await expect(
-      page.getByText(state === 'new owner' ? 'No saved answer' : 'Prompt sent to provider').first(),
+      state === 'new owner'
+        ? page.getByRole('heading', { name: 'Get started with monitoring' })
+        : page.getByText('Prompt sent to provider').first(),
     ).toBeVisible();
     expect(paidCalls).toBe(0);
     expect(
@@ -160,3 +222,40 @@ for (const state of ['new owner', 'quota reached', 'inactive prompts'] as const)
     });
   });
 }
+
+test('initial monitoring defaults can be saved without editing or launching a check', async ({
+  page,
+}) => {
+  const fixture = new GeoFixtureWorkspace();
+  let configured = false;
+  const writes: string[] = [];
+  await page.route('**/api/v2/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.slice('/api/v2'.length);
+    if (request.method() !== 'GET') {
+      writes.push(path);
+      if (path === '/geo/settings') configured = true;
+    }
+    const data = await fixture.request(path, request.postDataJSON() ?? undefined, request.method());
+    await route.fulfill({
+      json: {
+        data:
+          path === '/geo/settings'
+            ? {
+                ...(data as object),
+                configured,
+                engines: ['perplexity'],
+                dailyEnabled: false,
+              }
+            : data,
+      },
+    });
+  });
+  await page.goto('/app/settings#monitoring');
+  const save = page.getByRole('button', { name: 'Save monitoring settings', exact: true });
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(page.getByText('Monitoring settings saved', { exact: true })).toBeInViewport();
+  await expect(save).toBeDisabled();
+  expect(writes).toEqual(['/geo/settings']);
+});

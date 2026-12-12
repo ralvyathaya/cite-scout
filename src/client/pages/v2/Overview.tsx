@@ -1,14 +1,18 @@
 import { useState } from 'react';
-import { ArrowRight, CheckCircle2, CircleAlert, FileSearch, RefreshCw } from 'lucide-react';
+import { ArrowRight, CheckCircle2, FileSearch, RefreshCw } from 'lucide-react';
 import { Link, Navigate, useOutletContext, useSearchParams } from 'react-router';
 import { Button } from '../../components/ui/button';
+import { Badge } from '../../components/ui/badge';
 import { api, useResource } from './api';
 import { RunProgress, type WorkspaceContext } from './Workspace';
 import type { V2ObservationPayload, V2QuestionsPayload } from '../../../shared/v2';
 import type { GeoSettings } from '../../../shared/geo';
 import { GeoOverview } from './GeoWorkspace';
+import { WorkspaceHeading, WorkspaceMetric } from './WorkspaceHeading';
+import { usesLegacyMonitoring } from '../../lib/monitoring-activity';
+import { notify } from '../../lib/notify';
 
-const box = 'rounded-xl border bg-card p-5 shadow-sm';
+const box = 'min-w-0 rounded-lg border bg-card p-4 sm:p-[18px]';
 const time = (at: string | null) =>
   at
     ? new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -18,18 +22,10 @@ export function V2Overview() {
   const { data } = useOutletContext<WorkspaceContext>();
   const settings = useResource<GeoSettings>('/geo/settings');
   if (settings.loading) return <p role="status">Loading monitoring configuration…</p>;
-  return settings.data?.configured === true || data.internalTestAccess ? (
-    <GeoOverview />
+  return !usesLegacyMonitoring(data, settings.data?.configured) ? (
+    <GeoOverview monitoringSettings={settings} />
   ) : (
     <>
-      <p className="text-xs text-muted-foreground">
-        {data.enrolled || data.canScan || data.trial
-          ? 'Your saved Perplexity answers and monitoring history. '
-          : 'Your project is ready. Configure engines and review monitoring access. '}
-        <Link className="text-primary underline" to="/app/settings">
-          Configure monitoring
-        </Link>
-      </p>
       {settings.error && (
         <p role="alert" className="text-sm text-destructive">
           {settings.error.message}
@@ -47,8 +43,6 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
   const [selected, setSelected] = useState<string | null>(null);
   const [params, setParams] = useSearchParams();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<Error | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const questions = rows.data?.questions.filter((q) => q.enabled && !q.archivedAt) ?? [];
   const selectedRow =
     questions.find((q) => q.id === selected) ?? questions.find((q) => q.latest) ?? questions[0];
@@ -79,20 +73,16 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
   const inspect = questions.filter((q) => q.needsAttention || q.delta?.changed);
   async function start() {
     setBusy(true);
-    setError(null);
-    setMessage(null);
     try {
       const result = await api<{ runId: string }>('/scans', {
         mode: data.canScan ? 'today' : 'baseline',
       });
       sessionStorage.setItem('citescout-run', result.runId);
       setParams({ run: result.runId });
-      setMessage(
-        'Check requested. Current daily checks reuse an existing run for today when one is already available.',
-      );
+      notify('info', 'Monitoring check requested');
       await Promise.all([rows.reload(), context.reload()]);
     } catch (e) {
-      setError(e instanceof Error ? e : new Error('Could not start monitoring.'));
+      notify('error', 'Could not start monitoring', e instanceof Error ? e.message : 'Try again.');
     } finally {
       setBusy(false);
     }
@@ -100,17 +90,7 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
   return (
     <section className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-xs font-medium text-muted-foreground">
-            {data.project.brandName} · {data.project.canonicalDomain}
-          </p>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-            Visibility & action overview
-          </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Track changes. Review original evidence. Decide what to improve next.
-          </p>
-        </div>
+        <WorkspaceHeading title="Overview" />
         <div className="max-w-sm space-y-2">
           <Button
             onClick={() => void start()}
@@ -128,19 +108,13 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
           </p>
         </div>
       </div>
-      {[error, rows.error].filter(Boolean).map((e, i) => (
-        <p
-          key={i}
-          role="alert"
-          className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive"
-        >
-          {e?.message}
-        </p>
-      ))}
-      {message && (
-        <p role="status" className="rounded-lg border bg-muted/30 p-3 text-sm">
-          {message}
-        </p>
+      {rows.error && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
+          <p role="alert">{rows.error.message}</p>
+          <Button variant="outline" size="sm" onClick={() => void rows.reload()}>
+            Retry saved answers
+          </Button>
+        </div>
       )}
       {runId && <RunProgress id={runId} />}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
@@ -150,98 +124,137 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
       {rows.loading ? (
         <p role="status">Loading your observations…</p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {[
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {(
             [
-              'Brand match',
-              summary?.available
-                ? `${String(Math.round((summary.brandMatched / summary.available) * 100))}%`
-                : '—',
-              summary
-                ? `${String(summary.brandMatched)} of ${String(summary.available)} available answers`
-                : 'Answer summary unavailable',
-            ],
-            [
-              'Answer coverage',
-              summary ? `${String(summary.available)} / ${String(summary.tracked)}` : '—',
-              'Active prompts with a saved answer',
-            ],
-            [
-              'Comparable changes',
-              summary ? `${String(summary.changed)} / ${String(summary.comparable)}` : '—',
-              'Changes among comparable prompt pairs',
-            ],
-            [
-              'Observation allowance',
-              `${String(data.usage.month)} / ${String(data.usage.monthlyLimit)}`,
-              `This month · ${String(data.usage.today)} / ${String(data.usage.dailyLimit)} today`,
-            ],
-          ].map(([label, value, note]) => (
-            <div key={label} className={box}>
-              <p className="text-xs text-muted-foreground">{label}</p>
-              <p className="mt-3 text-3xl font-semibold tabular-nums tracking-tight">{value}</p>
-              <p className="mt-2 text-xs text-muted-foreground">{note}</p>
-            </div>
+              [
+                'Brand match',
+                summary?.available
+                  ? `${String(Math.round((summary.brandMatched / summary.available) * 100))}%`
+                  : '—',
+                summary
+                  ? `${String(summary.brandMatched)} of ${String(summary.available)} available answers`
+                  : 'Answer summary unavailable',
+              ],
+              [
+                'Answer coverage',
+                summary ? `${String(summary.available)} / ${String(summary.tracked)}` : '—',
+                'Active prompts with a saved answer',
+              ],
+              [
+                'Comparable changes',
+                summary ? `${String(summary.changed)} / ${String(summary.comparable)}` : '—',
+                'Changes among comparable prompt pairs',
+              ],
+              [
+                'Observation allowance',
+                `${String(data.usage.month)} / ${String(data.usage.monthlyLimit)}`,
+                `This month · ${String(data.usage.today)} / ${String(data.usage.dailyLimit)} today`,
+              ],
+            ] as const
+          ).map(([label, value, description]) => (
+            <WorkspaceMetric key={label} label={label} value={value} description={description} />
           ))}
         </div>
       )}
-      <div className="grid gap-5 xl:grid-cols-[1.45fr_1fr]">
-        <section className={`${box} space-y-4`}>
-          <div className="flex flex-wrap justify-between gap-2">
-            <h2 className="font-semibold">Changes worth investigating</h2>
+      <div className="grid gap-4">
+        <section
+          className="min-w-0 overflow-hidden rounded-lg border bg-card"
+          aria-labelledby="legacy-priority-title"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5">
+            <h2 id="legacy-priority-title">Changes worth investigating</h2>
             <Link to="/app/questions" className="text-xs font-medium text-primary">
               All prompts →
             </Link>
           </div>
-          {rows.loading ? (
-            <p role="status" className="text-sm">
-              Loading changes…
-            </p>
-          ) : rows.error ? (
-            <p className="text-sm text-muted-foreground">
-              Changes are unavailable. Reload to try again.
-            </p>
-          ) : inspect.length === 0 ? (
-            <div className="flex gap-3 rounded-lg bg-muted/30 p-4">
-              <CheckCircle2
-                className="mt-0.5 size-5 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <div>
-                <p className="text-sm font-medium">
-                  {summary?.available
-                    ? 'No flagged changes in the latest checks'
-                    : 'Your baseline starts here'}
-                </p>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  {summary?.available
-                    ? 'Inspect saved answers below. Comparable changes need matching measurement context.'
-                    : 'Monitor your prompts to capture answers and start building an evidence history.'}
-                </p>
-              </div>
-            </div>
-          ) : (
-            inspect.slice(0, 4).map((q) => (
-              <Link
-                key={q.id}
-                to={`/app/questions/${q.id}${q.latest ? `?observation=${q.latest.id}` : ''}`}
-                className="flex items-start gap-3 rounded-lg border p-3 hover:bg-muted/30"
-              >
-                <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden="true" />
-                <div>
-                  <p className="text-sm font-medium">{q.text}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {q.delta?.summary ??
-                      q.latestAttempt?.failureCode ??
-                      (q.stale
-                        ? 'Saved answer is stale. Inspect its capture date.'
-                        : 'Inspect this check before drawing a conclusion.')}
-                  </p>
-                </div>
-              </Link>
-            ))
-          )}
-          <details className="border-t pt-3 text-xs leading-relaxed text-muted-foreground">
+          <table
+            className="overview-priority-table w-full table-fixed text-left text-sm"
+            aria-labelledby="legacy-priority-title"
+          >
+            <thead className="border-t">
+              <tr>
+                <th scope="col" className="w-[38%] px-4 py-2.5">
+                  Finding
+                </th>
+                <th scope="col" className="w-[32%] px-4 py-2.5">
+                  Evidence
+                </th>
+                <th scope="col" className="w-[16%] px-4 py-2.5">
+                  Status
+                </th>
+                <th scope="col" className="w-[14%] px-4 py-2.5">
+                  Action
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.loading || rows.error || !inspect.length ? (
+                <tr>
+                  <td colSpan={4} className="p-4">
+                    {rows.loading ? (
+                      <p role="status">Loading changes…</p>
+                    ) : rows.error ? (
+                      <p className="text-muted-foreground">
+                        Changes are unavailable. Reload to try again.
+                      </p>
+                    ) : (
+                      <div className="flex gap-3 rounded-md bg-muted/45 p-3">
+                        <CheckCircle2
+                          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <div>
+                          <p className="font-medium">
+                            {summary?.available
+                              ? 'No flagged changes in the latest checks'
+                              : 'Your baseline starts here'}
+                          </p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {summary?.available
+                              ? 'Inspect saved answers below. Comparable changes need matching measurement context.'
+                              : 'Monitor your prompts to capture answers and start building an evidence history.'}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ) : (
+                inspect.slice(0, 4).map((q) => (
+                  <tr key={q.id} className="border-t align-top">
+                    <th scope="row" className="break-words px-4 py-2.5 font-medium">
+                      {q.text}
+                    </th>
+                    <td
+                      data-label="Evidence"
+                      className="break-words px-4 py-2.5 text-muted-foreground"
+                    >
+                      {q.delta?.summary ??
+                        q.latestAttempt?.failureCode ??
+                        (q.stale
+                          ? 'Saved answer is stale. Inspect its capture date.'
+                          : 'Review the saved check.')}
+                    </td>
+                    <td data-label="Status" className="px-4 py-2.5">
+                      <Badge variant="warning" className="rounded-sm">
+                        Needs review
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <Link
+                        to={`/app/questions/${q.id}${q.latest ? `?observation=${q.latest.id}` : ''}`}
+                        className="text-xs font-medium text-primary hover:underline"
+                      >
+                        View check ↗
+                      </Link>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+          <details className="border-t px-4 py-3 text-xs leading-relaxed text-muted-foreground">
             <summary className="cursor-pointer font-medium text-foreground">
               How these summaries work
             </summary>
@@ -271,10 +284,10 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
             </div>
           </div>
           <Link
-            to="/app/settings"
+            to="/app/settings#monitoring"
             className="inline-flex items-center gap-2 text-xs font-medium text-primary"
           >
-            Review project & plan <ArrowRight className="size-3" aria-hidden="true" />
+            Configure monitoring <ArrowRight className="size-3" aria-hidden="true" />
           </Link>
         </section>
       </div>
