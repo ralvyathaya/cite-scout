@@ -1,28 +1,27 @@
 import { ChevronRight } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
-import { answerQuery, answerReturnTo } from '../../lib/answer-navigation';
+import { answerParent } from '../../lib/answer-navigation';
 
-export function WorkspaceBreadcrumb({ activePage }: { activePage: string }) {
+export function WorkspaceBreadcrumb({
+  activePage,
+  workspaceName = 'Workspace',
+}: {
+  activePage: string;
+  workspaceName?: string;
+}) {
   const location = useLocation();
   const detail = /^\/app\/observations\/[^/]+$/u.test(location.pathname);
   const legacy = /^\/app\/questions\/[^/]+$/u.test(location.pathname);
-  const origin = answerReturnTo(location.state);
-  const answers = origin?.startsWith('/app/observations')
-    ? origin
-    : `/app/observations${location.search ? `?${answerQuery(new URLSearchParams(location.search))}` : ''}`;
-  const parts: { label: string; to?: string; mobileHidden?: boolean }[] = detail
-    ? [
-        { label: 'Monitoring', to: '/app/questions', mobileHidden: true },
-        { label: 'Answers', to: answers },
-        { label: 'Answer details' },
-      ]
+  const parent = detail ? answerParent(location.state, new URLSearchParams(location.search)) : null;
+  const parts: { label: string; to?: string; mobileHidden?: boolean }[] = parent
+    ? [{ label: workspaceName, mobileHidden: true }, parent, { label: 'Answer details' }]
     : legacy
       ? [
           { label: 'Monitoring', to: '/app/questions', mobileHidden: true },
           { label: 'Prompts', to: '/app/questions' },
           { label: 'Previous answers' },
         ]
-      : [{ label: 'Workspace', mobileHidden: true }, { label: activePage }];
+      : [{ label: workspaceName, mobileHidden: true }, { label: activePage }];
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 text-sm">
       <ol className="flex min-w-0 items-center gap-2 sm:gap-3">
@@ -33,7 +32,7 @@ export function WorkspaceBreadcrumb({ activePage }: { activePage: string }) {
           >
             {index > 0 && (
               <ChevronRight
-                className={`size-3 shrink-0 text-muted-foreground ${index === 1 ? 'hidden sm:block' : ''}`}
+                className={`size-3 shrink-0 text-muted-foreground ${parts[index - 1]?.mobileHidden || (parent && index === parts.length - 1) ? 'hidden sm:block' : ''}`}
                 aria-hidden="true"
               />
             )}
@@ -43,7 +42,7 @@ export function WorkspaceBreadcrumb({ activePage }: { activePage: string }) {
               </Link>
             ) : (
               <span
-                className="truncate font-medium"
+                className={`truncate font-medium ${parent && index === parts.length - 1 ? 'sr-only sm:not-sr-only' : ''}`}
                 aria-current={index === parts.length - 1 ? 'page' : undefined}
               >
                 {part.label}

@@ -19,10 +19,12 @@ export function FeedbackButton({
   children,
   className,
   ariaLabel,
+  support = false,
 }: {
   children: ReactNode;
   className?: string;
   ariaLabel?: string;
+  support?: boolean;
 }) {
   const formId = useId();
   const { pathname } = useLocation();
@@ -39,11 +41,19 @@ export function FeedbackButton({
 
   return (
     <WorkspaceModal
-      title={submitted ? 'Thanks for your feedback' : 'Tell us what you think'}
+      title={
+        submitted
+          ? 'Thanks for your feedback'
+          : support
+            ? 'Help & feedback'
+            : 'Tell us what you think'
+      }
       description={
         submitted
           ? undefined
-          : 'Bug, idea, or anything else — send it directly to the CiteScout team.'
+          : support
+            ? 'Ask a question, report an issue, or share an idea.'
+            : 'Bug, idea, or anything else — send it directly to the CiteScout team.'
       }
       trigger={
         <Button
@@ -155,13 +165,15 @@ export function FeedbackButton({
             </p>
           )}
           <fieldset disabled={busy} className="space-y-2">
-            <legend className="mb-2 text-sm font-medium">What kind of feedback?</legend>
+            <legend className="mb-2 text-sm font-medium">
+              {support ? 'Topic' : 'What kind of feedback?'}
+            </legend>
             <div className="flex flex-wrap gap-2">
               {(
                 [
                   ['bug', 'Bug', Bug],
                   ['idea', 'Idea', Lightbulb],
-                  ['other', 'Other', MessageSquare],
+                  ['other', support ? 'Question or other' : 'Other', MessageSquare],
                 ] as const
               ).map(([value, label, Icon]) => (
                 <label key={value} className="cursor-pointer">
@@ -232,8 +244,10 @@ export function FeedbackButton({
             />
           </label>
           <p className="text-xs leading-5 text-muted-foreground">
-            Sent to {feedbackRecipient} with your current app page and account ID. Please leave out
-            passwords, API keys and payment details.
+            {support
+              ? 'Your message includes your current app page and account ID.'
+              : `Sent to ${feedbackRecipient} with your current app page and account ID.`}{' '}
+            Please leave out passwords, API keys and payment details.
           </p>
         </form>
       )}

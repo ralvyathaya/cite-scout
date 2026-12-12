@@ -109,6 +109,7 @@ it('freezes daily trend evidence, exposes sample counts, and prevents another te
   expect(trend.samples.find((sample) => sample.metric === 'mention')?.observationId).toBe(
     first.observation.id,
   );
+  expect(trend.samples.find((sample) => sample.metric === 'mention')?.engine).toBe('perplexity');
   const prepared = vi.spyOn(env.DB, 'prepare');
   try {
     await readGeoTrends(env, owner.userId, {}, at);

@@ -3,6 +3,7 @@ import {
   metricValues,
   measurementCohort,
   dailySamples,
+  mentionsByEngine,
   compareSamples,
   compareCohortSamples,
 } from '../../src/domain/geo-measurement';
@@ -53,6 +54,24 @@ const row = (
     brandPresence: 'absent',
     brandStance: 'not_applicable',
   },
+});
+it('summarizes only eligible frozen brand mention samples for each engine', async () => {
+  const absent = row('absent');
+  const present = row('present', '2026-10-12T09:00:00Z');
+  present.analysis.brandPresence = 'present';
+  const other = row('other');
+  other.context.engine = 'google_aio';
+  other.context.surface = 'google_ai_overview';
+  other.context.collector = 'dataforseo_standard';
+  const rows = [absent, present, other];
+  const samples = await dailySamples(rows, 'trend');
+  expect(mentionsByEngine(rows, samples)).toEqual(
+    expect.arrayContaining([
+      { engine: 'perplexity', mentions: 1, samples: 2 },
+      { engine: 'google_aio', mentions: 0, samples: 1 },
+    ]),
+  );
+  expect(mentionsByEngine([], samples)).toEqual([]);
 });
 it('excludes uncertain/partial data and unavailable linkage rather than converting them into zero', () => {
   const valid = row('valid');

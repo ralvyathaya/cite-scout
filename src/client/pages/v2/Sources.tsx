@@ -13,7 +13,7 @@ import { geoSurfaces, type GeoEngine, type GeoObservation } from '../../../share
 import type { GeoSourceOpportunity } from '../../../shared/geo-actions';
 import type { WorkspaceContext } from './Workspace';
 import { ApiError, api, useResource } from './api';
-import { WorkspaceHeading } from './WorkspaceHeading';
+import { WorkspaceHeading, WorkspaceMetric } from './WorkspaceHeading';
 import { ActiveFilters, ChoiceButtons, ChoiceList, WorkspaceModal } from './WorkspaceControls';
 
 const field = 'h-10 min-w-0 max-w-full rounded-lg border bg-card px-2 text-sm';
@@ -270,9 +270,9 @@ export function GeoSources() {
     <WorkspaceModal
       title="Sources filters"
       trigger={
-        <Button variant="outline">
+        <Button variant="outline" className="max-[379px]:size-11 max-[379px]:px-0">
           <SlidersHorizontal className="size-4" aria-hidden="true" />
-          Filters
+          <span className="max-[379px]:sr-only">Filters</span>
         </Button>
       }
       open={filtersOpen}
@@ -309,7 +309,7 @@ export function GeoSources() {
           >
             Cancel
           </Button>
-          <Button onClick={applyFilters}>Apply</Button>
+          <Button onClick={applyFilters}>Apply filters</Button>
         </>
       }
     >
@@ -375,7 +375,10 @@ export function GeoSources() {
   const returnTo = location.pathname + location.search;
   return (
     <section className="space-y-3">
-      <WorkspaceHeading title="Sources">
+      <WorkspaceHeading
+        title="Sources"
+        description="See which pages and domains appear in saved AI answers."
+      >
         <Popover>
           <PopoverTrigger asChild>
             <Button variant="ghost" size="icon" aria-label="About source counts">
@@ -389,7 +392,7 @@ export function GeoSources() {
           </PopoverContent>
         </Popover>
       </WorkspaceHeading>
-      <nav aria-label="Sources views" className="flex gap-5 border-b text-sm">
+      <nav aria-label="Sources views" className="workspace-tabs">
         {['pages', 'domains'].map((tab) => {
           const next = new URLSearchParams(params);
           next.delete('page');
@@ -401,32 +404,72 @@ export function GeoSources() {
               key={tab}
               to={`/app/sources${next.size ? `?${next}` : ''}`}
               aria-current={tab === view ? 'page' : undefined}
-              className={`-mb-px border-b-2 px-1 py-2.5 font-medium ${tab === view ? 'border-primary' : 'border-transparent text-muted-foreground'}`}
             >
               {tab === 'pages' ? 'Pages' : 'Domains'}
             </Link>
           );
         })}
       </nav>
-      <div className="monitoring-toolbar flex flex-wrap items-center gap-2 rounded-t-xl border border-b-0 bg-card p-3">
-        <label className="relative min-w-0 flex-1 basis-48">
-          <Search
-            className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"
-            aria-hidden="true"
+      {sources.data && !sources.error && (
+        <div className="grid grid-cols-3 gap-2 sm:gap-3 sm:[&>div]:p-3">
+          <WorkspaceMetric compact label="Pages" value={sources.data.length} />
+          <WorkspaceMetric
+            compact
+            label="Domains"
+            value={new Set(sources.data.map((source) => sourceHost(source.url))).size}
           />
-          <span className="sr-only">Search sources</span>
-          <input
-            className={`${field} w-full pl-9`}
-            placeholder="Search pages or domains…"
-            value={search}
-            maxLength={500}
-            onChange={(event) => {
-              update('q', event.target.value, true);
-            }}
+          <WorkspaceMetric
+            compact
+            label="Referenced pages"
+            value={sources.data.filter((source) => source.answerReferences > 0).length}
           />
-        </label>
+        </div>
+      )}
+      <div className="monitoring-toolbar flex flex-wrap items-center gap-2 rounded-t-xl border border-b-0 bg-card px-3 py-2">
+        <div className="flex min-w-0 flex-1 basis-full items-center gap-2 md:basis-48">
+          <label className="relative min-w-0 flex-1 basis-48">
+            <Search
+              className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span className="sr-only">Search sources</span>
+            <input
+              className={`${field} w-full pl-9`}
+              placeholder="Search pages or domains…"
+              value={search}
+              maxLength={500}
+              onChange={(event) => {
+                update('q', event.target.value, true);
+              }}
+            />
+          </label>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                aria-label="Refresh saved sources"
+                size="icon"
+                variant="ghost"
+                disabled={refreshing || sources.loading}
+                onClick={() => {
+                  setRefreshing(true);
+                  cache.clear();
+                  void sources.reload().finally(() => {
+                    setRefreshing(false);
+                  });
+                }}
+              >
+                <RefreshCw
+                  className={`size-4 ${refreshing ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Refresh saved sources</TooltipContent>
+          </Tooltip>
+        </div>
         <ChoiceButtons
           label="Period"
+          className="max-[379px]:gap-0 max-[379px]:p-0.5 max-[379px]:[&_button]:px-2"
           value={days}
           onChange={(value) => {
             update('days', value);
@@ -434,29 +477,6 @@ export function GeoSources() {
           options={['7', '14', '30'].map((value) => ({ value, label: `${value} days` }))}
         />
         {filterDialog}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              aria-label="Refresh saved sources"
-              size="icon"
-              variant="ghost"
-              disabled={refreshing || sources.loading}
-              onClick={() => {
-                setRefreshing(true);
-                cache.clear();
-                void sources.reload().finally(() => {
-                  setRefreshing(false);
-                });
-              }}
-            >
-              <RefreshCw
-                className={`size-4 ${refreshing ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Refresh saved sources</TooltipContent>
-        </Tooltip>
 
         <ActiveFilters
           items={[

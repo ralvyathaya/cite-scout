@@ -25,7 +25,10 @@ async function selectFilter(page: Page, label: string, value: string) {
   if (label === 'Group by') {
     await dialog
       .getByRole('group', { name: 'Group by', exact: true })
-      .getByRole('button', { name: value === 'group' ? 'Prompt group' : 'None', exact: true })
+      .getByRole('button', {
+        name: value === 'group' ? 'Prompt group' : 'No grouping',
+        exact: true,
+      })
       .click();
   } else {
     await dialog

@@ -156,9 +156,9 @@ test('comparison pagination and answer navigation preserve period, engine, promp
     page.getByRole('link', { name: 'Back to Competitors', exact: true }),
   ).toHaveAttribute('href', origin);
   const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb', exact: true });
-  await expect(breadcrumb.getByRole('link', { name: 'Answers', exact: true })).toHaveAttribute(
+  await expect(breadcrumb.getByRole('link', { name: 'Competitors', exact: true })).toHaveAttribute(
     'href',
-    `/app/observations?days=14&engine=perplexity&promptId=${encodeURIComponent(promptId)}&cursor=older`,
+    origin,
   );
   await page.getByRole('link', { name: 'Back to Competitors', exact: true }).click();
   await expect(page).toHaveURL(origin);

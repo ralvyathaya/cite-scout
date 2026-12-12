@@ -64,7 +64,10 @@ for (const interval of ['month', 'year'] as const) {
       const request = page.waitForRequest('**/api/billing/checkout');
       await page.getByRole('button', { name: `Choose ${plan.name}`, exact: true }).click();
       expect((await request).postDataJSON()).toEqual({ planId: plan.id, interval });
-      await expect(page.getByRole('alert')).toContainText('Test checkout unavailable.');
+      const toast = page.getByText('Checkout unavailable', { exact: true });
+      await expect(toast).toBeInViewport();
+      await expect(page.locator('main').getByText('Checkout unavailable')).toHaveCount(0);
+      await expect(page.getByText('Your selection', { exact: true })).toBeVisible();
       expect(mutations).toHaveLength(1);
     });
   }
@@ -97,7 +100,9 @@ test('a subscriber can open the billing portal before project setup without moni
   });
   const payload = (await new GeoFixtureWorkspace().request('/project')) as V2ProjectPayload;
   await page.route('**/api/v2/project', (route) =>
-    route.fulfill({ json: { data: { ...payload, project: null } } }),
+    route.fulfill({
+      json: { data: { ...payload, project: null, plan: { ...publicPlans[0], interval: 'month' } } },
+    }),
   );
   const apiCalls: { path: string; method: string }[] = [];
   page.on('request', (request) => {
@@ -212,4 +217,70 @@ test('legacy subscribers keep Perplexity monitoring with saved multi-engine sett
   await page.getByRole('button', { name: 'Monitor Prompts', exact: true }).click();
   expect((await request).postDataJSON()).toEqual({ mode: 'today' });
   await expect(page.getByRole('alert').first()).toContainText('Synthetic legacy check stopped.');
+});
+
+test('only the clicked plan loads and the checkout toast can be dismissed and retried', async ({
+  page,
+}) => {
+  await billingWorkspace(page, {
+    plansEnabled: true,
+    checkoutOptions: publicPlans.map((plan) => ({
+      planId: plan.id,
+      interval: 'year',
+      available: true,
+    })),
+  });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let attempts = 0;
+  await page.route('**/api/billing/checkout', async (route) => {
+    attempts++;
+    await pending;
+    await route.fulfill({
+      status: 502,
+      json: {
+        error: { code: 'CHECKOUT_UNAVAILABLE', message: 'Checkout is temporarily unavailable.' },
+      },
+    });
+  });
+  await page.goto('/app/billing?planId=pro&interval=year');
+  const choose = page.getByRole('button', { name: 'Choose Pro', exact: true });
+  await choose.click();
+  await expect(page.getByRole('button', { name: 'Opening checkout…' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Choose Starter' })).toBeDisabled();
+  release();
+  const toast = page.getByText('Checkout unavailable', { exact: true });
+  await expect(toast).toBeInViewport();
+  await page.getByRole('button', { name: 'Close toast' }).click();
+  await expect(toast).toHaveCount(0);
+  await choose.click();
+  await expect(toast).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Annual', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(attempts).toBe(2);
+});
+
+test('successful checkout only redirects after an explicit plan selection', async ({ page }) => {
+  await billingWorkspace(page, {
+    plansEnabled: true,
+    checkoutOptions: [{ planId: 'growth', interval: 'month', available: true }],
+  });
+  let submitted: unknown;
+  await page.route('**/api/billing/checkout', async (route) => {
+    submitted = route.request().postDataJSON();
+    await route.fulfill({ json: { data: { url: 'https://billing.example.test/checkout' } } });
+  });
+  await page.route('https://billing.example.test/checkout', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<h1>Synthetic checkout</h1>' }),
+  );
+  await page.goto('/app/billing?planId=growth&interval=month');
+  await expect(page.getByText('Your selection')).toBeVisible();
+  expect(submitted).toBeUndefined();
+  await page.getByRole('button', { name: 'Choose Growth', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Synthetic checkout' })).toBeVisible();
+  expect(submitted).toEqual({ planId: 'growth', interval: 'month' });
 });

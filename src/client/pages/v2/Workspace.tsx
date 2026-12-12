@@ -1,19 +1,24 @@
 import { useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
 import {
-  BarChart3,
+  LayoutDashboard,
+  Radar,
+  ScanSearch,
   ListChecks,
-  Stethoscope,
-  CheckSquare,
-  Globe,
+  Link2,
   Users,
   CreditCard,
   Settings,
   Menu,
   LogOut,
-  LifeBuoy,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  UserRound,
 } from 'lucide-react';
+import { DropdownMenu } from 'radix-ui';
 import {
   Link,
+  NavigationType,
   Navigate,
   Outlet,
   useNavigate,
@@ -21,12 +26,13 @@ import {
   useParams,
   useSearchParams,
   useLocation,
+  useNavigationType,
 } from 'react-router';
 import { Button } from '../../components/ui/button';
 import { BrandLogo } from '../../components/BrandLogo';
+import { BrandAvatar } from '../../components/brand-icons';
 import { FeedbackButton } from '../../components/FeedbackButton';
 import { WorkspaceHeading } from './WorkspaceHeading';
-import { WorkspaceModal } from './WorkspaceControls';
 import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
 import {
@@ -50,7 +56,11 @@ import {
 import { SourceIcon } from '../../components/SourceIdentity';
 import { WorkspaceBreadcrumb } from './WorkspaceBreadcrumb';
 import { MonitoringNavigation } from './MonitoringNavigation';
-import { normalizeDomain } from '../../../domain/normalization';
+import { WorkspaceSearch, WorkspaceNotifications } from './WorkspaceTools';
+import { normalizeDomain, normalizeText } from '../../../domain/normalization';
+import { usesLegacyMonitoring } from '../../lib/monitoring-activity';
+import { notify } from '../../lib/notify';
+import { usePageTitle } from '../../use-page-title';
 import type { OnboardingSuggestion } from '../../../shared/onboarding';
 import type { GeoSettings } from '../../../shared/geo';
 import type {
@@ -87,17 +97,23 @@ function Failure({ error }: { error: Error | null }) {
   ) : null;
 }
 function useAction(reload?: () => Promise<void>) {
+  const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  async function run(work: () => Promise<unknown>) {
+  async function run(work: () => Promise<unknown>, errorTitle?: string) {
+    if (pending.current) return;
+    pending.current = true;
     setBusy(true);
     setError(null);
     try {
       await work();
       await reload?.();
     } catch (e) {
-      setError(e instanceof Error ? e : new Error('Request failed.'));
+      const failure = e instanceof Error ? e : new Error('Request failed.');
+      if (errorTitle) notify('error', errorTitle, failure.message);
+      else setError(failure);
     } finally {
+      pending.current = false;
       setBusy(false);
     }
   }
@@ -106,26 +122,161 @@ function useAction(reload?: () => Promise<void>) {
 export function V2Shell() {
   const fixture = fixtureMode();
   const resource = useResource<V2ProjectPayload>('/project', true);
+  const account = useResource<{ user?: { email?: string } }>(
+    resource.data && !fixture.requested ? '/api/me' : null,
+  );
   const navigate = useNavigate();
   const action = useAction();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { pathname, search } = useLocation();
-  const navigation = [
-    { label: 'Overview', path: '/app/overview', Icon: BarChart3, group: 'Workspace' },
-    { label: 'Monitoring', path: '/app/questions', Icon: ListChecks },
-    { label: 'Sources', path: '/app/sources', Icon: Globe },
-    { label: 'Diagnoses', path: '/app/diagnoses', Icon: Stethoscope, group: 'Improve' },
-    { label: 'Action Playbook', path: '/app/playbook', Icon: CheckSquare },
+  const { pathname, search, hash } = useLocation();
+  const navigationType = useNavigationType();
+  const main = useRef<HTMLElement>(null);
+  const previousPath = useRef(pathname);
+  const params = new URLSearchParams(search);
+  const workspaceLinks = [
+    { label: 'Overview', path: '/app/overview', Icon: LayoutDashboard },
+    { label: 'Monitoring', path: '/app/questions', Icon: Radar },
+    { label: 'Sources', path: '/app/sources', Icon: Link2 },
     { label: 'Competitors', path: '/app/competitors', Icon: Users },
-    { label: 'Billing & usage', path: '/app/billing', Icon: CreditCard, group: 'Account' },
-    { label: 'Settings', path: '/app/settings', Icon: Settings },
+    { label: 'Diagnoses', path: '/app/diagnoses', Icon: ScanSearch },
+    { label: 'Action Playbook', path: '/app/playbook', Icon: ListChecks },
   ];
+  const accountLinks = [
+    { label: 'Settings', path: '/app/settings', Icon: Settings },
+    { label: 'Billing & usage', path: '/app/billing', Icon: CreditCard },
+  ];
+  const email = account.data?.user?.email;
+  const project = resource.data?.project;
+  const plan = resource.data?.plan;
+  const usage = resource.data?.usage;
+  const monthlyPercent =
+    usage && usage.monthlyLimit > 0 ? Math.round((100 * usage.month) / usage.monthlyLimit) : null;
   const monitoring = ['/app/questions', '/app/observations', '/app/trends'].some(
     (path) => pathname === path || pathname.startsWith(`${path}/`),
   );
   const activePage = monitoring
-    ? 'Monitoring'
-    : (navigation.find((item) => pathname.startsWith(item.path))?.label ?? 'Project setup');
+    ? pathname.startsWith('/app/observations/')
+      ? 'Answer details'
+      : pathname.startsWith('/app/observations')
+        ? 'Answers'
+        : pathname.startsWith('/app/trends')
+          ? 'Trends'
+          : pathname.startsWith('/app/questions/')
+            ? 'Previous answers'
+            : 'Prompts'
+    : ([...workspaceLinks, ...accountLinks].find((item) => pathname.startsWith(item.path))?.label ??
+      'Project setup');
+  usePageTitle(/^\/app\/playbook\/[^/]+/u.test(pathname) ? 'Action brief' : activePage);
+  useEffect(() => {
+    if (previousPath.current === pathname) return;
+    previousPath.current = pathname;
+    if (!hash) {
+      if (navigationType !== NavigationType.Pop) window.scrollTo({ top: 0, behavior: 'instant' });
+      main.current?.focus({ preventScroll: true });
+    }
+  }, [pathname, hash, navigationType]);
+  const signOut = (inline = false) =>
+    action.run(
+      async () => {
+        if (fixture.requested) {
+          leaveFixture();
+          return;
+        }
+        const response = await fetch('/api/auth/sign-out', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        if (!response.ok) throw new Error('Please try again.');
+        sessionStorage.removeItem('citescout-run');
+        await navigate('/', { replace: true });
+      },
+      inline ? undefined : 'Could not sign out',
+    );
+  if (resource.error instanceof ApiError && resource.error.status === 401)
+    return <Navigate to={`/login${billingSelectionQuery(params)}`} replace />;
+  const context = resource.data
+    ? ({ data: resource.data, reload: resource.reload } satisfies WorkspaceContext)
+    : null;
+  if (!context) {
+    return (
+      <main id="main" className="workspace-theme mx-auto max-w-lg space-y-4 px-5 py-12">
+        <BrandLogo />
+        {resource.loading ? (
+          <p role="status">Loading your workspace…</p>
+        ) : (
+          <>
+            {fixture.requested && <p>Fixture workspace — synthetic data · no provider calls</p>}
+            <Failure error={resource.error} />
+            <Button onClick={fixture.requested ? leaveFixture : () => void resource.reload()}>
+              {fixture.requested ? 'Exit fixture' : 'Retry'}
+            </Button>
+          </>
+        )}
+      </main>
+    );
+  }
+  const route = pathname.replace(/\/+$/u, '').toLowerCase();
+  const isOnboarding = route === '/app/onboarding';
+  const billingBeforeSetup =
+    route === '/app/billing' && (Boolean(plan) || params.get('checkout') === 'complete');
+  if (!project && !isOnboarding && !billingBeforeSetup)
+    return <Navigate to={`/app/onboarding${billingSelectionQuery(params)}`} replace />;
+  if (isOnboarding)
+    return (
+      <Outlet
+        context={{
+          ...context,
+          refreshProject: resource.refresh,
+          signOut: () => signOut(true),
+          signingOut: action.busy,
+          signOutError: action.error,
+        }}
+      />
+    );
+  if (!project && billingBeforeSetup) {
+    return (
+      <div className="workspace-theme min-h-svh bg-background">
+        <header className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-8">
+          <BrandLogo />
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline">
+              <Link to="/app/onboarding">Continue setup</Link>
+            </Button>
+            <Button variant="ghost" onClick={() => void signOut()} disabled={action.busy}>
+              Sign out
+            </Button>
+          </div>
+        </header>
+        <main id="main" className="mx-auto max-w-[1440px] px-4 py-5 sm:px-8">
+          <Outlet context={context} />
+        </main>
+      </div>
+    );
+  }
+  const navItem =
+    'flex min-h-11 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sidebar-ring';
+  const navColors = 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground';
+  function renderNavLink({ label, path, Icon }: (typeof workspaceLinks)[number], height: string) {
+    const current =
+      pathname === path ||
+      pathname.startsWith(`${path}/`) ||
+      (label === 'Monitoring' && monitoring);
+    return (
+      <Link
+        key={path}
+        to={path}
+        onClick={() => {
+          setMobileOpen(false);
+        }}
+        aria-current={current ? 'page' : undefined}
+        className={`${navItem} ${height} ${current ? 'bg-sidebar-accent font-medium text-foreground' : navColors}`}
+      >
+        <Icon className="size-[18px] shrink-0" aria-hidden="true" />
+        {label}
+      </Link>
+    );
+  }
   const sidebar = (
     <>
       <Link
@@ -133,100 +284,130 @@ export function V2Shell() {
         onClick={() => {
           setMobileOpen(false);
         }}
-        className="flex h-16 shrink-0 items-center border-b px-5"
+        className="flex h-10 shrink-0 items-center rounded-md px-2"
         aria-label="CiteScout home"
       >
-        <BrandLogo />
+        <BrandLogo className="[&_img]:size-7 [&_span]:text-xl" />
       </Link>
       <Link
         to="/app/settings"
         onClick={() => {
           setMobileOpen(false);
         }}
-        className="mx-4 mb-1 mt-4 flex items-center gap-3 rounded-lg border bg-card p-3 transition-colors hover:border-sidebar-ring/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring"
+        className="flex min-h-[54px] shrink-0 items-center gap-2.5 rounded-md border bg-card p-2.5 transition-colors hover:border-sidebar-ring/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring"
       >
-        <span
-          className="flex size-9 shrink-0 items-center justify-center rounded-md bg-sidebar-accent text-sm font-semibold text-sidebar-accent-foreground"
-          aria-hidden="true"
-        >
-          {resource.data?.project?.brandName.slice(0, 2).toUpperCase() ?? 'CS'}
-        </span>
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-semibold">
-            {resource.data?.project?.brandName ?? 'Your workspace'}
+        <BrandAvatar
+          neutral
+          name={project?.brandName ?? 'CiteScout'}
+          domain={project?.canonicalDomain ?? 'cite-scout.com'}
+        />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium leading-5">
+            {project?.brandName ?? 'Your workspace'}
           </span>
-          <span className="block truncate text-xs text-muted-foreground">
-            {resource.data?.project?.canonicalDomain ?? 'Complete project setup'}
+          <span className="block truncate text-[11px] leading-[14px] text-muted-foreground">
+            {project?.canonicalDomain ?? 'Complete project setup'}
           </span>
         </span>
+        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </Link>
-      <nav aria-label="Application" className="min-h-0 flex-1 overflow-y-auto px-3 pb-5">
-        {navigation.map(({ label, path, Icon, group }) => {
-          const current =
-            pathname === path ||
-            pathname.startsWith(`${path}/`) ||
-            (label === 'Monitoring' && monitoring);
-          return (
-            <div key={path}>
-              {group && (
-                <p className="px-3 pb-2 pt-6 text-xs font-medium text-muted-foreground">{group}</p>
-              )}
-              <Link
-                to={path}
-                onClick={() => {
-                  setMobileOpen(false);
-                }}
-                aria-current={current ? 'page' : undefined}
-                className={`mb-1 flex min-h-11 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium lg:min-h-9 lg:py-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring ${current ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'}`}
-              >
-                <Icon className="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                {label}
-              </Link>
-            </div>
-          );
-        })}
+      <nav
+        aria-label="Application"
+        className="flex min-h-0 flex-1 flex-col justify-between gap-6 overflow-y-auto overscroll-contain"
+      >
+        <div className="grid gap-1">
+          <p className="text-[10px] font-medium uppercase text-muted-foreground">Workspace</p>
+          {workspaceLinks.map((item) => renderNavLink(item, 'lg:min-h-10'))}
+        </div>
+        <div className="grid gap-1">
+          {accountLinks.map((item) => renderNavLink(item, 'lg:min-h-9'))}
+          {plan && usage && monthlyPercent !== null && (
+            <Link
+              to="/app/billing"
+              onClick={() => {
+                setMobileOpen(false);
+              }}
+              className="mt-5 block rounded-md border bg-background p-2.5 text-xs hover:border-sidebar-ring/40"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate font-medium">{plan.name} plan</span>
+                <span className="text-muted-foreground">{monthlyPercent}%</span>
+              </div>
+              <div aria-hidden="true" className="my-2 h-1 overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-primary"
+                  style={{ width: `${String(Math.min(monthlyPercent, 100))}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {usage.month.toLocaleString()} / {usage.monthlyLimit.toLocaleString()} checks this
+                month
+              </p>
+            </Link>
+          )}
+        </div>
       </nav>
-      <div className="border-t p-3">
-        <Button
-          variant="ghost"
-          className="w-full justify-start text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:border-sidebar-ring focus-visible:ring-sidebar-ring/50"
-          size="sm"
-          disabled={action.busy}
-          onClick={() =>
-            void action.run(async () => {
-              if (fixture.requested) {
-                leaveFixture();
-                return;
-              }
-              const response = await fetch('/api/auth/sign-out', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: '{}',
-              });
-              if (!response.ok) throw new Error('Could not sign out.');
-              sessionStorage.removeItem('citescout-run');
-              await navigate('/');
-            })
-          }
-        >
-          <LogOut className="size-4" aria-hidden="true" />
-          Sign out
-        </Button>
+      <div className="shrink-0 border-t pt-3">
+        <DropdownMenu.Root modal={false}>
+          <DropdownMenu.Trigger asChild>
+            <Button
+              type="button"
+              aria-label="Account"
+              variant="ghost"
+              className="h-9 w-full justify-start gap-2.5 px-0 text-left hover:bg-sidebar-accent"
+              disabled={action.busy}
+            >
+              <span
+                className="grid size-8 shrink-0 place-items-center rounded-full bg-sidebar-accent text-xs font-semibold"
+                aria-hidden="true"
+              >
+                {email ? email.slice(0, 2).toUpperCase() : <UserRound className="size-4" />}
+              </span>
+              <span className="min-w-0 flex-1">
+                {email && (
+                  <span className="block truncate text-xs" title={email}>
+                    {email}
+                  </span>
+                )}
+                <span
+                  className={email ? 'block text-[11px] text-muted-foreground' : 'block text-sm'}
+                >
+                  Account
+                </span>
+              </span>
+              <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </Button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content
+            side="top"
+            align="start"
+            sideOffset={8}
+            className="z-[60] min-w-[var(--radix-dropdown-menu-trigger-width)] rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-lg"
+          >
+            <DropdownMenu.Item
+              className="flex min-h-10 cursor-default items-center gap-2.5 rounded-sm px-2.5 outline-none data-[highlighted]:bg-muted"
+              onSelect={() => void signOut()}
+            >
+              <LogOut className="size-4" aria-hidden="true" />
+              Sign out
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
       </div>
     </>
   );
-  if (resource.error instanceof ApiError && resource.error.status === 401)
-    return <Navigate to={`/login${billingSelectionQuery(new URLSearchParams(search))}`} replace />;
   return (
     <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
       <div className="workspace-theme flex min-h-svh bg-background text-foreground">
-        <aside
-          className="sticky top-0 hidden h-svh w-60 shrink-0 flex-col self-start border-r bg-card lg:flex"
-          aria-label="Workspace sidebar"
-        >
-          {sidebar}
-        </aside>
-        <DialogContent className="workspace-theme inset-y-0 left-0 top-0 flex h-svh w-72 max-w-[calc(100%-3rem)] translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-card p-0 text-foreground sm:max-w-72">
+        {!mobileOpen && (
+          <aside
+            className="sticky top-0 hidden h-svh w-60 shrink-0 flex-col gap-6 self-start border-r bg-card p-4 lg:flex"
+            aria-label="Workspace sidebar"
+          >
+            {sidebar}
+          </aside>
+        )}
+        <DialogContent className="workspace-theme inset-y-0 left-0 top-0 flex h-svh w-72 max-w-[calc(100%-3rem)] translate-x-0 translate-y-0 flex-col gap-6 rounded-none bg-card p-4 text-foreground sm:max-w-72">
           <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
           <DialogDescription className="sr-only">
             Navigate your CiteScout workspace.
@@ -234,7 +415,7 @@ export function V2Shell() {
           {sidebar}
         </DialogContent>
         <div className="min-w-0 flex-1">
-          <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-card px-4 sm:px-7">
+          <header className="sticky top-0 z-30 flex h-14 items-center gap-1 border-b bg-card px-3 sm:h-16 sm:gap-3 sm:px-8">
             <DialogTrigger asChild>
               <Button
                 variant="ghost"
@@ -245,19 +426,28 @@ export function V2Shell() {
                 <Menu className="size-4" aria-hidden="true" />
               </Button>
             </DialogTrigger>
-            <WorkspaceBreadcrumb activePage={activePage} />
-            <FeedbackButton
-              className="ml-auto flex min-h-9 items-center gap-2 text-xs text-muted-foreground"
-              ariaLabel="Send feedback"
-            >
-              <LifeBuoy className="size-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Feedback</span>
-            </FeedbackButton>
+            <WorkspaceBreadcrumb activePage={activePage} workspaceName={project?.brandName} />
+            <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-2">
+              <WorkspaceSearch
+                project={project}
+                destinations={[...workspaceLinks, ...accountLinks]}
+              />
+              <WorkspaceNotifications hasProject={Boolean(project)} />
+              <FeedbackButton
+                support
+                className="w-11 justify-center px-0 text-muted-foreground sm:w-9 lg:w-auto lg:px-2.5"
+                ariaLabel="Help & feedback"
+              >
+                <CircleHelp className="size-[18px]" aria-hidden="true" />
+                <span className="hidden lg:inline">Help &amp; feedback</span>
+              </FeedbackButton>
+            </div>
           </header>
           <main
             id="main"
+            ref={main}
             tabIndex={-1}
-            className="mx-auto max-w-[1440px] space-y-5 px-4 py-5 outline-none sm:px-7 sm:py-6"
+            className="mx-auto max-w-[1440px] space-y-4 px-4 py-5 outline-none sm:px-8 sm:py-7"
           >
             {fixture.requested && (
               <div
@@ -278,50 +468,26 @@ export function V2Shell() {
                 )}
               </div>
             )}
-            <Failure error={action.error ?? resource.error} />
-            {resource.loading && !resource.data ? (
-              <p role="status">Loading your questions…</p>
-            ) : resource.data ? (
-              <div>
-                {monitoring && <MonitoringNavigation />}
-                <Outlet
-                  context={
-                    { data: resource.data, reload: resource.reload } satisfies WorkspaceContext
-                  }
-                />
+            {resource.error && (
+              <div className="flex items-center gap-3 text-sm" role="status">
+                Showing the last loaded workspace.
+                <Button size="sm" variant="outline" onClick={() => void resource.reload()}>
+                  Retry
+                </Button>
               </div>
-            ) : (
-              <Button onClick={() => void resource.reload()}>Retry</Button>
             )}
+            <div>
+              {/^\/app\/(?:questions|observations)\/[^/]+\/?$/u.test(pathname) && (
+                <div className="mb-4">
+                  <MonitoringNavigation />
+                </div>
+              )}
+              <Outlet context={context} />
+            </div>
           </main>
         </div>
       </div>
     </Dialog>
-  );
-}
-function TrialStatus({ data }: { data: V2ProjectPayload }) {
-  return (
-    <WorkspaceModal
-      title="About these results"
-      trigger={
-        <Button variant="ghost" size="sm">
-          About these results
-        </Button>
-      }
-    >
-      <div className="space-y-2 text-sm text-muted-foreground">
-        <p>
-          API results may differ from the Perplexity app. A name match is not a recommendation or
-          ranking.
-        </p>
-        {data.trial?.followupDueAt && !data.canScan && (
-          <p>Trial follow-up: {time(data.trial.followupDueAt)}</p>
-        )}
-        {data.trial?.expiresAt && !data.canScan && (
-          <p>Trial expires: {time(data.trial.expiresAt)}</p>
-        )}
-      </div>
-    </WorkspaceModal>
   );
 }
 interface IdentityDraft {
@@ -427,425 +593,623 @@ function IdentityFields({
     </fieldset>
   );
 }
+const emptyIdentity = (domain = ''): IdentityDraft => ({
+  brandName: '',
+  canonicalDomain: domain,
+  competitors: [{ name: '', canonicalDomain: null }],
+});
+const emptyQuestions = () => ['', '', ''];
+const setupSteps = ['Website', 'Brand', 'Prompts', 'Review'] as const;
+
+function setupDomain(input: string) {
+  const domain = normalizeDomain(input);
+  const value = input.trim();
+  const url = new URL(value.includes('://') ? value : `https://${value}`);
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.port ||
+    !domain.split('.').every((label) => /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label)) ||
+    /^\d+$/u.test(domain.split('.').at(-1) ?? '')
+  ) {
+    throw new Error('Enter a valid domain.');
+  }
+  return domain;
+}
+
 export function V2Onboarding() {
-  const { data, reload } = useOutletContext<WorkspaceContext>();
-  const [searchParams] = useSearchParams();
-  const reviewRequested = searchParams.get('review') === '1';
+  const { data, refreshProject, signOut, signingOut, signOutError } = useOutletContext<
+    WorkspaceContext & {
+      refreshProject: () => Promise<V2ProjectPayload | null>;
+      signOut: () => Promise<void>;
+      signingOut: boolean;
+      signOutError: Error | null;
+    }
+  >();
+  const [params] = useSearchParams();
+  const reviewRequested = params.get('review') === '1';
   const reviewMode = reviewRequested && data.internalTestAccess;
+  const selectedPlan = billingSelection(params);
+  const baseline =
+    !selectedPlan &&
+    !reviewMode &&
+    !data.internalTestAccess &&
+    (data.canScan ? data.plan?.id === 'legacy_perplexity' : data.trial?.state === 'eligible');
   const navigate = useNavigate();
-  const action = useAction();
-  const [identity, setIdentity] = useState<IdentityDraft>({
-    brandName: '',
-    canonicalDomain: '',
-    competitors: [{ name: '', canonicalDomain: null }],
-  });
-  const [questions, setQuestions] = useState(['', '', '']);
-  const [websiteReady, setWebsiteReady] = useState(false);
-  const [review, setReview] = useState(false);
-  const [key] = useState(() => crypto.randomUUID());
+  const [step, setStep] = useState(0);
+  const [website, setWebsite] = useState('');
+  const [identity, setIdentity] = useState<IdentityDraft>(() => emptyIdentity());
+  const [questions, setQuestions] = useState(emptyQuestions);
   const [suggestion, setSuggestion] = useState<OnboardingSuggestion | null>(null);
   const [reviewFinished, setReviewFinished] = useState(false);
-  const completionHeading = useRef<HTMLHeadingElement>(null);
+  const [projectDestination, setProjectDestination] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [websiteInvalid, setWebsiteInvalid] = useState(false);
+  const [domainChange, setDomainChange] = useState<{ domain: string; automatic: boolean } | null>(
+    null,
+  );
+  const inFlight = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const scrollArea = useRef<HTMLDivElement>(null);
+  const websiteInput = useRef<HTMLInputElement>(null);
   const suggestionRequest = useRef<{ domain: string; id: string } | null>(null);
-  const saveOnly =
-    Boolean(billingSelection(searchParams)) ||
-    reviewMode ||
-    data.internalTestAccess ||
-    (!data.enrolled && !data.canScan);
+  const creationRequest = useRef<{ payload: string; id: string } | null>(null);
+
   useEffect(() => {
-    if (reviewFinished) completionHeading.current?.focus();
-  }, [reviewFinished]);
-  if (reviewRequested && !reviewMode)
-    return (
-      <Notice>
-        Onboarding review is available only to the staging owner.{' '}
-        <Link className="underline" to="/app/overview">
-          Return to dashboard
-        </Link>
-      </Notice>
-    );
-  if (data.project && !reviewMode)
-    return (
-      <Navigate
-        to={
-          billingSelection(searchParams)
-            ? `/app/billing${billingSelectionQuery(searchParams)}`
-            : saveOnly
-              ? '/app/overview'
-              : '/app/questions'
+    scrollArea.current?.scrollTo({ top: 0 });
+    heading.current?.focus({ preventScroll: true });
+  }, [step, reviewFinished]);
+
+  function goTo(next: number) {
+    setError(null);
+    setStep(next);
+  }
+
+  async function run(task: () => Promise<void>) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await task();
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : 'Something went wrong. Please try again.',
+      );
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function openBrand(domain: string, automatic: boolean) {
+    setDomainChange(null);
+    await run(async () => {
+      if (domain !== identity.canonicalDomain) {
+        if (automatic) {
+          if (suggestionRequest.current?.domain !== domain)
+            suggestionRequest.current = { domain, id: crypto.randomUUID() };
+          const result = await api<OnboardingSuggestion>('/onboarding/suggestions', {
+            website,
+            requestId: suggestionRequest.current.id,
+            ...(reviewMode ? { review: true } : {}),
+          });
+          setSuggestion(result);
+          setIdentity({
+            brandName: result.draft.brandName,
+            canonicalDomain: result.source.domain,
+            competitors: result.draft.competitors.map(({ name }) => ({
+              name,
+              canonicalDomain: null,
+            })),
+          });
+          setQuestions(result.draft.questions.map(({ text }) => text));
+        } else {
+          setSuggestion(null);
+          suggestionRequest.current = null;
+          setIdentity(emptyIdentity(domain));
+          setQuestions(emptyQuestions());
         }
-        replace
-      />
-    );
-  if (reviewFinished)
-    return (
-      <section className="mx-auto max-w-3xl space-y-5">
-        <h1
-          ref={completionHeading}
-          tabIndex={-1}
-          className="text-2xl font-semibold tracking-tight outline-none"
-        >
-          Onboarding review complete
-        </h1>
-        <Notice>No project changes were saved and no monitoring check was started.</Notice>
-        <div className="flex flex-wrap gap-3">
-          <Button asChild>
-            <Link to="/app/overview">Return to dashboard</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link to="/app/onboarding?review=1" reloadDocument>
-              Start again
-            </Link>
-          </Button>
-        </div>
-      </section>
-    );
-  async function prepareWebsite(automatic: boolean) {
-    await action.run(async () => {
-      const domain = normalizeDomain(identity.canonicalDomain);
-      if (automatic && suggestion?.source.domain !== domain) {
-        if (suggestionRequest.current?.domain !== domain)
-          suggestionRequest.current = { domain, id: crypto.randomUUID() };
-        const value = await api<OnboardingSuggestion>('/onboarding/suggestions', {
-          website: identity.canonicalDomain,
-          requestId: suggestionRequest.current.id,
-          ...(reviewMode ? { review: true } : {}),
-        });
-        setSuggestion(value);
-        setIdentity({
-          brandName: value.draft.brandName,
-          canonicalDomain: value.source.domain,
-          competitors: value.draft.competitors.map((item) => ({
-            name: item.name,
-            canonicalDomain: null,
-          })),
-        });
-        setQuestions(value.draft.questions.map((item) => item.text));
-      } else if (suggestion && suggestion.source.domain !== domain) {
-        setSuggestion(null);
-        setIdentity({
-          brandName: '',
-          canonicalDomain: identity.canonicalDomain,
-          competitors: [{ name: '', canonicalDomain: null }],
-        });
-        setQuestions(['', '', '']);
       }
-      setWebsiteReady(true);
+      goTo(1);
     });
   }
-  async function submit(e: SubmitEvent) {
-    e.preventDefault();
-    if (action.busy) return;
-    if (!websiteReady) {
-      await prepareWebsite(true);
+
+  function prepare(automatic: boolean) {
+    if (inFlight.current) return;
+    try {
+      const domain = setupDomain(website);
+      setWebsiteInvalid(false);
+      const hasDraft =
+        identity.brandName.trim() ||
+        identity.competitors.some((c) => c.name.trim() || c.canonicalDomain?.trim()) ||
+        questions.some((q) => q.trim());
+      if (identity.canonicalDomain && domain !== identity.canonicalDomain && hasDraft) {
+        setError(null);
+        setDomainChange({ domain, automatic });
+        return;
+      }
+      void openBrand(domain, automatic);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Enter a valid domain.');
+      setWebsiteInvalid(true);
+      websiteInput.current?.focus();
+    }
+  }
+
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (inFlight.current || domainChange) return;
+    if (step === 0) {
+      prepare(true);
       return;
     }
-    if (!review) {
-      setReview(true);
+    if (step === 1) {
+      const names = [identity.brandName, ...identity.competitors.map((c) => c.name)].map(
+        normalizeText,
+      );
+      if (names.some((name) => !name) || new Set(names).size !== names.length) {
+        setError('Enter distinct names for your company and competitors.');
+        return;
+      }
+      try {
+        identity.competitors.forEach((c) => {
+          if (c.canonicalDomain?.trim()) setupDomain(c.canonicalDomain);
+        });
+      } catch {
+        setError('Enter a valid competitor domain or leave it blank.');
+        return;
+      }
+      goTo(2);
+      return;
+    }
+    if (step === 2) {
+      const prompts = questions.map(normalizeText);
+      if (
+        questions.some((q) => q.trim().length < 10) ||
+        prompts.some((q) => !q) ||
+        new Set(prompts).size !== 3
+      ) {
+        setError('Enter three different questions of at least 10 characters.');
+        return;
+      }
+      goTo(3);
       return;
     }
     if (reviewMode) {
       setReviewFinished(true);
       return;
     }
-    await action.run(async () => {
-      await api('/project', { ...identity, questions, idempotencyKey: key });
-      if (saveOnly) {
-        await reload();
-        await navigate(
-          billingSelection(searchParams)
-            ? `/app/billing${billingSelectionQuery(searchParams)}`
-            : '/app/overview',
-        );
+    await run(async () => {
+      if (projectDestination) {
+        if (!(await refreshProject())?.project)
+          throw new Error('Your project was saved. Try opening the workspace again.');
+        await navigate(projectDestination, { replace: true });
         return;
       }
-      const result = await api<{ runId: string }>('/scans', {
-        mode: data.canScan ? 'today' : 'baseline',
-      });
-      sessionStorage.setItem('citescout-run', result.runId);
-      await reload();
-      await navigate(`/app/questions?run=${result.runId}`);
+      const fields = { ...identity, questions };
+      const payload = JSON.stringify(fields);
+      if (creationRequest.current?.payload !== payload)
+        creationRequest.current = { payload, id: crypto.randomUUID() };
+      await api('/project', { ...fields, idempotencyKey: creationRequest.current.id });
+      let next = selectedPlan ? `/app/billing${billingSelectionQuery(params)}` : '/app/overview';
+      if (baseline) {
+        next = '/app/questions';
+        try {
+          const result = await api<{ runId: string }>('/scans', {
+            mode: data.canScan ? 'today' : 'baseline',
+          });
+          sessionStorage.setItem('citescout-run', result.runId);
+          next = `/app/questions?run=${result.runId}`;
+        } catch (reason) {
+          notify(
+            'error',
+            'Project saved, but the check could not start',
+            reason instanceof Error ? reason.message : 'Try again from Prompts.',
+          );
+        }
+      } else if (!selectedPlan && data.canScan && data.plan?.id !== 'legacy_perplexity') {
+        next = '/app/settings#monitoring';
+      }
+      setProjectDestination(next);
+      if (!(await refreshProject())?.project)
+        throw new Error('Your project was saved. Try opening the workspace again.');
+      await navigate(next, { replace: true });
     });
   }
-  return (
-    <section className="mx-auto max-w-3xl space-y-5">
-      <WorkspaceHeading
-        title={
-          websiteReady ? 'Set up your website monitoring' : 'Which website do you want to check?'
-        }
-        description={
-          !websiteReady
-            ? 'Enter your website to get draft brand, competitor and buyer-question suggestions. Review and edit them before any monitoring check.'
-            : saveOnly
-              ? 'Add your brand, competitors, and questions here. You do not need to check them in another tool first.'
-              : 'Define your company, competitors, and three buyer questions before running your first baseline.'
-        }
-      />
-      {billingSelection(searchParams) && !reviewMode && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Your plan choice is saved for Billing. Setup does not purchase a subscription or grant
-          monitoring access.
-        </p>
-      )}
-      {reviewMode && (
-        <div role="status" className="rounded-lg border border-primary/30 bg-primary/5 p-4 text-sm">
-          <p className="font-semibold">Staging onboarding review</p>
-          <p className="mt-1">
-            Your existing project stays unchanged. Form edits are not applied. Automatic suggestions
-            are saved separately and use the existing staging allowance.
-          </p>
-          <Link className="mt-2 inline-block underline" to="/app/overview">
-            Exit review
+
+  if (reviewRequested && !reviewMode)
+    return data.project ? (
+      <main id="main" className="workspace-theme mx-auto my-12 max-w-lg p-4">
+        <Notice>
+          Onboarding review is available only to the staging owner.{' '}
+          <Link className="underline" to="/app/overview">
+            Return to dashboard
           </Link>
+        </Notice>
+      </main>
+    ) : (
+      <Navigate to={`/app/onboarding${billingSelectionQuery(params)}`} replace />
+    );
+  if (data.project && !reviewMode && !busy && !projectDestination)
+    return (
+      <Navigate
+        to={selectedPlan ? `/app/billing${billingSelectionQuery(params)}` : '/app/overview'}
+        replace
+      />
+    );
+
+  const title = reviewFinished
+    ? 'Onboarding review complete'
+    : [
+        'Which website do you want to check?',
+        'Set up your brand',
+        'Add your buyer questions',
+        baseline ? 'Review your first check' : 'Review your project',
+      ][step];
+  const actionLabel = [
+    'Suggest setup',
+    'Continue to prompts',
+    baseline ? 'Review baseline' : 'Review project',
+    reviewMode ? 'Finish review' : baseline ? 'Run my baseline' : 'Create project',
+  ][step];
+
+  return (
+    <>
+      <div className="setup-backdrop workspace-theme" inert aria-hidden="true">
+        <div className="setup-backdrop-sidebar">
+          <BrandLogo />
+          <i />
+          <i />
+          <i />
+          <i />
         </div>
-      )}
-      <ol aria-label="Project setup steps" className="grid grid-cols-3 gap-3 text-sm">
-        <li
-          aria-current={!websiteReady ? 'step' : undefined}
-          className={`rounded-lg border px-3 py-3 ${!websiteReady ? 'border-primary/30 bg-primary/5 text-primary' : 'bg-card text-muted-foreground'}`}
-        >
-          <span className="block text-xs">Step 1</span>
-          <span className="mt-1 block font-medium">Website</span>
-        </li>
-        <li
-          aria-current={websiteReady && !review ? 'step' : undefined}
-          className={`rounded-lg border px-3 py-3 ${websiteReady && !review ? 'border-primary/30 bg-primary/5 text-primary' : 'bg-card text-muted-foreground'}`}
-        >
-          <span className="block text-xs">Step 2</span>
-          <span className="mt-1 block font-medium">Project & questions</span>
-        </li>
-        <li
-          aria-current={review ? 'step' : undefined}
-          className={`rounded-lg border px-3 py-3 ${review ? 'border-primary/30 bg-primary/5 text-primary' : 'bg-card text-muted-foreground'}`}
-        >
-          <span className="block text-xs">Step 3</span>
-          <span className="mt-1 block font-medium">
-            {reviewMode ? 'Review only' : saveOnly ? 'Review & save' : 'Review & run'}
-          </span>
-        </li>
-      </ol>
-      {websiteReady &&
-        !reviewMode &&
-        (data.enrolled || data.canScan || data.internalTestAccess) && <TrialStatus data={data} />}
-      <form onSubmit={(e) => void submit(e)} className={`${box} space-y-6`}>
-        {!websiteReady ? (
-          <div className="space-y-3">
-            <label className="block space-y-2 text-sm" htmlFor="onboarding-website">
-              Website to monitor
-              <Input
-                id="onboarding-website"
-                required
-                maxLength={253}
-                disabled={action.busy}
-                inputMode="url"
-                autoComplete="url"
-                placeholder="yourwebsite.com"
-                aria-describedby="onboarding-website-help"
-                value={identity.canonicalDomain}
-                onChange={(e) => {
-                  setIdentity({ ...identity, canonicalDomain: e.target.value });
-                }}
-              />
-            </label>
-            <p id="onboarding-website-help" className="text-sm text-muted-foreground">
-              We read the public homepage and send a short text excerpt to OpenAI to draft setup
-              suggestions. This does not start an AI visibility check.
-            </p>
-            {suggestion && (
-              <p className="text-sm text-muted-foreground">
-                Your edits are kept for the same website. Changing the website starts a new draft.
-              </p>
-            )}
+        <div className="setup-backdrop-canvas">
+          <i />
+          <div>
+            <i />
+            <i />
+            <i />
           </div>
-        ) : (
-          <>
-            {suggestion && (
-              <section
-                className="space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm"
-                aria-label="Suggested setup"
+          <i />
+        </div>
+      </div>
+      <Dialog open>
+        <DialogContent
+          id="main"
+          overlayClassName="setup-overlay"
+          className="setup-dialog workspace-theme"
+          showCloseButton={false}
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            heading.current?.focus({ preventScroll: true });
+          }}
+          onEscapeKeyDown={(event) => {
+            event.preventDefault();
+          }}
+          onInteractOutside={(event) => {
+            event.preventDefault();
+          }}
+        >
+          <header className="setup-dialog-header">
+            <BrandLogo />
+            {!reviewFinished && (
+              <div className="min-w-0">
+                <p className="text-right text-xs font-medium text-muted-foreground">
+                  Step {step + 1} of 4 · {setupSteps[step]}
+                </p>
+                <ol className="mt-2 grid grid-cols-4 gap-1.5" aria-label="Project setup steps">
+                  {setupSteps.map((label, index) => (
+                    <li
+                      key={label}
+                      aria-current={index === step ? 'step' : undefined}
+                      className={`h-1.5 rounded-full ${index <= step ? 'bg-primary' : 'bg-muted'}`}
+                    >
+                      <span className="sr-only">{label}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+          </header>
+          <form className="setup-form" onSubmit={(event) => void submit(event)}>
+            <div ref={scrollArea} className="setup-dialog-body">
+              <DialogTitle
+                ref={heading}
+                tabIndex={-1}
+                className="text-2xl font-semibold tracking-tight outline-none"
               >
-                <p className="font-semibold">
-                  {suggestion.synthetic
-                    ? 'Synthetic example — no website or AI request was made'
-                    : 'Draft suggestions — review before saving'}
+                {title}
+              </DialogTitle>
+              {reviewMode && !reviewFinished && (
+                <p className="text-sm text-muted-foreground">
+                  <strong className="text-foreground">Staging onboarding review.</strong> The
+                  existing project stays unchanged.
                 </p>
-                <p>
-                  {suggestion.draft.category} · Based on{' '}
-                  <a
-                    className="inline-flex min-w-0 items-start gap-2 break-all underline"
-                    href={suggestion.source.url}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {suggestion.source.domain}
-                  </a>
-                  . {suggestion.cached ? 'Saved draft, generated ' : 'Generated '}
-                  <time dateTime={suggestion.generatedAt}>{time(suggestion.generatedAt)}</time>.
+              )}
+              {reviewFinished ? (
+                <p className="text-sm text-muted-foreground">
+                  No project changes were saved and no monitoring check was started.
                 </p>
-                <p>
-                  Competitors are inferred candidates, not independently verified. These suggestions
-                  are not monitoring results.
-                </p>
-                <WorkspaceModal
-                  title="Why these suggestions?"
-                  trigger={
-                    <Button type="button" variant="outline" size="sm">
-                      Why these suggestions?
-                    </Button>
-                  }
-                >
-                  <div className="space-y-3 text-sm">
-                    <p>Brand evidence from the homepage: “{suggestion.draft.brandEvidence}”</p>
-                    <ul className="list-disc space-y-1 pl-5">
-                      {suggestion.draft.competitors.map((item) => (
-                        <li key={item.name}>
-                          {item.name}: {item.reason}
-                        </li>
-                      ))}
-                    </ul>
-                    <ul className="list-disc space-y-1 pl-5">
-                      {suggestion.draft.questions.map((item) => (
-                        <li key={item.text}>
-                          {item.text} — {item.reason}
-                        </li>
-                      ))}
-                    </ul>
-                    <p className="text-muted-foreground">
-                      We only read homepage metadata and text. JavaScript-only content, login pages
-                      and other pages may be missing.
+              ) : step === 0 ? (
+                <>
+                  <div className="space-y-2">
+                    <label className="block text-sm font-medium" htmlFor="onboarding-website">
+                      Website to monitor
+                    </label>
+                    <Input
+                      id="onboarding-website"
+                      ref={websiteInput}
+                      required
+                      maxLength={253}
+                      disabled={busy}
+                      inputMode="url"
+                      autoComplete="url"
+                      placeholder="yourwebsite.com"
+                      aria-invalid={websiteInvalid || undefined}
+                      aria-describedby={
+                        websiteInvalid
+                          ? 'setup-error onboarding-website-help'
+                          : 'onboarding-website-help'
+                      }
+                      value={website}
+                      onChange={(event) => {
+                        setWebsite(event.target.value);
+                        setDomainChange(null);
+                        setError(null);
+                        setWebsiteInvalid(false);
+                      }}
+                    />
+                    {websiteInvalid && (
+                      <p id="setup-error" role="alert" className="text-sm text-destructive">
+                        {error}
+                      </p>
+                    )}
+                    <p id="onboarding-website-help" className="text-sm text-muted-foreground">
+                      Suggest setup uses a short excerpt from your public homepage to draft editable
+                      suggestions with OpenAI.
                     </p>
                   </div>
-                </WorkspaceModal>
-              </section>
-            )}
-            <section className="space-y-4" aria-labelledby="project-identity-heading">
-              <div className="space-y-1">
-                <h2 id="project-identity-heading" className="font-semibold">
-                  Company & competitors
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  These names and domains provide context for your saved evidence.
-                </p>
-              </div>
-              <IdentityFields
-                value={identity}
-                set={setIdentity}
-                disabled={review || action.busy}
-                domainReadOnly
-              />
-              <p className="text-xs text-muted-foreground">
-                Use Back to website to change the domain.
-              </p>
-            </section>
-            <section className="space-y-4 border-t pt-5" aria-labelledby="buyer-questions-heading">
-              <div className="space-y-1">
-                <h2 id="buyer-questions-heading" className="font-semibold">
-                  Three buyer questions
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  Use questions a buyer would ask when comparing options.
-                  {reviewMode
-                    ? ' Finish review leaves your existing project and questions unchanged.'
-                    : saveOnly
-                      ? ' Saving creates your project without calling a provider.'
-                      : ' All three questions will be checked.'}
-                </p>
-              </div>
-              {questions.map((q, index) => (
-                <label key={index} className="block space-y-2 rounded-lg bg-muted/40 p-3 text-sm">
-                  Buyer question {index + 1}
-                  <Textarea
-                    required
-                    minLength={10}
-                    maxLength={500}
-                    disabled={review || action.busy}
-                    value={q}
-                    placeholder="Which customer onboarding tools work for a small B2B SaaS team?"
-                    onChange={(e) => {
-                      setQuestions(
-                        questions.map((text, i) => (i === index ? e.target.value : text)),
-                      );
-                    }}
+                  {selectedPlan && !reviewMode && (
+                    <p className="text-sm text-muted-foreground">
+                      You can review your selected plan in Billing after setup.
+                    </p>
+                  )}
+                  {domainChange && (
+                    <div className="space-y-3 rounded-lg border bg-muted/40 p-3 text-sm">
+                      <p>Changing websites will start a new draft for {domainChange.domain}.</p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() =>
+                            void openBrand(domainChange.domain, domainChange.automatic)
+                          }
+                        >
+                          Start new draft
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setWebsite(identity.canonicalDomain);
+                            setDomainChange(null);
+                            goTo(1);
+                          }}
+                        >
+                          Keep current draft
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : step === 1 ? (
+                <>
+                  {suggestion && (
+                    <section
+                      className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm"
+                      aria-label="Suggested setup"
+                    >
+                      <p className="font-medium">
+                        {suggestion.synthetic
+                          ? 'Synthetic example — no website or AI request was made'
+                          : 'Draft suggestions — review before saving'}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {suggestion.draft.category} · {suggestion.source.domain}
+                      </p>
+                      <details>
+                        <summary className="cursor-pointer font-medium">
+                          Why these suggestions?
+                        </summary>
+                        <p className="mt-2">
+                          Homepage excerpt from{' '}
+                          <a
+                            className="text-primary underline"
+                            href={suggestion.source.url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {suggestion.source.domain}
+                          </a>{' '}
+                          ·{' '}
+                          <time dateTime={suggestion.generatedAt}>
+                            {time(suggestion.generatedAt)}
+                          </time>
+                        </p>
+                        <p className="mt-2">“{suggestion.draft.brandEvidence}”</p>
+                        <ul className="mt-2 list-disc space-y-1 pl-5">
+                          {suggestion.draft.competitors.map((item) => (
+                            <li key={item.name}>
+                              {item.name} — {item.reason}
+                            </li>
+                          ))}
+                          {suggestion.draft.questions.map((item) => (
+                            <li key={item.text}>
+                              {item.text} — {item.reason}
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="mt-2 text-muted-foreground">
+                          Competitors are inferred from homepage content and should be verified.
+                        </p>
+                      </details>
+                    </section>
+                  )}
+                  <IdentityFields
+                    value={identity}
+                    set={setIdentity}
+                    disabled={busy}
+                    domainReadOnly
                   />
-                  {identity.brandName.length > 1 &&
-                    q.toLowerCase().includes(identity.brandName.toLowerCase()) && (
-                      <span className="text-muted-foreground">
-                        Naming your brand may encourage a mention. Keep it if that reflects a real
-                        buyer question.
-                      </span>
-                    )}
-                </label>
-              ))}
-            </section>
-            {review && (
-              <Notice>
-                {reviewMode
-                  ? 'Finish this review without saving a project or running checks. Your existing project, trial and schedule remain unchanged.'
-                  : saveOnly
-                    ? 'Save your project without starting a check. Daily monitoring stays off. Review provider setup, access and quota before starting a manual check.'
-                    : 'We will save a baseline, then re-check successful questions 72 hours after baseline processing finishes. Your trial ends after 14 days. Questions stay fixed during the trial. No card required.'}
-              </Notice>
-            )}
-          </>
-        )}
-        <Failure error={action.error} />
-        <div className="flex flex-wrap gap-3 border-t pt-5">
-          {!websiteReady && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={action.busy}
-              onClick={() => {
-                void prepareWebsite(false);
-              }}
-            >
-              Set up manually
-            </Button>
-          )}
-          {websiteReady && !review && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={action.busy}
-              onClick={() => {
-                setWebsiteReady(false);
-              }}
-            >
-              Back to website
-            </Button>
-          )}
-          {review && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={action.busy}
-              onClick={() => {
-                setReview(false);
-              }}
-            >
-              Edit
-            </Button>
-          )}
-          <Button disabled={action.busy}>
-            {action.busy
-              ? websiteReady
-                ? 'Saving…'
-                : 'Reading website and drafting…'
-              : !websiteReady
-                ? 'Suggest setup'
-                : review
-                  ? reviewMode
-                    ? 'Finish review'
-                    : saveOnly
-                      ? 'Create project'
-                      : 'Run my baseline'
-                  : saveOnly
-                    ? 'Review project'
-                    : 'Review baseline'}
-          </Button>
-        </div>
-      </form>
-    </section>
+                </>
+              ) : step === 2 ? (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Use questions a buyer would ask when comparing options.
+                  </p>
+                  {questions.map((question, index) => (
+                    <label key={index} className="block space-y-2 text-sm font-medium">
+                      Buyer question {index + 1}
+                      <Textarea
+                        required
+                        minLength={10}
+                        maxLength={500}
+                        disabled={busy}
+                        value={question}
+                        placeholder="Which tools work well for a small marketing team?"
+                        onChange={(event) => {
+                          setQuestions(
+                            questions.map((value, i) => (i === index ? event.target.value : value)),
+                          );
+                        }}
+                      />
+                      {identity.brandName.trim().length > 1 &&
+                        question.toLowerCase().includes(identity.brandName.toLowerCase()) && (
+                          <span className="block text-xs font-normal text-muted-foreground">
+                            Mentioning your brand can influence the answer.
+                          </span>
+                        )}
+                    </label>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <dl className="grid gap-3 rounded-lg border bg-muted/30 p-4 text-sm sm:grid-cols-2">
+                    <div>
+                      <dt className="text-muted-foreground">Website</dt>
+                      <dd className="break-words font-medium">{identity.canonicalDomain}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Brand</dt>
+                      <dd className="break-words font-medium">{identity.brandName}</dd>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <dt className="text-muted-foreground">Competitors</dt>
+                      <dd className="break-words">
+                        {identity.competitors.map((c) => c.name).join(', ')}
+                      </dd>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <dt className="text-muted-foreground">Buyer questions</dt>
+                      <dd>
+                        <ol className="mt-1 list-decimal space-y-1 break-words pl-5">
+                          {questions.map((question, index) => (
+                            <li key={index}>{question}</li>
+                          ))}
+                        </ol>
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="text-sm text-muted-foreground">
+                    {reviewMode
+                      ? 'Finish this review without saving a project or running checks.'
+                      : baseline && !data.canScan
+                        ? 'We will save a baseline and re-check successful questions 72 hours after the baseline finishes. Your trial ends after 14 days.'
+                        : baseline
+                          ? 'Create the project and run your first Perplexity check.'
+                          : 'Save your project without starting a check. Daily monitoring stays off until you enable it.'}
+                  </p>
+                </>
+              )}
+            </div>
+            <footer className="setup-dialog-footer">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                <a className="underline underline-offset-4" href={`mailto:${data.supportEmail}`}>
+                  Get help
+                </a>
+                {reviewMode ? (
+                  <Link to="/app/overview" className="underline underline-offset-4">
+                    Exit review
+                  </Link>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void signOut()}
+                    disabled={signingOut || busy}
+                  >
+                    Sign out
+                  </Button>
+                )}
+              </div>
+              {signOutError && (
+                <p role="alert" className="basis-full text-sm text-destructive">
+                  Could not sign out. {signOutError.message}
+                </p>
+              )}
+              {error && !websiteInvalid && (
+                <p role="alert" className="basis-full text-sm text-destructive">
+                  {error}
+                </p>
+              )}
+              <div className="setup-dialog-actions">
+                {reviewFinished ? (
+                  <>
+                    <Button asChild variant="outline">
+                      <Link reloadDocument to="/app/onboarding?review=1">
+                        Start again
+                      </Link>
+                    </Button>
+                    <Button asChild>
+                      <Link to="/app/overview">Return to dashboard</Link>
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy || Boolean(domainChange) || Boolean(projectDestination)}
+                      onClick={() => {
+                        if (step === 0) prepare(false);
+                        else goTo(step - 1);
+                      }}
+                    >
+                      {['Set up manually', 'Back to website', 'Back to brand', 'Edit'][step]}
+                    </Button>
+                    <Button type="submit" disabled={busy || Boolean(domainChange)}>
+                      {busy
+                        ? step === 0
+                          ? 'Reading website and drafting…'
+                          : 'Saving…'
+                        : projectDestination
+                          ? 'Open workspace'
+                          : actionLabel}
+                    </Button>
+                  </>
+                )}
+              </div>
+            </footer>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 interface RunView {
@@ -939,7 +1303,7 @@ export function V2Questions() {
     if (
       geoSettings.loading ||
       geoSettings.error ||
-      (geoSettings.data?.configured && data.plan?.id !== 'legacy_perplexity') ||
+      !usesLegacyMonitoring(data, geoSettings.data?.configured) ||
       reason
     )
       return;
@@ -1215,13 +1579,14 @@ export function V2QuestionDetail() {
               size="sm"
               variant="ghost"
               onClick={() =>
-                void action.run(() => {
+                void action.run(async () => {
                   if (typeof navigator.clipboard === 'undefined')
                     throw new Error('Clipboard is unavailable in this browser.');
-                  return navigator.clipboard.writeText(
+                  await navigator.clipboard.writeText(
                     `${location.origin}/app/questions/${questionId ?? ''}?observation=${selected ?? ''}${compareTo ? `&compareTo=${compareTo}` : ''}`,
                   );
-                })
+                  notify('success', 'Evidence link copied');
+                }, 'Could not copy evidence link')
               }
             >
               Copy evidence link
@@ -1595,249 +1960,274 @@ export interface Billing extends PlanBillingStatus {
   availabilityMessage: string | null;
   subscription: { status: string; testMode: boolean; endsAt: string | null } | null;
 }
+const settingsTabs = [
+  ['#brand-context', 'Workspace & brand'],
+  ['#monitoring', 'Monitoring'],
+  ['#subscription', 'Billing & usage'],
+  ['#account', 'Account'],
+] as const;
+
 export function V2Settings() {
   const fixture = fixtureMode();
-  const { hash } = useLocation();
+  const { hash, pathname, search } = useLocation();
   const { data, reload } = useOutletContext<WorkspaceContext>();
-  const billing = useResource<Billing>('/api/billing/status');
+  const activeTab =
+    settingsTabs.find(([target]) => target === hash)?.[0] ??
+    (new URLSearchParams(search).has('checkout') ? '#subscription' : '#brand-context');
+  const showBrand = activeTab === '#brand-context';
+  const showMonitoring = activeTab === '#monitoring';
+  const showBilling = activeTab === '#subscription';
+  const project = data.project;
+  const checkoutReturn = new URLSearchParams(search).get('checkout') === 'complete';
+  const billing = useResource<Billing>(
+    showBilling && project && !checkoutReturn ? '/api/billing/status' : null,
+  );
   const action = useAction(reload);
-  const [identity, setIdentity] = useState<IdentityDraft | null>(null);
-  const [identityOpen, setIdentityOpen] = useState(false);
+  const [identity, setIdentity] = useState<{ value: IdentityDraft; version: number } | null>(null);
   const [confirmation, setConfirmation] = useState('');
   const [forfeit, setForfeit] = useState(false);
-  const [monitoringReady, setMonitoringReady] = useState(false);
-  useEffect(() => {
-    if (hash === '#subscription' && monitoringReady)
-      document.getElementById('subscription')?.scrollIntoView();
-  }, [hash, monitoringReady]);
-  if (!data.project) return <Navigate to="/app/onboarding" replace />;
-  const value = identity ?? {
-    brandName: data.project.brandName,
-    canonicalDomain: data.project.canonicalDomain,
-    competitors: data.project.competitors,
-  };
+  if (!project) return <Navigate to="/app/onboarding" replace />;
+  if (checkoutReturn) return <Navigate to="/app/billing?checkout=complete" replace />;
   const locked = ['baseline', 'waiting', 'followup'].includes(data.trial?.state ?? '');
-  async function billingAction(path: string) {
-    if (fixture.requested) return;
-    await action.run(async () => {
-      const result = await api<{ url: string }>(`/api/billing/${path}`, {});
-      const url = new URL(result.url);
-      if (url.protocol !== 'https:') throw new Error('Invalid billing URL.');
-      window.location.assign(url.href);
-    });
-  }
+
   return (
-    <section className="mx-auto max-w-5xl space-y-6">
-      <WorkspaceHeading
-        title="Settings"
-        description="Manage monitoring, the brand context used for diagnosis and your account."
-      />
-      <nav
-        aria-label="Settings sections"
-        className="flex flex-wrap gap-x-5 gap-y-2 rounded-xl border bg-card px-4 py-3 text-sm text-primary"
-      >
-        <a className="underline underline-offset-4" href="#monitoring">
-          Monitoring
-        </a>
-        <a className="underline underline-offset-4" href="#brand-context">
-          Brand context
-        </a>
-        <a className="underline underline-offset-4" href="#subscription">
-          Subscription
-        </a>
-        <a className="underline underline-offset-4" href="#account">
-          Account
-        </a>
-      </nav>
-      <GeoSettingsPanel onReady={setMonitoringReady} />
-      <Failure error={action.error ?? billing.error} />
-      <section id="brand-context" className={`${box} scroll-mt-20 space-y-3`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-medium">Brand and competitors</h2>
-          <WorkspaceModal
-            title="Brand and competitors"
-            description="Names and domains provide context for future checks"
-            trigger={
-              <Button variant="outline" size="sm">
-                Edit brand and competitors
-              </Button>
-            }
-            open={identityOpen}
-            onOpenChange={(open) => {
-              if (!open && action.busy) return;
-              if (!open) setIdentity(null);
-              setIdentityOpen(open);
-            }}
-            footer={
-              <>
-                <Button
-                  variant="outline"
-                  disabled={action.busy}
-                  onClick={() => {
-                    setIdentity(null);
-                    setIdentityOpen(false);
-                  }}
-                >
-                  Cancel
-                </Button>
-                {locked ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={action.busy}
-                    onClick={() => void action.run(() => api('/trial/cancel', {}))}
-                  >
-                    Stop trial to change configuration
-                  </Button>
-                ) : (
-                  <Button type="submit" form="brand-context-form" disabled={action.busy}>
-                    Save configuration
-                  </Button>
-                )}
-              </>
-            }
+    <section className="space-y-4">
+      <WorkspaceHeading title="Settings" />
+      <nav aria-label="Settings sections" className="workspace-tabs">
+        {settingsTabs.map(([target, label]) => (
+          <Link
+            key={target}
+            to={{ pathname, search, hash: target }}
+            preventScrollReset
+            aria-current={activeTab === target ? 'location' : undefined}
           >
-            <Failure error={action.error} />
-            <form
-              id="brand-context-form"
-              className="space-y-4"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void action.run(async () => {
-                  await api(
-                    '/project',
-                    { ...value, expectedContextVersion: data.project?.contextVersion },
-                    'PATCH',
-                  );
-                  setIdentity(null);
-                  setIdentityOpen(false);
-                });
-              }}
-            >
-              <IdentityFields value={value} set={setIdentity} disabled={locked} />
-              <p className="text-sm text-muted-foreground">
-                Future checks start a new comparison baseline when names, domains or competitors
-                change. Saved evidence stays unchanged.
-              </p>
-            </form>
-          </WorkspaceModal>
-        </div>
-        <p className="text-sm">
-          {data.project.brandName}{' '}
-          <span className="text-muted-foreground">· {data.project.canonicalDomain}</span>
-        </p>
-        <p className="text-sm text-muted-foreground">
-          {data.project.competitors.length
-            ? data.project.competitors.map((competitor) => competitor.name).join(' · ')
-            : 'No competitors added'}
-        </p>
-        {locked && (
-          <p className="text-xs text-muted-foreground">
-            Brand changes are locked during the trial. Open Edit for the available options.
-          </p>
-        )}
-      </section>
-      <section id="subscription" className={`${box} scroll-mt-20 space-y-4`}>
-        <h2 className="text-lg font-medium">Monitoring and billing</h2>
-        <p className="text-sm">
-          {billing.loading
-            ? 'Loading plan…'
-            : billing.error
-              ? 'Subscription status unavailable.'
-              : billing.data?.subscription
-                ? subscriptionLabel(billing.data.plan)
-                : 'No subscription. Review available plans in Billing & usage.'}
-        </p>
-        <p className="text-xs text-muted-foreground">
-          Your verified subscription determines monitoring engines and limits. Saved evidence stays
-          available when monitoring stops.
-        </p>
-        <p className="text-sm text-muted-foreground">
-          {data.usage.today}/{data.usage.dailyLimit} attempts today · {data.usage.month}/
-          {data.usage.monthlyLimit} this calendar month. Daily allowance resets{' '}
-          {time(data.usage.resetAt)}; monthly allowance resets {time(data.usage.monthlyResetAt)}{' '}
-          (UTC boundaries).
-        </p>
-        <p className="text-sm">
-          Subscription:{' '}
-          {billing.loading
-            ? 'Loading…'
-            : billing.error
-              ? 'Unavailable'
-              : (billing.data?.subscription?.status ?? 'No subscription')}
-          {billing.data?.subscription?.testMode ? ' · Test-mode billing' : ''}
-        </p>
-        {billing.data?.availabilityMessage && <Notice>{billing.data.availabilityMessage}</Notice>}
-        <div className="flex flex-wrap gap-3">
-          <Button asChild variant="outline">
-            <Link to="/app/billing">View plans & usage</Link>
-          </Button>
-          {billing.data?.portalAvailable && (
-            <Button
-              variant="outline"
-              disabled={action.busy || fixture.requested}
-              onClick={() => void billingAction('portal')}
-            >
-              Manage subscription
-            </Button>
-          )}
-          <Button variant="ghost" onClick={() => void billing.reload()}>
-            Refresh payment status
-          </Button>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          After monitoring stops, your saved evidence remains readable. A checkout redirect alone
-          does not confirm payment.
-        </p>
-      </section>
-      <details id="account" className={`${box} scroll-mt-20 space-y-4`}>
-        <summary className="cursor-pointer font-medium">Delete account permanently</summary>
-        <p className="mt-4 text-sm">
-          This removes your project, evidence and product events. Cancel renewal in the billing
-          portal first. You must have signed in within the last 15 minutes.
-        </p>
-        <label className="mt-3 block text-sm">
-          Type DELETE
-          <Input
-            value={confirmation}
-            onChange={(e) => {
-              setConfirmation(e.target.value);
-            }}
-          />
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={forfeit}
-            onChange={(e) => {
-              setForfeit(e.target.checked);
-            }}
-          />
-          I forfeit any remaining access and understand my evidence will be deleted.
-        </label>
-        <Button
-          variant="destructive"
-          disabled={confirmation !== 'DELETE' || !forfeit || action.busy || fixture.requested}
-          onClick={() =>
-            void action.run(async () => {
-              if (fixture.requested) return;
-              await api('/api/account', { confirmation, forfeitRemainingAccess: true }, 'DELETE');
-              window.location.assign('/');
-            })
+            {label}
+          </Link>
+        ))}
+      </nav>
+      <Failure error={action.error ?? billing.error} />
+      {(showBrand || showMonitoring) && (
+        <div
+          className={
+            showBrand
+              ? 'grid items-start gap-4 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]'
+              : undefined
           }
         >
-          Delete account
-        </Button>
-        {fixture.requested && (
-          <p className="text-xs text-muted-foreground">
-            Billing redirects and account deletion are unavailable in the synthetic fixture. Use
-            Exit fixture to return to the live account.
+          {showBrand && (
+            <section
+              id="brand-context"
+              className={`${box} scroll-mt-20 space-y-4`}
+              aria-labelledby="brand-settings-title"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="brand-settings-title" className="text-base font-semibold">
+                  Workspace identity
+                </h2>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={action.busy}
+                  onClick={() => {
+                    setIdentity(
+                      identity
+                        ? null
+                        : {
+                            value: {
+                              brandName: project.brandName,
+                              canonicalDomain: project.canonicalDomain,
+                              competitors: project.competitors,
+                            },
+                            version: project.contextVersion,
+                          },
+                    );
+                  }}
+                >
+                  {identity ? 'Cancel' : 'Edit brand and competitors'}
+                </Button>
+              </div>
+              {identity ? (
+                <form
+                  aria-label="Brand configuration"
+                  className="space-y-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (locked || action.busy) return;
+                    void action.run(async () => {
+                      await api(
+                        '/project',
+                        { ...identity.value, expectedContextVersion: identity.version },
+                        'PATCH',
+                      );
+                      setIdentity(null);
+                      notify('success', 'Workspace settings saved');
+                    });
+                  }}
+                >
+                  <IdentityFields
+                    value={identity.value}
+                    set={(value) => {
+                      setIdentity({ ...identity, value });
+                    }}
+                    disabled={locked || action.busy}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Brand changes start a new baseline for future checks.
+                  </p>
+                  {locked ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={action.busy}
+                      onClick={() => void action.run(() => api('/trial/cancel', {}))}
+                    >
+                      Stop trial to change configuration
+                    </Button>
+                  ) : (
+                    <Button type="submit" disabled={action.busy}>
+                      Save configuration
+                    </Button>
+                  )}
+                </form>
+              ) : (
+                <>
+                  <dl className="grid gap-3 sm:grid-cols-2">
+                    {[
+                      ['Company name', project.brandName],
+                      ['Company domain', project.canonicalDomain],
+                    ].map(([label, value]) => (
+                      <div
+                        className="min-w-0 rounded-md border bg-muted/35 px-3 py-2.5"
+                        key={label}
+                      >
+                        <dt className="text-xs text-muted-foreground">{label}</dt>
+                        <dd className="mt-1 break-words text-sm font-medium">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="space-y-2 border-t pt-3">
+                    <h3 className="text-sm font-semibold">Competitors</h3>
+                    {project.competitors.length > 0 ? (
+                      <ul className="divide-y">
+                        {project.competitors.map((competitor) => (
+                          <li
+                            key={competitor.id}
+                            className="flex min-w-0 items-center gap-2.5 py-2"
+                          >
+                            <BrandAvatar
+                              name={competitor.name}
+                              domain={competitor.canonicalDomain}
+                            />
+                            <div className="min-w-0">
+                              <p className="break-words text-sm font-medium">{competitor.name}</p>
+                              {competitor.canonicalDomain && (
+                                <p className="break-words text-xs text-muted-foreground">
+                                  {competitor.canonicalDomain}
+                                </p>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">No competitors added</p>
+                    )}
+                  </div>
+                </>
+              )}
+              {locked && (
+                <p className="text-xs text-muted-foreground">
+                  Brand changes are locked during the trial.
+                </p>
+              )}
+            </section>
+          )}
+          <GeoSettingsPanel summary={showBrand} />
+        </div>
+      )}
+      {showBilling && (
+        <section id="subscription" className={`${box} max-w-3xl scroll-mt-20 space-y-4`}>
+          <h2 className="text-base font-semibold">Monitoring and billing</h2>
+          <p className="text-sm">
+            {billing.loading
+              ? 'Loading plan…'
+              : billing.error
+                ? 'Subscription status unavailable.'
+                : billing.data?.subscription
+                  ? subscriptionLabel(billing.data.plan)
+                  : 'No subscription'}
           </p>
-        )}
-      </details>
+          {!billing.loading && !billing.error && (
+            <p className="text-sm text-muted-foreground">
+              Subscription: {billing.data?.subscription?.status ?? 'No subscription'}
+              {billing.data?.subscription?.testMode ? ' · Test-mode billing' : ''}
+            </p>
+          )}
+          {billing.data?.availabilityMessage && <Notice>{billing.data.availabilityMessage}</Notice>}
+          <div className="flex flex-wrap gap-2">
+            <Button asChild>
+              <Link to="/app/billing">View plans &amp; usage</Link>
+            </Button>
+            {billing.error && (
+              <Button variant="ghost" onClick={() => void billing.reload()}>
+                Retry
+              </Button>
+            )}
+          </div>
+        </section>
+      )}
+      {activeTab === '#account' && (
+        <section id="account" className={`${box} max-w-3xl scroll-mt-20 space-y-4`}>
+          <h2 className="text-base font-semibold">Delete account permanently</h2>
+          <p className="text-sm text-muted-foreground">
+            This removes your project, evidence and product events. Cancel renewal in the billing
+            portal first. You must have signed in within the last 15 minutes.
+          </p>
+          <label className="block max-w-xs space-y-1 text-sm">
+            Type DELETE
+            <Input
+              value={confirmation}
+              onChange={(event) => {
+                setConfirmation(event.target.value);
+              }}
+            />
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4 shrink-0 accent-primary"
+              checked={forfeit}
+              onChange={(event) => {
+                setForfeit(event.target.checked);
+              }}
+            />
+            I forfeit any remaining access and understand my evidence will be deleted.
+          </label>
+          <Button
+            variant="destructive"
+            disabled={confirmation !== 'DELETE' || !forfeit || action.busy || fixture.requested}
+            onClick={() => {
+              if (fixture.requested) return;
+              void action.run(async () => {
+                await api('/api/account', { confirmation, forfeitRemainingAccess: true }, 'DELETE');
+                window.location.assign('/');
+              }, 'Could not delete account');
+            }}
+          >
+            Delete account
+          </Button>
+          {fixture.requested && (
+            <p className="text-xs text-muted-foreground">
+              Account deletion is unavailable in this fixture.
+            </p>
+          )}
+        </section>
+      )}
     </section>
   );
 }
+
 export function LegacyEvidenceRedirect() {
   const [params] = useSearchParams();
   const id = params.get('observation');

@@ -2,6 +2,7 @@ import {
   compareCohortSamples,
   dailySamples,
   measurementCohort,
+  mentionsByEngine,
 } from '../../domain/geo-measurement';
 import { geoHash } from '../../shared/geo';
 import {
@@ -132,10 +133,15 @@ export async function readGeoTrends(
   const samples = candidates.length
     ? await savedSamples(env, userId, 'trend', Array.from(availableIds))
     : retained;
+  const engineByObservation = new Map(rows.map((row) => [row.id, row.context.engine]));
   return {
     version: geoMeasurementVersion,
     asOf: at.toISOString(),
-    samples,
+    samples: samples.map((sample) => ({
+      ...sample,
+      engine: engineByObservation.get(sample.observationId),
+    })),
+    engineMentions: mentionsByEngine(rows, samples),
     captures: availableIds.size,
     classifiedCaptures: new Set(
       rows

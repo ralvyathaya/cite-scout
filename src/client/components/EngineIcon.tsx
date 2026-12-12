@@ -1,4 +1,5 @@
 import type { GeoEngine } from '../../shared/geo';
+import { cn } from '../lib/utils';
 
 const assets: Record<GeoEngine, string> = {
   claude_web_search: 'claude',
@@ -9,15 +10,30 @@ const assets: Record<GeoEngine, string> = {
   bing_copilot: 'copilot',
 };
 
-export function EngineIcon({ engine, className = '' }: { engine: GeoEngine; className?: string }) {
-  return (
+export function EngineIcon({
+  engine,
+  className,
+  tile = false,
+}: {
+  engine: GeoEngine;
+  className?: string;
+  tile?: boolean;
+}) {
+  const icon = (
     <img
       src={`/engines/${assets[engine]}.svg`}
-      className={`size-5 shrink-0 object-contain ${className}`}
+      className={cn('shrink-0 object-contain', tile ? 'size-4' : 'size-5', className)}
       width={20}
       height={20}
       alt=""
       aria-hidden="true"
     />
+  );
+  return tile ? (
+    <span className="grid size-8 shrink-0 place-items-center rounded-md border bg-white">
+      {icon}
+    </span>
+  ) : (
+    icon
   );
 }
