@@ -1,5 +1,73 @@
 import { expect, test } from '@playwright/test';
 
+test('sign-up shares passwordless access, preserves plan selection and lets users correct an email', async ({
+  page,
+}) => {
+  const requests: unknown[] = [];
+  await page.route('**/api/public-config', (route) =>
+    route.fulfill({ json: { data: { integrationsEnabled: false } } }),
+  );
+  await page.route('**/api/login/magic-link', async (route) => {
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({ json: { data: { accepted: true, message: 'Check your inbox.' } } });
+  });
+  await page.goto('/');
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: 'Get started', exact: true })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/login\?mode=signup$/);
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+  await expect(page.locator('input[type=password]')).toHaveCount(0);
+  await page.goto('/login?planId=growth&interval=year');
+  const email = page.getByLabel('Work email');
+  await email.fill('owner@example.com');
+  await page.getByRole('link', { name: 'Create an account' }).click();
+  await expect(page).toHaveTitle('Create your account — CiteScout');
+  await expect(email).toHaveValue('owner@example.com');
+  await page.getByRole('button', { name: 'Email my secure link' }).click();
+  await expect(page.getByRole('status')).toHaveText('Check your inbox.');
+  expect(requests).toEqual([
+    {
+      email: 'owner@example.com',
+      turnstileToken: 'local-development',
+      callbackURL: '/app/onboarding?planId=growth&interval=year',
+    },
+  ]);
+  await page.getByRole('button', { name: 'Edit email or request another link' }).click();
+  await expect(email).toBeFocused();
+  await expect(email).toBeEditable();
+  await page.getByRole('link', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(/\/login\?planId=growth&interval=year$/);
+  await expect(email).toHaveValue('owner@example.com');
+});
+
+test('email verification can finish loading after the form and config', async ({ page }) => {
+  let release!: () => void;
+  const waitForScript = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('https://challenges.cloudflare.com/**', async (route) => {
+    await waitForScript;
+    await route.fulfill({
+      contentType: 'application/javascript',
+      body: 'window.turnstile = {render: (_, options) => { options.callback("verified"); return "widget"; }};',
+    });
+  });
+  await page.route('**/api/public-config', (route) =>
+    route.fulfill({ json: { data: { integrationsEnabled: true, turnstileSiteKey: 'synthetic' } } }),
+  );
+  const arrived = page.waitForResponse('**/api/public-config');
+  await page.goto('/login?mode=signup', { waitUntil: 'domcontentloaded' });
+  await arrived;
+  const submit = page.getByRole('button', { name: 'Email my secure link' });
+  await expect(submit).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
+  release();
+  await expect(submit).toBeEnabled();
+});
+
 test('configured Google errors leave email sign-in available and retain its draft on failure', async ({
   page,
 }) => {
