@@ -19,7 +19,7 @@ test.describe('public visitor', () => {
       if (path === '/') {
         await expect(page.getByText('AI visibility · In preview', { exact: true })).toBeVisible();
         await expect(
-          page.getByRole('main').getByRole('link', { name: 'Explore the demo', exact: true }),
+          page.getByRole('link', { name: 'Explore the demo', exact: true }).first(),
         ).toHaveAttribute('href', '/demo');
         await expect(page.getByText('Sample data', { exact: true }).first()).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath('landing-copy.png') });
@@ -83,14 +83,54 @@ test.describe('public visitor', () => {
     await page.goto('/');
 
     await expect(page.getByRole('heading', { level: 1 })).toContainText(
-      'From AI answers to your next marketing action.',
+      'See when AI mentions your brand. Discover which sources it cites.',
     );
     await expect(page.getByText('AI visibility · In preview')).toBeVisible();
     const preview = page.getByRole('main').getByRole('link', { name: 'Explore the demo' });
-    await expect(preview).toHaveAttribute('href', '/demo');
-    await preview.click();
+    await expect(preview).toHaveCount(2);
+    for (const link of await preview.all()) await expect(link).toHaveAttribute('href', '/demo');
+    await preview.first().click();
     await expect(page).toHaveURL(/\/demo$/);
     await expect(page.getByText('Sample data', { exact: true }).first()).toBeVisible();
+  });
+
+  test('interactive workspace explores sample answers without a live check or purchase', async ({
+    page,
+  }) => {
+    const calls: string[] = [];
+    page.on('request', (request) => {
+      if (/\/api\/(v2|billing)\/|api\.(perplexity|openai)\.|serpapi\.com/.test(request.url()))
+        calls.push(request.url());
+    });
+    await page.goto('/');
+    const tabs = page.getByRole('tablist', { name: 'Product preview' });
+    const panel = page.getByRole('tabpanel');
+    await expect(tabs.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(panel.getByText('Visibility over time')).toBeVisible();
+    await panel.getByRole('button', { name: /Which customer onboarding tools/ }).click();
+    await expect(tabs.getByRole('tab', { name: 'Answers' })).toBeFocused();
+    await expect(panel.getByText('CedarFlow', { exact: true })).toBeVisible();
+    await panel.getByRole('button', { name: 'Citation 1' }).click();
+    await expect(panel.getByText('onboarding-guide.example/tools', { exact: true })).toBeVisible();
+    await panel.getByRole('button', { name: 'Baseline' }).click();
+    await expect(panel.getByText('CedarFlow', { exact: true })).toHaveCount(0);
+    await tabs.getByRole('tab', { name: 'Sources' }).click();
+    await expect(panel.getByText('product-notes.example/onboarding')).toBeVisible();
+    const arrow =
+      (await tabs.getAttribute('aria-orientation')) === 'vertical' ? 'ArrowDown' : 'ArrowRight';
+    await tabs.getByRole('tab', { name: 'Sources' }).press(arrow);
+    await expect(panel.getByText('Compare the follow-up')).toBeVisible();
+    const plans = page.getByRole('region', { name: 'Plans in preview' });
+    await expect(plans.getByRole('link', { name: 'View plans' })).toHaveAttribute(
+      'href',
+      '/pricing',
+    );
+    await expect(plans.getByText(/Purchases aren’t available/)).toBeVisible();
+    await expect(plans.getByRole('button')).toHaveCount(0);
+    expect(calls).toEqual([]);
   });
 
   test('hero preview distinguishes baseline, follow-up and returned sources', async ({ page }) => {
@@ -259,7 +299,7 @@ test.describe('document metadata', () => {
     await expect(icon).toHaveAttribute('href', '/favicon.svg');
     await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
       'content',
-      /From AI answers to your next marketing action/,
+      /See when AI mentions your brand/,
     );
     await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
       'content',
@@ -304,7 +344,7 @@ test.describe('document metadata', () => {
 
   test('each public route sets its own tab title', async ({ page }) => {
     await page.goto('/');
-    await expect(page).toHaveTitle('CiteScout');
+    await expect(page).toHaveTitle('AI visibility and citation tracking — CiteScout');
 
     await page.goto('/pricing');
     await expect(page).toHaveTitle('Pricing — CiteScout');
@@ -378,6 +418,28 @@ test.describe('mobile', () => {
     await page.getByRole('button', { name: 'Toggle navigation' }).click();
     await expect(page.getByRole('navigation', { name: 'Main navigation' }).first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'Pricing' }).first()).toBeVisible();
+  });
+
+  test('public navigation closes on Escape, outside click, and cross-route anchor navigation', async ({
+    page,
+  }) => {
+    await page.goto('/pricing');
+    const toggle = page.getByRole('button', { name: 'Toggle navigation' });
+    await toggle.click();
+    await page.keyboard.press('Escape');
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await page.mouse.click(12, 500);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await page
+      .getByRole('navigation', { name: 'Main navigation' })
+      .getByRole('link', { name: 'How it works' })
+      .click();
+    await expect(page).toHaveURL(/\/#how-it-works$/);
+    await expect(page.getByRole('heading', { name: 'How it works' })).toBeInViewport();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 
   test('demo dashboard has no horizontal overflow', async ({ page }) => {

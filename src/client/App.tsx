@@ -1,161 +1,19 @@
-import { GeoSources } from './pages/v2/Sources';
-import { ArrowRight, ChevronDown, FileText, ListChecks, Menu, X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
-import { Link, Navigate, NavLink, Route, Routes } from 'react-router';
+import { ArrowRight, ChevronDown } from 'lucide-react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { Link, Route, Routes } from 'react-router';
 import { Badge } from '@/client/components/ui/badge';
 import { Button } from '@/client/components/ui/button';
 import { Card, CardContent } from '@/client/components/ui/card';
-import { Separator } from '@/client/components/ui/separator';
-import { brand } from '@/shared/brand';
 import { publicPlans } from '@/shared/plans';
 import { PricingPlans } from '@/client/components/PricingPlans';
-import { BrandLogo } from '@/client/components/BrandLogo';
+import { Header, Footer } from '@/client/marketing/Navigation';
 import { ErrorBoundary } from '@/client/ErrorBoundary';
 import { OfflineBanner } from '@/client/OfflineBanner';
-import {
-  V2Shell,
-  V2Onboarding,
-  V2Questions,
-  V2QuestionDetail,
-  V2Settings,
-  LegacyEvidenceRedirect,
-} from '@/client/pages/v2/Workspace';
-import { V2Overview } from '@/client/pages/v2/Overview';
-import {
-  GeoObservations,
-  GeoTrendsPage,
-  GeoObservationDetail,
-  GeoDiagnoses,
-  GeoPlaybook,
-  GeoActionPage,
-  GeoCompetitors,
-  GeoBilling,
-} from '@/client/pages/v2/GeoWorkspace';
 import { Login } from '@/client/pages/Login';
 import { usePageTitle } from '@/client/use-page-title';
 
-function Logo() {
-  return (
-    <Link to="/" className="flex items-center gap-2" aria-label={`${brand.name} home`}>
-      <BrandLogo />
-    </Link>
-  );
-}
-
-function Header() {
-  const [open, setOpen] = useState(false);
-  const links = (
-    <>
-      {(
-        [
-          ['/demo', 'Demo'],
-          ['/pricing', 'Pricing'],
-          ['/login', 'Sign in'],
-        ] as const
-      ).map(([to, label]) => (
-        <NavLink
-          key={to}
-          to={to}
-          className={({ isActive }) =>
-            `rounded-md px-2 py-2 text-sm font-medium ${isActive ? 'bg-accent text-primary' : 'text-muted-foreground hover:text-foreground'}`
-          }
-          onClick={() => {
-            setOpen(false);
-          }}
-        >
-          {label}
-        </NavLink>
-      ))}
-    </>
-  );
-  return (
-    <header className="sticky top-0 z-40 border-b bg-card/95 backdrop-blur">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-        <Logo />
-        <nav className="hidden items-center gap-4 md:flex" aria-label="Main navigation">
-          {links}
-          <Button asChild size="sm">
-            <Link
-              to="/demo"
-              onClick={() => {
-                setOpen(false);
-              }}
-            >
-              See how it works <ArrowRight className="size-3.5" />
-            </Link>
-          </Button>
-        </nav>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="md:hidden"
-          aria-label="Toggle navigation"
-          aria-expanded={open}
-          aria-controls="mobile-public-navigation"
-          onClick={() => {
-            setOpen(!open);
-          }}
-        >
-          {open ? <X className="size-4" /> : <Menu className="size-4" />}
-        </Button>
-      </div>
-      {open && (
-        <nav
-          id="mobile-public-navigation"
-          className="flex flex-col gap-1 border-t bg-card px-4 py-3 md:hidden"
-          aria-label="Main navigation"
-        >
-          {links}
-          <Button asChild size="sm" className="mt-2">
-            <Link
-              to="/demo"
-              onClick={() => {
-                setOpen(false);
-              }}
-            >
-              See how it works <ArrowRight className="size-3.5" />
-            </Link>
-          </Button>
-        </nav>
-      )}
-    </header>
-  );
-}
-
-function Footer() {
-  return (
-    <footer className="border-t bg-card">
-      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-        <div className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
-          <div>
-            <Logo />
-            <p className="mt-2 text-xs text-muted-foreground">
-              Buyer questions. Evidence. Your next action.
-            </p>
-          </div>
-          <nav className="flex flex-wrap items-center gap-x-6 gap-y-2" aria-label="Footer">
-            <Link to="/privacy" className="text-sm text-muted-foreground hover:text-foreground">
-              Privacy
-            </Link>
-            <Link to="/terms" className="text-sm text-muted-foreground hover:text-foreground">
-              Terms
-            </Link>
-            <a
-              href="mailto:support@cite-scout.com"
-              className="text-sm text-muted-foreground hover:text-foreground"
-            >
-              Support
-            </a>
-          </nav>
-        </div>
-        <Separator className="my-6" />
-        <div className="flex flex-col justify-between gap-2 text-xs text-muted-foreground sm:flex-row">
-          <span>© {String(new Date().getUTCFullYear())} CiteScout. All rights reserved.</span>
-        </div>
-      </div>
-    </footer>
-  );
-}
+const Landing = lazy(() => import('@/client/marketing/Landing'));
+const WorkspaceRoutes = lazy(() => import('@/client/pages/v2/WorkspaceRoutes'));
 
 function ExampleEvidence() {
   return (
@@ -256,207 +114,6 @@ function PilotOffer() {
         .
       </p>
     </div>
-  );
-}
-
-function Hero() {
-  return (
-    <section className="border-b">
-      <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-12 sm:px-6 lg:grid-cols-2 lg:gap-14 lg:py-20">
-        <div className="min-w-0">
-          <Badge variant="outline" className="mb-5 bg-card text-primary">
-            AI visibility · In preview
-          </Badge>
-          <h1 className="font-display text-4xl leading-[1.15] sm:text-5xl">{brand.tagline}</h1>
-          <p className="mt-5 max-w-xl text-base leading-relaxed text-muted-foreground">
-            {brand.description}
-          </p>
-          <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-            <Button asChild size="lg">
-              <Link to="/demo">
-                Explore the demo <ArrowRight className="size-4" />
-              </Link>
-            </Button>
-            <Button asChild size="lg" variant="outline">
-              <Link to="/pricing">View monitoring plans</Link>
-            </Button>
-          </div>
-          <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-            The full workflow is in preview. Explore fictional examples without starting a check or
-            subscription.
-          </p>
-        </div>
-        <Card
-          className="min-w-0 gap-0 overflow-hidden py-0 shadow-sm"
-          aria-label="AI visibility workflow example"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-4">
-            <span className="text-sm font-semibold">CedarFlow workspace</span>
-            <Badge variant="secondary">Sample data</Badge>
-          </div>
-          <CardContent className="space-y-5 p-5 sm:p-6">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">
-                Prompt set · Buyer comparisons
-              </p>
-              <p className="mt-2 text-base font-semibold leading-relaxed">
-                Which customer onboarding tools work for a small B2B SaaS team?
-              </p>
-            </div>
-            <div className="rounded-lg border bg-background p-4">
-              <div className="flex items-center gap-2 text-sm font-medium">
-                <FileText className="size-4 text-primary" aria-hidden="true" /> Saved answer &
-                sources
-              </div>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                “Trailkit offers in-app checklists for small teams. [1]”
-              </p>
-              <p className="mt-3 text-xs text-muted-foreground">
-                1 Oct 2026 · 12:00 UTC · Illustrative Perplexity answer
-              </p>
-            </div>
-            <div className="border-l-2 border-primary pl-4">
-              <p className="text-sm font-semibold">Review an evidence gap</p>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                CedarFlow is absent from this answer. Check whether its published onboarding claims
-                have supporting evidence.
-              </p>
-            </div>
-            <div className="flex items-start gap-3 rounded-lg bg-accent p-4">
-              <ListChecks className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-              <div>
-                <p className="text-sm font-semibold">Next task · Your website</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Review the onboarding comparison page, then record the change before measuring
-                  again.
-                </p>
-              </div>
-            </div>
-            <Link
-              to="/demo"
-              className="inline-flex items-center gap-2 text-sm font-medium text-primary underline-offset-4 hover:underline"
-            >
-              Inspect the example <ArrowRight className="size-4" aria-hidden="true" />
-            </Link>
-          </CardContent>
-        </Card>
-      </div>
-    </section>
-  );
-}
-
-function HowItWorks() {
-  const steps = [
-    {
-      number: '01',
-      title: 'Set your prompts',
-      body: 'Group the questions buyers ask when comparing options. Save each question with the context needed to understand its answers.',
-    },
-    {
-      number: '02',
-      title: 'Inspect the evidence',
-      body: 'Read the original answer, engine and timestamp. See which sources the answer cites and which are only listed alongside it.',
-    },
-    {
-      number: '03',
-      title: 'Review the diagnosis',
-      body: 'Check suggested reasons your brand may be missing or overlooked against the original answer. Each diagnosis needs your review.',
-    },
-    {
-      number: '04',
-      title: 'Work the playbook',
-      body: 'Choose a task for your website or an external source. Follow its checklist, make the change in your own tools, and record what you did.',
-    },
-    {
-      number: '05',
-      title: 'Measure again',
-      body: 'Compare follow-up answers with earlier checks using the same context. See when work was completed; a change alone does not explain its cause.',
-    },
-  ] as const;
-
-  return (
-    <section className="border-b bg-card" aria-labelledby="how-it-works-heading">
-      <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:py-16">
-        <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-          Your visibility workflow · In preview
-        </p>
-        <h2 className="font-display mt-3 max-w-2xl text-3xl" id="how-it-works-heading">
-          A workflow that continues after the answer.
-        </h2>
-        <ol className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-5">
-          {steps.map((step) => (
-            <li key={step.number} className="border-t pt-4">
-              <span className="text-xs font-semibold text-chart-1">{step.number}</span>
-              <h3 className="mt-3 text-base font-semibold tracking-tight">{step.title}</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{step.body}</p>
-            </li>
-          ))}
-        </ol>
-      </div>
-    </section>
-  );
-}
-
-function Honesty() {
-  return (
-    <section className="border-b">
-      <div className="mx-auto grid max-w-6xl gap-6 px-4 py-14 sm:px-6 lg:grid-cols-2 lg:gap-14">
-        <h2 className="font-display max-w-md text-3xl">Keep the evidence close to the decision.</h2>
-        <div className="space-y-3 text-sm leading-relaxed text-muted-foreground lg:text-base">
-          <p>
-            Each saved answer includes its question, engine, time and collection details. Answers
-            can vary even when the question stays the same. Results collected through an engine's
-            API may differ from its chat app.
-          </p>
-          <p>
-            Suggested diagnoses need review. Brand mentions and citations help you investigate; they
-            do not establish buyer reach, rankings or revenue. An action pin records timing, not
-            proof that the action caused a change.
-          </p>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function PricingCta() {
-  return (
-    <section className="border-b">
-      <div className="mx-auto max-w-6xl space-y-7 px-4 py-14 sm:px-6">
-        <div className="max-w-2xl">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Monitoring plans
-          </p>
-          <h2 className="font-display mt-3 text-3xl lg:text-4xl">
-            A plan for the questions that matter.
-          </h2>
-          <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-            Start with a focused set of buyer prompts. Add capacity as your monitoring grows, with
-            the same evidence and action tools in every plan.
-          </p>
-        </div>
-        <PricingPlans />
-        <Link to="/pricing" className="block text-center text-sm underline underline-offset-4">
-          Compare plans and read the FAQ
-        </Link>
-      </div>
-    </section>
-  );
-}
-
-function Landing() {
-  usePageTitle();
-  return (
-    <>
-      <Header />
-      <main id="main">
-        <Hero />
-        <HowItWorks />
-        <Honesty />
-        <PricingCta />
-      </main>
-      <Footer />
-    </>
   );
 }
 
@@ -893,38 +550,44 @@ export function App() {
       </a>
       <OfflineBanner />
       <Routes>
-        <Route path="/" element={<Landing />} />
+        <Route
+          path="/"
+          element={
+            <Suspense
+              fallback={
+                <main
+                  id="main"
+                  className="min-h-svh bg-primary"
+                  aria-busy="true"
+                  aria-label="Loading CiteScout"
+                />
+              }
+            >
+              <Landing />
+            </Suspense>
+          }
+        />
         <Route path="/demo" element={<Demo />} />
         <Route path="/pricing" element={<Pricing />} />
         <Route path="/login" element={<Login />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />
         <Route
-          path="/app"
+          path="/app/*"
           element={
             <ErrorBoundary>
-              <V2Shell />
+              <Suspense
+                fallback={
+                  <main id="main" className="mx-auto max-w-lg px-5 py-12" role="status">
+                    Loading your workspace…
+                  </main>
+                }
+              >
+                <WorkspaceRoutes notFound={<MarketingNotFound />} />
+              </Suspense>
             </ErrorBoundary>
           }
-        >
-          <Route index element={<Navigate to="/app/overview" replace />} />
-          <Route path="onboarding" element={<V2Onboarding />} />
-          <Route path="questions" element={<V2Questions />} />
-          <Route path="questions/:questionId" element={<V2QuestionDetail />} />
-          <Route path="overview" element={<V2Overview />} />
-          <Route path="observations" element={<GeoObservations />} />
-          <Route path="trends" element={<GeoTrendsPage />} />
-          <Route path="observations/:observationId" element={<GeoObservationDetail />} />
-          <Route path="diagnoses" element={<GeoDiagnoses />} />
-          <Route path="playbook" element={<GeoPlaybook />} />
-          <Route path="playbook/:actionId" element={<GeoActionPage />} />
-          <Route path="sources" element={<GeoSources />} />
-          <Route path="competitors" element={<GeoCompetitors />} />
-          <Route path="prompts" element={<Navigate to="/app/questions" replace />} />
-          <Route path="responses" element={<LegacyEvidenceRedirect />} />
-          <Route path="billing" element={<GeoBilling />} />
-          <Route path="settings" element={<V2Settings />} />
-        </Route>
+        />
         <Route path="*" element={<MarketingNotFound />} />
       </Routes>
     </>
