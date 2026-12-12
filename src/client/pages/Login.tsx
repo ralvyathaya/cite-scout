@@ -1,19 +1,14 @@
-import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { MailCheck } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 import { billingSelectionQuery } from '@/client/lib/billing-selection';
 import { GoogleColorIcon } from '@/client/components/brand-icons';
 import { BrandLogo } from '@/client/components/BrandLogo';
 import { Button } from '@/client/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/client/components/ui/card';
 import { Input } from '@/client/components/ui/input';
 import { Label } from '@/client/components/ui/label';
 import { usePageTitle } from '@/client/use-page-title';
+import './login.css';
 
 interface LoginResponse {
   data?: { accepted: boolean; message: string };
@@ -21,9 +16,15 @@ interface LoginResponse {
 }
 
 export function Login() {
-  usePageTitle('Sign in');
   const [params] = useSearchParams();
+  const signup = params.get('mode') === 'signup';
+  usePageTitle(signup ? 'Create your account' : 'Sign in');
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, []);
   const selectionQuery = billingSelectionQuery(params);
+  const switchParams = new URLSearchParams(selectionQuery);
+  if (!signup) switchParams.set('mode', 'signup');
   const callbackURL = selectionQuery ? `/app/onboarding${selectionQuery}` : '/app/overview';
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
@@ -31,6 +32,7 @@ export function Login() {
   const [message, setMessage] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const widget = useRef<HTMLDivElement>(null);
+  const widgetId = useRef<string | undefined>(undefined);
 
   async function handleGoogleSignIn() {
     setGoogleLoading(true);
@@ -77,8 +79,16 @@ export function Login() {
   }
 
   useEffect(() => {
-    let active = true;
-    void fetch('/api/public-config')
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number | undefined;
+    function unavailable() {
+      if (signal.aborted) return;
+      setTurnstileToken('');
+      setStatus('error');
+      setMessage('Could not load email verification. Refresh to try email sign-in again.');
+    }
+    void fetch('/api/public-config', { signal })
       .then(
         (response) =>
           response.json() as Promise<{
@@ -89,13 +99,19 @@ export function Login() {
           }>,
       )
       .then(({ data }) => {
-        if (!active) return;
+        if (signal.aborted) return;
         if (!data.integrationsEnabled) {
           setTurnstileToken('local-development');
           return;
         }
-        if (widget.current && window.turnstile)
-          window.turnstile.render(widget.current, {
+        function renderVerification() {
+          window.clearTimeout(timer);
+          if (signal.aborted || !widget.current) return;
+          if (!window.turnstile) {
+            unavailable();
+            return;
+          }
+          widgetId.current = window.turnstile.render(widget.current, {
             sitekey: data.turnstileSiteKey,
             action: 'magic_link',
             size: 'compact',
@@ -103,25 +119,39 @@ export function Login() {
             'expired-callback': () => {
               setTurnstileToken('');
             },
+            'error-callback': unavailable,
           });
-      })
-      .catch(() => {
-        if (active) {
-          setStatus('error');
-          setMessage('Could not load email verification. Refresh to try email sign-in again.');
         }
-      });
+        // The async Turnstile script can finish after the config request.
+        if (window.turnstile) {
+          renderVerification();
+          return;
+        }
+        const script = document.querySelector(
+          'script[src*="challenges.cloudflare.com/turnstile/"]',
+        );
+        script?.addEventListener('load', renderVerification, { once: true, signal });
+        script?.addEventListener('error', unavailable, { once: true, signal });
+        timer = window.setTimeout(unavailable, 10000);
+      })
+      .catch(unavailable);
     return () => {
-      active = false;
+      controller.abort();
+      window.clearTimeout(timer);
+      if (widgetId.current) window.turnstile?.remove?.(widgetId.current);
+      widgetId.current = undefined;
     };
   }, []);
 
   async function submit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!turnstileToken || googleLoading || status === 'sending' || status === 'sent') return;
     setStatus('sending');
+    setMessage('');
     try {
       const response = await fetch('/api/login/magic-link', {
         method: 'POST',
+        signal: AbortSignal.timeout(15_000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email,
@@ -134,148 +164,122 @@ export function Login() {
       setMessage(body.data?.message ?? 'Check your inbox.');
       setStatus('sent');
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to request a link.');
+      setMessage(
+        error instanceof Error && error.name === 'TimeoutError'
+          ? 'Your email request timed out. Please try again.'
+          : error instanceof Error
+            ? error.message
+            : 'Unable to request a link.',
+      );
       setStatus('error');
+    } finally {
+      if (widgetId.current && window.turnstile?.reset) {
+        setTurnstileToken('');
+        window.turnstile.reset(widgetId.current);
+      }
     }
   }
 
+  const sent = status === 'sent';
+  const sending = status === 'sending';
   return (
-    <main
-      id="main"
-      className="flex min-h-svh flex-col items-center justify-center bg-background px-4 py-8 sm:px-6 sm:py-12"
-    >
-      <div className="w-full max-w-5xl">
-        <Link to="/" className="mb-8 inline-flex" aria-label="CiteScout home">
-          <BrandLogo />
-        </Link>
-        <div className="grid items-center gap-10 md:grid-cols-[1fr_1fr] lg:gap-20">
-          <section className="hidden min-w-0 space-y-6 md:block" aria-label="Your workspace">
-            <div className="space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-                Your evidence workspace
-              </p>
-              <h2 className="max-w-sm text-3xl font-semibold leading-tight tracking-tight lg:text-4xl">
-                Come back to the evidence.
-              </h2>
-              <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
-                Keep your buyer questions, returned answers, and source evidence together.
-              </p>
-            </div>
-            <div className="space-y-4 border-l-2 border-primary/20 pl-5">
-              <div>
-                <p className="text-sm font-medium">Questions in context</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Return to the prompts and checks you have already saved.
-                </p>
-              </div>
-              <div>
-                <p className="text-sm font-medium">Answers you can inspect</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Read the original response and inspect its returned sources.
-                </p>
-              </div>
-            </div>
-            <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
-              Monitoring features depend on your account access. Signing in does not start a check
-              or subscription.
-            </p>
-          </section>
+    <main id="main" className="auth-page">
+      <aside className="auth-art" aria-hidden="true">
+        <p>See your brand through your buyers’ questions.</p>
+      </aside>
+      <section className="auth-panel" aria-labelledby="auth-title">
+        <div className="auth-inner">
+          <Link to="/" className="inline-flex" aria-label="CiteScout home">
+            <BrandLogo />
+          </Link>
+          <h1 id="auth-title">{signup ? 'Create your account' : 'Sign in to CiteScout'}</h1>
+          <p className="auth-intro">
+            {signup
+              ? 'Set up your workspace with Google or a secure email link.'
+              : 'Continue with Google or a secure email link.'}
+          </p>
 
-          <Card className="mx-auto w-full min-w-0 max-w-md shadow-sm">
-            <CardHeader>
-              <CardTitle>
-                <h1 className="text-2xl font-semibold tracking-tight">Sign in to CiteScout</h1>
-              </CardTitle>
-              <CardDescription className="leading-relaxed">
-                Sign in to inspect saved answers to your buyers’ questions. Use your Google account
-                or a secure email link; no password needed.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex min-w-0 flex-col gap-4">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={googleLoading || sending}
+            aria-busy={googleLoading}
+            onClick={() => {
+              void handleGoogleSignIn();
+            }}
+          >
+            <GoogleColorIcon className="size-5" />
+            {googleLoading ? 'Connecting to Google…' : 'Continue with Google'}
+          </Button>
+
+          <div className="auth-divider">or</div>
+          <form
+            onSubmit={(event) => {
+              void submit(event);
+            }}
+          >
+            <div className="auth-email">
+              <Label htmlFor="email">Work email</Label>
+              <Input
+                id="email"
+                type="email"
+                required
+                autoComplete="email"
+                autoCapitalize="none"
+                readOnly={sending || sent}
+                value={email}
+                placeholder="you@company.com"
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                }}
+              />
+            </div>
+            <div ref={widget} className="auth-verification" hidden={sent} />
+            {!sent && (
               <Button
-                type="button"
-                variant="outline"
-                disabled={googleLoading || status === 'sending'}
-                aria-busy={googleLoading}
-                onClick={() => {
-                  void handleGoogleSignIn();
-                }}
-                className="flex w-full items-center justify-center gap-2.5 font-medium shadow-none hover:bg-accent"
+                type="submit"
+                disabled={sending || googleLoading || !turnstileToken}
+                aria-busy={sending}
               >
-                <GoogleColorIcon className="size-4 shrink-0" />
-                <span>{googleLoading ? 'Connecting to Google…' : 'Continue with Google'}</span>
+                {sending ? 'Sending…' : 'Email my secure link'}
               </Button>
-
-              <div className="relative my-0.5 text-center text-xs text-muted-foreground after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t after:border-border">
-                <span className="relative z-10 bg-card px-2">or continue with work email</span>
-              </div>
-              <form
-                className="flex min-w-0 flex-col gap-4"
-                onSubmit={(event) => {
-                  void submit(event);
+            )}
+            <div className="auth-message" data-state={status} role="status" aria-live="polite">
+              {sent && <MailCheck size={20} aria-hidden="true" />}
+              {message}
+            </div>
+            {sent && (
+              <button
+                className="auth-retry"
+                type="button"
+                onClick={() => {
+                  setStatus('idle');
+                  setMessage('');
+                  document.getElementById('email')?.focus();
                 }}
               >
-                <div className="grid gap-2">
-                  <Label htmlFor="email">Work email</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(event) => {
-                      setEmail(event.target.value);
-                    }}
-                    placeholder="you@company.com"
-                  />
-                </div>
+                Edit email or request another link
+              </button>
+            )}
+            {import.meta.env.DEV && sent && turnstileToken === 'local-development' && (
+              <p className="text-sm text-muted-foreground">
+                Local development only. Check the dev server terminal for the link.
+              </p>
+            )}
+          </form>
 
-                <div ref={widget} className="min-h-10 max-w-full">
-                  {turnstileToken === 'local-development' && (
-                    <p className="text-xs text-muted-foreground">
-                      Dev mode: the sign-in link is printed in the dev server terminal after you
-                      submit.
-                    </p>
-                  )}
-                </div>
-
-                <Button
-                  type="submit"
-                  disabled={status === 'sending' || googleLoading || !turnstileToken}
-                >
-                  {status === 'sending' ? 'Sending…' : 'Email my secure link'}
-                </Button>
-
-                <p
-                  role="status"
-                  aria-live="polite"
-                  className={`min-h-4 break-words text-sm leading-relaxed ${
-                    message
-                      ? status === 'error'
-                        ? 'rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive'
-                        : 'rounded-lg border border-primary/20 bg-primary/5 p-3 text-foreground'
-                      : 'text-muted-foreground'
-                  }`}
-                >
-                  {message}
-                </p>
-              </form>
-            </CardContent>
-          </Card>
+          <p className="auth-switch">
+            {signup ? 'Already have an account?' : 'New to CiteScout?'}{' '}
+            <Link to={{ pathname: '/login', search: switchParams.toString() }}>
+              {signup ? 'Sign in' : 'Create an account'}
+            </Link>
+          </p>
+          <p className="auth-legal">
+            Email links are single-use and expire after 10 minutes. By continuing, you agree to our{' '}
+            <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy Policy</Link>.
+          </p>
         </div>
-      </div>
-
-      <p className="mt-8 max-w-md text-center text-xs leading-relaxed text-muted-foreground">
-        Links are single-use and expire after 10 minutes. By continuing you agree to our{' '}
-        <Link to="/terms" className="underline underline-offset-4 hover:text-foreground">
-          Terms
-        </Link>{' '}
-        and{' '}
-        <Link to="/privacy" className="underline underline-offset-4 hover:text-foreground">
-          Privacy Policy
-        </Link>
-        .
-      </p>
+      </section>
     </main>
   );
 }
