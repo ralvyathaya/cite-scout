@@ -169,6 +169,7 @@ test('shows the signed-in account and reveals sign out only inside the account m
   );
   await page.route('**/api/auth/sign-out', (route) => route.continue());
   await page.goto('/app/overview');
+  await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
   if (await page.getByRole('button', { name: 'Open navigation' }).isVisible())
     await page.getByRole('button', { name: 'Open navigation' }).click();
   await expect(page.getByText('owner@example.test', { exact: true })).toBeVisible();
@@ -278,12 +279,17 @@ test('a new account starts with a website and saves setup without enrollment or 
   const initial = {
     ...project,
     project: null,
+    // Current API sends null for no subscription. An omitted plan selects the legacy workspace.
+    plan: null,
     enrolled: false,
     canScan: false,
     internalTestAccess: false,
     trial: null,
   };
   await workspace(page, initial);
+  await page.route('**/api/v2/geo/runs', (route) =>
+    route.fulfill({ json: { data: { runs: [], dailyOutcomes: [] } } }),
+  );
   let saved = false;
   const requests: string[] = [];
   const payloads: unknown[] = [];
@@ -348,6 +354,9 @@ test('a new account starts with a website and saves setup without enrollment or 
   await page.getByRole('button', { name: 'Review project', exact: true }).click();
   await page.getByRole('button', { name: 'Create project', exact: true }).click();
   await expect(page).toHaveURL(/\/app\/overview$/);
+  await expect(
+    page.getByRole('link', { name: 'Review monitoring settings', exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Monitor Prompts', exact: true })).toHaveCount(0);
   expect(payloads).toHaveLength(2);
   expect(payloads[0]).toEqual(payloads[1]);
