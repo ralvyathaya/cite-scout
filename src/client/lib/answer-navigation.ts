@@ -2,6 +2,7 @@ import { geoEngineSchema } from '../../shared/geo';
 
 const answerOrigins = {
   '/app/overview': 'Overview',
+  '/app/report': 'AI visibility report',
   '/app/observations': 'Answers',
   '/app/trends': 'Trends',
   '/app/sources': 'Sources',

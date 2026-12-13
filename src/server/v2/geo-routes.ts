@@ -42,6 +42,8 @@ import {
 } from './measurement';
 import { geoCompletionSchema, geoReopenSchema } from '../../shared/geo-measurement';
 import { geoCapabilities, geoUsage } from './geo-readiness';
+import { readGeoTrial, startGeoTrial, stopGeoTrial } from './geo-trial';
+import { geoTrialRequestSchema } from '../../shared/geo-trial';
 import { redactProviderData } from '../../integrations/provider-redaction';
 const evidenceFilterSchema = z.object({
   days: z.coerce.number().int().min(1).max(30).default(30),
@@ -54,6 +56,11 @@ export const geoRoutes = new Hono<{
   Variables: { userId: string };
 }>();
 const errors: Record<string, string> = {
+  GEO_TRIAL_UNAVAILABLE:
+    'A new trial is unavailable for this workspace. Saved answers remain available.',
+  GEO_TRIAL_CAPACITY:
+    'All trial checks are reserved right now. Come back later to start your trial.',
+  GEO_TRIAL_PROMPTS_REQUIRED: 'Your trial requires three active buyer prompts.',
   PROJECT_NOT_FOUND: 'Finish project setup before configuring monitoring.',
   PROMPT_SET_NOT_FOUND: 'This prompt set is unavailable.',
   GEO_RUN_NOT_FOUND: 'This monitoring run is unavailable.',
@@ -147,11 +154,26 @@ geoRoutes.onError((error, c) => {
   if (!errors[code]) throw error;
   let status: 404 | 403 | 422 | 429 | 409 = 409;
   if (code.endsWith('NOT_FOUND')) status = 404;
-  else if (code === 'PAID_ACCESS_REQUIRED') status = 403;
+  else if (code === 'PAID_ACCESS_REQUIRED' || code === 'GEO_TRIAL_UNAVAILABLE') status = 403;
+  else if (code === 'GEO_TRIAL_CAPACITY') status = 429;
   else if (code === 'INVALID_CURSOR' || code === 'VALIDATION_ERROR') status = 422;
   else if (code === 'GEO_QUOTA_EXCEEDED' || code === 'GEO_COOLDOWN_OR_IN_FLIGHT') status = 429;
   return c.json({ error: { code, message: errors[code] } }, status);
 });
+
+geoRoutes.get('/trial', async (c) => c.json({ data: await readGeoTrial(c.env, c.get('userId')) }));
+geoRoutes.post('/trial/start', async (c) =>
+  c.json({
+    data: await startGeoTrial(
+      c.env,
+      c.get('userId'),
+      geoTrialRequestSchema.parse(await readJson(c.req.raw)),
+    ),
+  }),
+);
+geoRoutes.post('/trial/stop', async (c) =>
+  c.json({ data: await stopGeoTrial(c.env, c.get('userId')) }),
+);
 
 geoRoutes.get('/settings', async (c) =>
   c.json({ data: await readGeoSettings(c.env, c.get('userId')) }),

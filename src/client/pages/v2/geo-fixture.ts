@@ -493,6 +493,19 @@ export class GeoFixtureWorkspace {
               this.at.getTime() - Number(url.searchParams.get('days')) * DAY),
       );
     if (route === '/project' && method === 'GET') return this.project;
+    if (route === '/geo/trial' && method === 'GET') {
+      return {
+        state: 'unavailable',
+        engine: 'chatgpt_search',
+        startsAt: null,
+        expiresAt: null,
+        baselineRunId: null,
+        followUpRunId: null,
+        followUpAt: null,
+        checksUsed: 0,
+        checksLimit: 6,
+      };
+    }
     if (route === '/onboarding/suggestions' && method === 'POST')
       return syntheticOnboardingSuggestion;
     if (route === '/api/billing/status' && method === 'GET')

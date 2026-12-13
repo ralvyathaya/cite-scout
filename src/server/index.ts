@@ -13,6 +13,7 @@ import { accountRoutes } from './routes/account';
 import { operatorRoutes } from './routes/operator';
 import { processGeoCollectors } from './v2/collectors';
 import { processGeoAnalysis } from './v2/analysis';
+import { publicGeoTrialAvailable } from './v2/geo-trial';
 import { BodyTooLargeError } from './http';
 import { feedbackRoutes } from './routes/feedback';
 
@@ -110,6 +111,12 @@ app.get('/api/public-config', (c) =>
       turnstileSiteKey: c.env.TURNSTILE_SITE_KEY,
       googleOAuthAvailable: Boolean(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET),
       integrationsEnabled: getConfig(c.env).EXTERNAL_INTEGRATIONS_ENABLED === 'true',
+      geoTrialAvailable: publicGeoTrialAvailable(c.env),
+      onboardingSuggestionsAvailable:
+        getConfig(c.env).ONBOARDING_SUGGESTIONS_DAILY_CAP > 0 &&
+        getConfig(c.env).ONBOARDING_SUGGESTIONS_TOTAL_BUDGET_USD > 0 &&
+        typeof c.env.OPENAI_API_KEY === 'string' &&
+        Boolean(c.env.OPENAI_API_KEY.trim()),
     },
   }),
 );

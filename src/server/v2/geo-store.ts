@@ -26,6 +26,7 @@ import { getConfig, globalCollectorCallCap, internalTestUserId } from '../config
 import { paidProjectSql, planLimitSql, customerSlotReservationSql } from '../scan-policy';
 import { monthlyCheckLimit, publicPlans } from '../../shared/plans';
 import { readProductionCostPolicy } from '../../shared/geo-cost-policy';
+import { geoTrialConfigured, geoTrialForRunSql } from './geo-trial-policy';
 import { userPlan } from './read-model';
 import { utcDate } from '../../domain/normalization';
 import { geoCollectorConfigured } from './geo-readiness';
@@ -91,7 +92,7 @@ export interface GeoItemRow {
   created_at: number;
 }
 
-async function projectFor(env: CloudflareBindings, userId: string): Promise<ProjectRow> {
+export async function projectFor(env: CloudflareBindings, userId: string): Promise<ProjectRow> {
   const project = await sql(
     env,
     'SELECT * FROM projects WHERE user_id=?',
@@ -223,7 +224,11 @@ export async function readGeoPromptSets(
   }));
 }
 
-async function selectedPrompts(env: CloudflareBindings, projectId: string, promptIds?: string[]) {
+export async function selectedPrompts(
+  env: CloudflareBindings,
+  projectId: string,
+  promptIds?: string[],
+) {
   const rows = await sql(
     env,
     `SELECT id,text,updated_at FROM prompts
@@ -505,7 +510,7 @@ export async function readGeoRunHistory(
   };
 }
 
-async function currentContexts(
+export async function currentContexts(
   env: CloudflareBindings,
   project: ProjectRow,
   settings: GeoSettings,
@@ -554,6 +559,99 @@ async function currentContexts(
     })),
   );
   return { versioned, contexts };
+}
+
+export function geoRunWrites(
+  env: CloudflareBindings,
+  {
+    runId,
+    projectId,
+    userId,
+    requestId,
+    payloadHash,
+    snapshotHash,
+    contexts,
+    settingsRevision,
+    versioned,
+    at,
+  }: {
+    runId: string;
+    projectId: string;
+    userId: string;
+    requestId: string;
+    payloadHash: string;
+    snapshotHash: string;
+    contexts: GeoRequestContext[];
+    settingsRevision: number;
+    versioned: { prompt: PromptRow; versionId: string }[];
+    at: Date;
+  },
+) {
+  const date = utcDate(at),
+    now = at.getTime(),
+    contextsJson = JSON.stringify(contexts);
+  const items = contexts.map((context) => ({
+    context,
+    itemId: crypto.randomUUID(),
+    reservationId: crypto.randomUUID(),
+  }));
+  const itemsJson = JSON.stringify(items);
+  return [
+    sql(
+      env,
+      `INSERT OR IGNORE INTO geo_run_snapshots(run_id,project_id,request_id,payload_hash,snapshot_hash,context_json,settings_revision)
+      SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM scan_runs WHERE id=?)`,
+      runId,
+      projectId,
+      requestId,
+      payloadHash,
+      snapshotHash,
+      contextsJson,
+      settingsRevision,
+      runId,
+    ),
+    sql(
+      env,
+      `INSERT OR IGNORE INTO geo_prompt_versions(id,project_id,prompt_id,text,created_at)
+      SELECT json_extract(value,'$.versionId'),?,json_extract(value,'$.prompt.id'),json_extract(value,'$.prompt.text'),?
+      FROM json_each(?) WHERE EXISTS(SELECT 1 FROM scan_runs WHERE id=?)`,
+      projectId,
+      now,
+      JSON.stringify(versioned),
+      runId,
+    ),
+    sql(
+      env,
+      `INSERT INTO provider_call_reservations
+      (id,idempotency_key,user_id,project_id,prompt_id,scan_run_id,provider,usage_date,status,reserved_at,item_id,request_context_json)
+      SELECT json_extract(value,'$.reservationId'),'geo:'||json_extract(value,'$.itemId')||':1',?,?,
+      json_extract(value,'$.context.promptId'),?,json_extract(value,'$.context.engine'),?,'reserved',?,
+      json_extract(value,'$.itemId'),json_extract(value,'$.context') FROM json_each(?)
+      WHERE EXISTS(SELECT 1 FROM scan_runs WHERE id=?)`,
+      userId,
+      projectId,
+      runId,
+      date,
+      now,
+      itemsJson,
+      runId,
+    ),
+    sql(
+      env,
+      `INSERT INTO geo_run_items
+      (id,run_id,project_id,prompt_id,prompt_version_id,engine,status,context_json,reservation_id,due_at,created_at)
+      SELECT json_extract(value,'$.itemId'),?,?,json_extract(value,'$.context.promptId'),
+      json_extract(value,'$.context.promptVersionId'),json_extract(value,'$.context.engine'),'pending',
+      json_extract(value,'$.context'),json_extract(value,'$.reservationId'),?,? FROM json_each(?)
+      WHERE EXISTS(SELECT 1 FROM scan_runs WHERE id=?)`,
+      runId,
+      projectId,
+      now,
+      now,
+      itemsJson,
+      runId,
+    ),
+  ];
 }
 
 export async function readCurrentGeoContexts(
@@ -729,70 +827,21 @@ export async function startGeoRun(
     ...params,
     ...(!internal ? [contextsJson] : []),
   );
-  const items = contexts.map((context) => ({
-    context,
-    itemId: crypto.randomUUID(),
-    reservationId: crypto.randomUUID(),
-  }));
-  const itemsJson = JSON.stringify(items);
-  const statements = [
+  await env.DB.batch([
     claim,
-    sql(
-      env,
-      `INSERT OR IGNORE INTO geo_run_snapshots(run_id,project_id,request_id,payload_hash,snapshot_hash,context_json,settings_revision)
-      SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM scan_runs WHERE id=?)`,
+    ...geoRunWrites(env, {
       runId,
-      project.id,
-      input.requestId,
+      projectId: project.id,
+      userId,
+      requestId: input.requestId,
       payloadHash,
       snapshotHash,
-      contextsJson,
-      settings.revision,
-      runId,
-    ),
-    sql(
-      env,
-      `INSERT OR IGNORE INTO geo_prompt_versions(id,project_id,prompt_id,text,created_at)
-      SELECT json_extract(value,'$.versionId'),?,json_extract(value,'$.prompt.id'),json_extract(value,'$.prompt.text'),?
-      FROM json_each(?) WHERE EXISTS(SELECT 1 FROM scan_runs WHERE id=?)`,
-      project.id,
-      now,
-      JSON.stringify(versioned),
-      runId,
-    ),
-    sql(
-      env,
-      `INSERT INTO provider_call_reservations
-      (id,idempotency_key,user_id,project_id,prompt_id,scan_run_id,provider,usage_date,status,reserved_at,item_id,request_context_json)
-      SELECT json_extract(value,'$.reservationId'),'geo:'||json_extract(value,'$.itemId')||':1',?,?,
-      json_extract(value,'$.context.promptId'),?,json_extract(value,'$.context.engine'),?,'reserved',?,
-      json_extract(value,'$.itemId'),json_extract(value,'$.context') FROM json_each(?)
-      WHERE EXISTS(SELECT 1 FROM scan_runs WHERE id=?)`,
-      userId,
-      project.id,
-      runId,
-      date,
-      now,
-      itemsJson,
-      runId,
-    ),
-    sql(
-      env,
-      `INSERT INTO geo_run_items
-      (id,run_id,project_id,prompt_id,prompt_version_id,engine,status,context_json,reservation_id,due_at,created_at)
-      SELECT json_extract(value,'$.itemId'),?,?,json_extract(value,'$.context.promptId'),
-      json_extract(value,'$.context.promptVersionId'),json_extract(value,'$.context.engine'),'pending',
-      json_extract(value,'$.context'),json_extract(value,'$.reservationId'),?,? FROM json_each(?)
-      WHERE EXISTS(SELECT 1 FROM scan_runs WHERE id=?)`,
-      runId,
-      project.id,
-      now,
-      now,
-      itemsJson,
-      runId,
-    ),
-  ];
-  await env.DB.batch(statements);
+      contexts,
+      settingsRevision: settings.revision,
+      versioned,
+      at,
+    }),
+  ]);
   const saved = await sql(
     env,
     'SELECT g.run_id,g.payload_hash FROM geo_run_snapshots g JOIN scan_runs r ON r.id=g.run_id WHERE g.project_id=? AND (g.request_id=? OR r.intent_key=?)',
@@ -907,16 +956,19 @@ export async function createDailyGeoRuns(env: CloudflareBindings, at = new Date(
 
 export async function reconcileGeoItems(env: CloudflareBindings, at = new Date()) {
   const now = at.getTime();
+  const trial = geoTrialForRunSql(env, at, 'geo_run_items.run_id', 'geo_run_items.engine', {
+    requireEnabled: false,
+  });
   await env.DB.batch([
     sql(
       env,
       `UPDATE geo_run_items SET status='cancelled',terminal_reason=CASE
       WHEN NOT EXISTS(SELECT 1 FROM prompts q WHERE q.id=geo_run_items.prompt_id AND q.enabled=1 AND q.archived_at IS NULL) THEN 'prompt_inactive'
-      WHEN NOT EXISTS(SELECT 1 FROM projects p WHERE p.id=geo_run_items.project_id AND ${geoAccessSql(env, at)}) THEN 'paid_access_ended'
+      WHEN NOT EXISTS(SELECT 1 FROM projects p WHERE p.id=geo_run_items.project_id AND (${trial} IS NOT NULL OR (json_extract(geo_run_items.context_json,'$.settingsRevision')<>0 AND ${geoAccessSql(env, at)}))) THEN 'paid_access_ended'
       ELSE 'configuration_changed' END
       WHERE status='pending' AND (
-      NOT EXISTS(SELECT 1 FROM projects p WHERE p.id=geo_run_items.project_id AND p.context_version=json_extract(geo_run_items.context_json,'$.contextVersion') AND ${geoAccessSql(env, at)})
-      OR NOT EXISTS(SELECT 1 FROM geo_settings g WHERE g.project_id=geo_run_items.project_id AND g.revision=json_extract(geo_run_items.context_json,'$.settingsRevision'))
+      NOT EXISTS(SELECT 1 FROM projects p WHERE p.id=geo_run_items.project_id AND p.context_version=json_extract(geo_run_items.context_json,'$.contextVersion') AND (${trial} IS NOT NULL OR (json_extract(geo_run_items.context_json,'$.settingsRevision')<>0 AND ${geoAccessSql(env, at)})))
+      OR (json_extract(geo_run_items.context_json,'$.settingsRevision')<>0 AND NOT EXISTS(SELECT 1 FROM geo_settings g WHERE g.project_id=geo_run_items.project_id AND g.revision=json_extract(geo_run_items.context_json,'$.settingsRevision')))
       OR NOT EXISTS(SELECT 1 FROM prompts q WHERE q.id=geo_run_items.prompt_id AND q.text=json_extract(geo_run_items.context_json,'$.promptText') AND q.enabled=1 AND q.archived_at IS NULL)
       )`,
       now,
@@ -948,9 +1000,10 @@ export async function claimGeoItem(
     token = crypto.randomUUID();
   const itemOwner = await sql(
     env,
-    'SELECT p.user_id FROM geo_run_items i JOIN projects p ON p.id=i.project_id WHERE i.id=?',
+    `SELECT p.user_id, EXISTS(SELECT 1 FROM geo_trials t WHERE t.project_id=p.id AND i.run_id IN (t.baseline_run_id,t.follow_up_run_id)) AS is_trial
+      FROM geo_run_items i JOIN projects p ON p.id=i.project_id WHERE i.id=?`,
     itemId,
-  ).first<{ user_id: string }>();
+  ).first<{ user_id: string; is_trial: number }>();
   if (!itemOwner) return null;
   const internal = ownerTest(env, itemOwner.user_id, at),
     plan = await userPlan(env, itemOwner.user_id);
@@ -961,7 +1014,9 @@ export async function claimGeoItem(
     config.GEO_GLOBAL_DAILY_CALL_CAP > 0 &&
     config.GEO_PROJECT_DAILY_CALL_CAP > 0 &&
     config.GEO_PROJECT_MONTHLY_CALL_CAP > 0 &&
-    (internal || (plan !== null && plan.id !== 'legacy_perplexity'));
+    (itemOwner.is_trial
+      ? geoTrialConfigured(env, at)
+      : internal || (plan !== null && plan.id !== 'legacy_perplexity'));
   const date = utcDate(at);
   const budgetGate = `
     (SELECT count(*) FROM provider_call_reservations v WHERE project_id=geo_run_items.project_id AND usage_date=? AND id<>geo_run_items.reservation_id AND ${internal ? '1=1' : customerSlotReservationSql()}) < ?
@@ -978,6 +1033,18 @@ export async function claimGeoItem(
     date,
     globalCollectorCallCap(env),
   ];
+  const trial = geoTrialForRunSql(env, at, 'geo_run_items.run_id', 'geo_run_items.engine');
+  const gate = itemOwner.is_trial
+    ? `${trial} IS NOT NULL`
+    : `EXISTS(SELECT 1 FROM geo_settings g WHERE g.project_id=p.id AND g.revision=json_extract(geo_run_items.context_json,'$.settingsRevision'))
+      AND ${paidGate(env, at)}
+      ${
+        internal
+          ? ''
+          : `AND geo_run_items.engine IN (${publicEngines})
+        AND (SELECT count(*) FROM provider_call_reservations v WHERE v.project_id=p.id AND v.usage_date='${date}' AND v.id<>geo_run_items.reservation_id AND ${customerSlotReservationSql()})<${planLimitSql(env, 'dailyChecks')}
+        AND NOT EXISTS(SELECT 1 FROM provider_call_reservations v WHERE v.project_id=p.id AND v.prompt_id=geo_run_items.prompt_id AND v.provider=geo_run_items.engine AND v.usage_date='${date}' AND v.id<>geo_run_items.reservation_id AND ${customerSlotReservationSql()})`
+      }`;
   // Saved provider task ids are recoverable even when new paid submissions are paused.
   await env.DB.batch([
     sql(
@@ -985,18 +1052,10 @@ export async function claimGeoItem(
       `UPDATE geo_run_items SET lease_token=?,lease_until=?,terminal_reason=NULL,status=CASE WHEN status='pending' THEN 'submitting' ELSE status END
     WHERE id=? AND due_at<=? AND (lease_until IS NULL OR lease_until<=?)
     AND (status='submitted' OR (status='pending' AND ?=1 AND ${budgetGate}
-      AND EXISTS(SELECT 1 FROM projects p JOIN geo_settings g ON g.project_id=p.id JOIN prompts q ON q.project_id=p.id
+      AND EXISTS(SELECT 1 FROM projects p JOIN prompts q ON q.project_id=p.id
         WHERE p.id=geo_run_items.project_id AND p.context_version=json_extract(geo_run_items.context_json,'$.contextVersion')
-        AND g.revision=json_extract(geo_run_items.context_json,'$.settingsRevision')
         AND q.id=geo_run_items.prompt_id AND q.text=json_extract(geo_run_items.context_json,'$.promptText')
-        AND q.enabled=1 AND q.archived_at IS NULL AND ${paidGate(env, at)}
-        ${
-          internal
-            ? ''
-            : `AND geo_run_items.engine IN (${publicEngines})
-          AND (SELECT count(*) FROM provider_call_reservations v WHERE v.project_id=p.id AND v.usage_date='${date}' AND v.id<>geo_run_items.reservation_id AND ${customerSlotReservationSql()})<${planLimitSql(env, 'dailyChecks')}
-          AND NOT EXISTS(SELECT 1 FROM provider_call_reservations v WHERE v.project_id=p.id AND v.prompt_id=geo_run_items.prompt_id AND v.provider=geo_run_items.engine AND v.usage_date='${date}' AND v.id<>geo_run_items.reservation_id AND ${customerSlotReservationSql()})`
-        })))
+        AND q.enabled=1 AND q.archived_at IS NULL AND ${gate})))
     AND EXISTS(SELECT 1 FROM projects p JOIN provider_call_reservations v ON v.project_id=p.id
       WHERE p.id=geo_run_items.project_id AND v.id=geo_run_items.reservation_id AND v.user_id=p.user_id AND v.status='reserved')`,
       token,
@@ -1006,8 +1065,7 @@ export async function claimGeoItem(
       now,
       pendingAllowed ? 1 : 0,
       ...budgetParams,
-      now,
-      now,
+      ...(!itemOwner.is_trial ? [now, now] : []),
     ),
     // The sticky reservation and its call-start day move with the item claim, never a POST retry.
     sql(

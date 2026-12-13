@@ -44,15 +44,31 @@ export function downloadTrendReport({
       ];
     }),
   ];
-  const csv = rows
-    .map((row) => row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(','))
-    .join('\r\n');
-  const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
+  downloadCsv('citescout-visibility-samples.csv', rows);
+}
+
+export function downloadCsv(filename: string, rows: readonly (readonly string[])[]) {
+  const url = URL.createObjectURL(
+    new Blob(['\uFEFF', encodeCsv(rows)], { type: 'text/csv;charset=utf-8' }),
+  );
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'citescout-visibility-samples.csv';
+  link.download = filename;
   link.click();
   window.setTimeout(() => {
     URL.revokeObjectURL(url);
   }, 1000);
+}
+
+export function encodeCsv(rows: readonly (readonly string[])[]) {
+  return rows
+    .map((row) =>
+      row
+        .map((cell) => {
+          const safe = /^[\t\r\n]|^\s*[=+@-]/u.test(cell) ? "'" + cell : cell;
+          return '"' + safe.replaceAll('"', '""') + '"';
+        })
+        .join(','),
+    )
+    .join('\r\n');
 }

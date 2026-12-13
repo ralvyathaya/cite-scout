@@ -2,6 +2,7 @@ import { getConfig, internalTestUserId } from '../config';
 import { anthropicPricingVersion } from '../../integrations/anthropic/geo';
 import { utcDate } from '../../domain/normalization';
 import { geoAccessSql } from './geo-store';
+import { geoTrialForObservationSql, geoTrialForRunSql } from './geo-trial-policy';
 import { readProductionCostPolicy } from '../../shared/geo-cost-policy';
 
 const exposureMicrosSql = `max(CAST(round(COALESCE(CAST(reserved_cost_usd AS REAL),0)*1000000) AS INTEGER),CAST(round(COALESCE(CAST(reported_cost_usd AS REAL),0)*1000000) AS INTEGER),CAST(round(COALESCE(CAST(estimated_cost_usd AS REAL),0)*1000000) AS INTEGER))`;
@@ -18,8 +19,15 @@ interface RequestAdmission {
 export async function reserveGeoProviderRequest(env: CloudflareBindings, input: RequestAdmission) {
   const at = input.at ?? new Date(),
     config = getConfig(env);
-  const internal = config.DEPLOYMENT_ENV === 'staging';
-  const production = config.DEPLOYMENT_ENV === 'production';
+  const trialLookup = input.reservationId
+    ? 'SELECT t.id FROM geo_trials t JOIN geo_run_items i ON i.project_id=t.project_id AND i.run_id IN (t.baseline_run_id,t.follow_up_run_id) WHERE i.reservation_id=?'
+    : "SELECT t.id FROM geo_trials t JOIN geo_observations o ON o.project_id=t.project_id AND o.run_id IN (t.baseline_run_id,t.follow_up_run_id) JOIN geo_processing_attempts a ON a.observation_id=o.id AND a.kind='analysis' WHERE a.id=?";
+  const trialId = await env.DB.prepare(trialLookup)
+    .bind(input.reservationId ?? input.processingId)
+    .first<string>('id');
+  const stagingTrial = config.DEPLOYMENT_ENV === 'staging' && Boolean(trialId);
+  const internal = config.DEPLOYMENT_ENV === 'staging' && !trialId;
+  const production = config.DEPLOYMENT_ENV === 'production' || Boolean(trialId);
   const policy = production ? readProductionCostPolicy(config.GEO_PRODUCTION_COST_POLICY) : null;
   if (
     input.collector === 'anthropic_messages' &&
@@ -78,11 +86,25 @@ export async function reserveGeoProviderRequest(env: CloudflareBindings, input: 
   const source = input.reservationId
     ? `SELECT v.project_id FROM provider_call_reservations v JOIN geo_run_items i ON i.reservation_id=v.id JOIN projects p ON p.id=v.project_id WHERE v.id=? AND v.user_id=p.user_id AND i.status='submitting' AND i.lease_token=v.lease_token AND i.lease_until>?`
     : `SELECT a.project_id FROM geo_processing_attempts a JOIN projects p ON p.id=a.project_id WHERE a.id=? AND a.state='running' AND a.lease_until>?`;
+  const trialGate = input.reservationId
+    ? geoTrialForRunSql(env, at, 'i.run_id', 'i.engine')
+    : geoTrialForObservationSql(env, at, 'a.observation_id');
   const result = await env.DB.prepare(
     `INSERT OR IGNORE INTO geo_provider_requests
-    (operation_key,reservation_id,processing_id,project_id,collector,usage_date,reserved_cost_usd,state,created_at,pricing_version,estimated_cost_usd)
-    SELECT ?,?,?,s.project_id,?,?,?,'started',?,?,? FROM (${source} AND (?='' OR p.user_id=?) AND ${geoAccessSql(env, at)}) s
-    WHERE (?<>'serpapi' OR (SELECT count(*) FROM geo_provider_requests WHERE collector='serpapi' AND usage_date LIKE ?)< ?)
+    (operation_key,reservation_id,processing_id,project_id,trial_id,collector,usage_date,reserved_cost_usd,state,created_at,pricing_version,estimated_cost_usd)
+    SELECT ?,?,?,s.project_id,?,?,?,?, 'started',?,?,? FROM (${source} AND (?='' OR p.user_id=?)
+    AND ${
+      trialId
+        ? `${trialGate}=? ${input.processingId ? "AND a.kind='analysis' AND NOT EXISTS(SELECT 1 FROM geo_provider_requests pr JOIN geo_processing_attempts x ON x.id=pr.processing_id WHERE pr.trial_id=? AND x.observation_id=a.observation_id)" : ''}`
+        : geoAccessSql(env, at)
+    }) s
+    WHERE (? IS NULL OR
+      COALESCE((SELECT SUM(${exposureMicrosSql}) FROM geo_provider_requests WHERE trial_id IS NOT NULL AND usage_date=?),0)+?<=?)
+    AND (?=0 OR (
+      COALESCE((SELECT SUM(${exposureMicrosSql}) FROM geo_provider_requests),0)+?<=?
+      AND (?<>'workers_ai' OR (SELECT count(*) FROM geo_provider_requests WHERE collector IN ('workers_ai','typesafe'))<?)
+    ))
+    AND (?<>'serpapi' OR (SELECT count(*) FROM geo_provider_requests WHERE collector='serpapi' AND usage_date LIKE ?)< ?)
     AND (?=0 OR (
       NOT EXISTS(SELECT 1 FROM geo_provider_requests WHERE state='uncertain' OR (state='started' AND created_at<?) OR (state='completed' AND reported_cost_usd IS NULL AND estimated_cost_usd IS NULL))
       AND COALESCE((SELECT SUM(max(CAST(reserved_cost_usd AS REAL),COALESCE(CAST(reported_cost_usd AS REAL),0),COALESCE(CAST(estimated_cost_usd AS REAL),0))) FROM geo_provider_requests),0)+?<=?
@@ -98,6 +120,7 @@ export async function reserveGeoProviderRequest(env: CloudflareBindings, input: 
       input.operationKey,
       input.reservationId ?? null,
       input.processingId ?? null,
+      trialId,
       input.collector,
       utcDate(at),
       String(ceiling),
@@ -110,7 +133,16 @@ export async function reserveGeoProviderRequest(env: CloudflareBindings, input: 
       at.getTime(),
       config.GEO_INTERNAL_TEST_USER_ID,
       config.GEO_INTERNAL_TEST_USER_ID,
-      at.getTime(),
+      ...(trialId ? [trialId, ...(input.processingId ? [trialId] : [])] : [at.getTime()]),
+      trialId,
+      utcDate(at),
+      Math.round(ceiling * 1_000_000),
+      Math.round(config.GEO_TRIAL_DAILY_BUDGET_USD * 1_000_000),
+      stagingTrial ? 1 : 0,
+      Math.round(ceiling * 1_000_000),
+      Math.round(config.GEO_INTERNAL_TEST_SPEND_CAP_USD * 1_000_000),
+      input.collector,
+      config.internalTestLimits.classifier,
       input.collector,
       `${utcDate(at).slice(0, 7)}%`,
       config.GEO_SERPAPI_MONTHLY_REQUEST_CAP,
