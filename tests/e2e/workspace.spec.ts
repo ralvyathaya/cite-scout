@@ -169,6 +169,7 @@ test('shows the signed-in account and reveals sign out only inside the account m
   );
   await page.route('**/api/auth/sign-out', (route) => route.continue());
   await page.goto('/app/overview');
+  await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
   if (await page.getByRole('button', { name: 'Open navigation' }).isVisible())
     await page.getByRole('button', { name: 'Open navigation' }).click();
   await expect(page.getByText('owner@example.test', { exact: true })).toBeVisible();
