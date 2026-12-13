@@ -31,7 +31,7 @@ describe('public API surface', () => {
     }
   });
 
-  it('exposes only the public Turnstile site key, never the secret', async () => {
+  it('limits public configuration to safe readiness flags and the Turnstile site key', async () => {
     const response = await call('/api/public-config');
     expect(response.status).toBe(200);
 
@@ -39,10 +39,15 @@ describe('public API surface', () => {
     const body = await response.json<{ data: Record<string, unknown> }>();
 
     expect(Object.keys(body.data).sort()).toEqual([
+      'geoTrialAvailable',
       'googleOAuthAvailable',
       'integrationsEnabled',
+      'onboardingSuggestionsAvailable',
       'turnstileSiteKey',
     ]);
+    expect(body.data.geoTrialAvailable).toBeTypeOf('boolean');
+    expect(body.data.onboardingSuggestionsAvailable).toBeTypeOf('boolean');
+    expect(text).not.toContain('GEO_TRIAL_KEY');
     expect(text).not.toContain('TURNSTILE_SECRET');
     expect(text).not.toContain(env.TURNSTILE_SECRET_KEY);
   });
