@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useContext, useId, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { Bug, CheckCircle2, Lightbulb, LoaderCircle, MessageSquare } from 'lucide-react';
 import {
@@ -8,6 +8,7 @@ import {
   type FeedbackInput,
 } from '../../shared/feedback';
 import { WorkspaceModal } from '../pages/v2/WorkspaceControls';
+import { GuideContext } from '../pages/v2/workspace-guide';
 import { api, ApiError } from '../pages/v2/api';
 import { fixtureMode } from '../pages/v2/geo-fixture-mode';
 import { cn } from '../lib/utils';
@@ -27,6 +28,7 @@ export function FeedbackButton({
   support?: boolean;
 }) {
   const formId = useId();
+  const guide = useContext(GuideContext);
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<FeedbackInput['kind']>('other');
@@ -163,6 +165,19 @@ export function FeedbackButton({
             <p className="text-sm text-muted-foreground">
               Feedback is not sent from this synthetic workspace.
             </p>
+          )}
+          {support && guide && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setOpen(false);
+                guide.open();
+              }}
+            >
+              Open getting started guide
+            </Button>
           )}
           <fieldset disabled={busy} className="space-y-2">
             <legend className="mb-2 text-sm font-medium">

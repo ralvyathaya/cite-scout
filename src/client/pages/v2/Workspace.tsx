@@ -9,9 +9,9 @@ import {
   CreditCard,
   Settings,
   Menu,
+  Check,
   LogOut,
   ChevronDown,
-  ChevronRight,
   CircleHelp,
   UserRound,
 } from 'lucide-react';
@@ -57,6 +57,8 @@ import { SourceIcon } from '../../components/SourceIdentity';
 import { WorkspaceBreadcrumb } from './WorkspaceBreadcrumb';
 import { MonitoringNavigation } from './MonitoringNavigation';
 import { WorkspaceSearch, WorkspaceNotifications } from './WorkspaceTools';
+import { WorkspaceGuide } from './WorkspaceGuide';
+import { saveGuide } from './workspace-guide';
 import { normalizeDomain, normalizeText } from '../../../domain/normalization';
 import { usesLegacyMonitoring } from '../../lib/monitoring-activity';
 import { notify } from '../../lib/notify';
@@ -255,7 +257,7 @@ export function V2Shell() {
     );
   }
   const navItem =
-    'flex min-h-11 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sidebar-ring';
+    'workspace-nav-link flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sidebar-ring';
   const navColors = 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground';
   function renderNavLink({ label, path, Icon }: (typeof workspaceLinks)[number], height: string) {
     const current =
@@ -294,7 +296,8 @@ export function V2Shell() {
         onClick={() => {
           setMobileOpen(false);
         }}
-        className="flex min-h-[54px] shrink-0 items-center gap-2.5 rounded-md border bg-card p-2.5 transition-colors hover:border-sidebar-ring/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring"
+        title="Workspace settings"
+        className="flex min-h-[54px] shrink-0 items-center gap-2.5 rounded-xl border bg-card p-2.5 transition-colors hover:border-sidebar-ring/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring"
       >
         <BrandAvatar
           neutral
@@ -309,15 +312,15 @@ export function V2Shell() {
             {project?.canonicalDomain ?? 'Complete project setup'}
           </span>
         </span>
-        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <Settings className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </Link>
       <nav
         aria-label="Application"
         className="flex min-h-0 flex-1 flex-col justify-between gap-6 overflow-y-auto overscroll-contain"
       >
         <div className="grid gap-1">
-          <p className="text-[10px] font-medium uppercase text-muted-foreground">Workspace</p>
-          {workspaceLinks.map((item) => renderNavLink(item, 'lg:min-h-10'))}
+          <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">Workspace</p>
+          {workspaceLinks.map((item) => renderNavLink(item, 'lg:min-h-9'))}
         </div>
         <div className="grid gap-1">
           {accountLinks.map((item) => renderNavLink(item, 'lg:min-h-9'))}
@@ -396,12 +399,12 @@ export function V2Shell() {
       </div>
     </>
   );
-  return (
+  const shell = (
     <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
-      <div className="workspace-theme flex min-h-svh bg-background text-foreground">
+      <div className="workspace-theme workspace-shell flex min-h-svh text-foreground">
         {!mobileOpen && (
           <aside
-            className="sticky top-0 hidden h-svh w-60 shrink-0 flex-col gap-6 self-start border-r bg-card p-4 lg:flex"
+            className="workspace-sidebar sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-5 self-start p-4 lg:flex"
             aria-label="Workspace sidebar"
           >
             {sidebar}
@@ -414,8 +417,8 @@ export function V2Shell() {
           </DialogDescription>
           {sidebar}
         </DialogContent>
-        <div className="min-w-0 flex-1">
-          <header className="sticky top-0 z-30 flex h-14 items-center gap-1 border-b bg-card px-3 sm:h-16 sm:gap-3 sm:px-8">
+        <div className="workspace-panel min-w-0 flex-1">
+          <header className="sticky top-0 z-30 flex h-14 items-center gap-1 border-b bg-card px-3 sm:gap-3 sm:px-6">
             <DialogTrigger asChild>
               <Button
                 variant="ghost"
@@ -447,7 +450,7 @@ export function V2Shell() {
             id="main"
             ref={main}
             tabIndex={-1}
-            className="mx-auto max-w-[1440px] space-y-4 px-4 py-5 outline-none sm:px-8 sm:py-7"
+            className="mx-auto max-w-[1440px] space-y-4 px-4 py-5 outline-none sm:px-6 sm:py-6"
           >
             {fixture.requested && (
               <div
@@ -488,6 +491,13 @@ export function V2Shell() {
         </div>
       </div>
     </Dialog>
+  );
+  return project && plan?.id !== 'legacy_perplexity' ? (
+    <WorkspaceGuide key={project.id} projectId={project.id}>
+      {shell}
+    </WorkspaceGuide>
+  ) : (
+    shell
   );
 }
 interface IdentityDraft {
@@ -793,7 +803,12 @@ export function V2Onboarding() {
       const payload = JSON.stringify(fields);
       if (creationRequest.current?.payload !== payload)
         creationRequest.current = { payload, id: crypto.randomUUID() };
-      await api('/project', { ...fields, idempotencyKey: creationRequest.current.id });
+      const created = await api<{ projectId: string }>('/project', {
+        ...fields,
+        idempotencyKey: creationRequest.current.id,
+      });
+      if (!baseline && created.projectId)
+        saveGuide(created.projectId, { completed: 1, display: 'open' });
       let next = selectedPlan ? `/app/billing${billingSelectionQuery(params)}` : '/app/overview';
       if (baseline) {
         next = '/app/questions';
@@ -897,24 +912,33 @@ export function V2Onboarding() {
           <header className="setup-dialog-header">
             <BrandLogo />
             {!reviewFinished && (
-              <div className="min-w-0">
+              <div className="min-w-0 text-right">
                 <p className="text-right text-xs font-medium text-muted-foreground">
                   Step {step + 1} of 4 · {setupSteps[step]}
                 </p>
-                <ol className="mt-2 grid grid-cols-4 gap-1.5" aria-label="Project setup steps">
-                  {setupSteps.map((label, index) => (
-                    <li
-                      key={label}
-                      aria-current={index === step ? 'step' : undefined}
-                      className={`h-1.5 rounded-full ${index <= step ? 'bg-primary' : 'bg-muted'}`}
-                    >
-                      <span className="sr-only">{label}</span>
-                    </li>
-                  ))}
-                </ol>
               </div>
             )}
           </header>
+          {!reviewFinished && (
+            <ol className="setup-progress" aria-label="Project setup steps">
+              {setupSteps.map((label, index) => (
+                <li
+                  key={label}
+                  aria-current={index === step ? 'step' : undefined}
+                  data-complete={index < step}
+                >
+                  <span>
+                    {index < step ? (
+                      <Check className="size-3.5" aria-label="Completed" />
+                    ) : (
+                      index + 1
+                    )}
+                  </span>
+                  {label}
+                </li>
+              ))}
+            </ol>
+          )}
           <form className="setup-form" onSubmit={(event) => void submit(event)}>
             <div ref={scrollArea} className="setup-dialog-body">
               <DialogTitle

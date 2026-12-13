@@ -479,7 +479,7 @@ export function PromptWorkspace({
         </label>
         <ChoiceButtons
           label="Prompt status"
-          className="w-full flex-nowrap [&_button]:min-w-0 [&_button]:flex-1 [&_button]:px-1.5 sm:w-auto"
+          className="w-full flex-nowrap sm:w-auto [&_button]:min-w-0 [&_button]:flex-auto [&_button]:px-1.5 sm:[&_button]:px-2.5"
           value={filter}
           onChange={(value) => {
             updateFilters({ status: value });
@@ -878,13 +878,13 @@ export function PromptWorkspace({
             ? 'Groups loading…'
             : groups.error
               ? 'Groups unavailable'
-              : `${String(groups.data?.length ?? 0)} groups`}{' '}
+              : `${String(groups.data?.length ?? 0)} ${groups.data?.length === 1 ? 'group' : 'groups'}`}{' '}
           ·{' '}
           {settings.loading
             ? 'Engines loading…'
             : settings.error
               ? 'Engines unavailable'
-              : `${String(settings.data?.engines.length ?? 0)} engines`}
+              : `${String(settings.data?.engines.length ?? 0)} ${settings.data?.engines.length === 1 ? 'engine' : 'engines'}`}
         </span>
         <div className="flex flex-wrap items-center gap-3">
           <span className="flex items-center gap-1.5">
@@ -1017,14 +1017,8 @@ export function PromptWorkspace({
       {!usesLegacyMonitoring(data, settings.data?.configured) ? (
         <GeoMonitor
           compact
-          heading={
-            <WorkspaceHeading
-              title="Prompts"
-              description="Manage the prompts used to monitor your brand."
-            >
-              {actions}
-            </WorkspaceHeading>
-          }
+          heading={<WorkspaceHeading title="Prompts" />}
+          promptActions={actions}
           navigation={<MonitoringNavigation />}
           monitoringSettings={settings}
           dataError={dataError}

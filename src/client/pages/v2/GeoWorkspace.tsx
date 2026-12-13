@@ -55,6 +55,7 @@ import {
 import { ApiError, api, useResource } from './api';
 import { fixtureMode } from './geo-fixture-mode';
 import { WorkspaceHeading, WorkspaceMetric } from './WorkspaceHeading';
+import { useGuideMilestone } from './workspace-guide';
 import { MonitoringNavigation } from './MonitoringNavigation';
 import { WorkspaceModal, ChoiceButtons, ChoiceList, ActiveFilters } from './WorkspaceControls';
 import { GeoFollowUpDialog } from './GeoFollowUpDialog';
@@ -86,7 +87,7 @@ import type {
   GeoPinMeasurement,
 } from '../../../shared/geo-measurement';
 
-const box = 'min-w-0 break-words rounded-lg border bg-card p-4 sm:p-[18px]';
+const box = 'min-w-0 break-words rounded-xl border bg-card p-4 sm:p-5';
 const small = 'text-xs leading-relaxed text-muted-foreground';
 const engines = Object.keys(geoSurfaces) as GeoEngine[];
 const time = (value: string | null) =>
@@ -478,10 +479,12 @@ export function GeoMonitor({
   onComplete,
   heading,
   headerActions,
+  promptActions,
   navigation,
   children,
   compact = false,
   emptyWorkspace = false,
+  checkingWorkspace = false,
   dataError,
   retryData,
   monitoringSettings,
@@ -491,10 +494,12 @@ export function GeoMonitor({
   onComplete?: () => void;
   heading?: ReactNode;
   headerActions?: ReactNode;
+  promptActions?: ReactNode;
   navigation?: ReactNode;
   children?: ReactNode;
   compact?: boolean;
   emptyWorkspace?: boolean;
+  checkingWorkspace?: boolean;
   dataError?: Error | null;
   retryData?: () => void;
   monitoringSettings?: ReturnType<typeof useResource<GeoSettings>>;
@@ -510,6 +515,7 @@ export function GeoMonitor({
   const mutation = useMutation();
   const [params, setParams] = useSearchParams();
   const scopeEngines = selectedEngines ?? settings.data?.engines ?? [];
+  const engineCount = `${String(scopeEngines.length)} ${scopeEngines.length === 1 ? 'engine' : 'engines'}`;
   const unavailable = scopeEngines.find((engine) => !capabilities.data?.engines[engine]?.available);
   const unselected = scopeEngines.find((engine) => !settings.data?.engines.includes(engine));
   const active = data.project?.questions.filter((q) => q.enabled && !q.archivedAt) ?? [];
@@ -518,7 +524,8 @@ export function GeoMonitor({
   const inactivePrompt = Boolean(
     promptIds?.some((id) => !active.some((prompt) => prompt.id === id)),
   );
-  const noPrompts = !(promptIds?.length ?? active.length);
+  const promptCount = promptIds?.length ?? active.length;
+  const noPrompts = !promptCount;
   const monitoringError = settings.error ?? allowance.error ?? capabilities.error;
   const reason =
     settings.loading || allowance.loading || capabilities.loading
@@ -585,7 +592,7 @@ export function GeoMonitor({
     <WorkspaceModal
       title="Monitoring details"
       trigger={
-        headerActions ? (
+        headerActions || promptActions ? (
           <Button
             variant="ghost"
             size="icon"
@@ -718,8 +725,19 @@ export function GeoMonitor({
     </WorkspaceModal>
   );
   const activation = emptyWorkspace && history.data?.runs.length === 0 && !runId;
-  const loadingActivation = emptyWorkspace && history.loading && !runId;
+  const loadingActivation = (checkingWorkspace || (emptyWorkspace && history.loading)) && !runId;
   const error = dataError ?? monitoringError ?? history.error;
+  const hasResult = history.data?.runs.some((run) => run.successfulCount > 0);
+  useGuideMilestone(
+    hasResult ? 3 : settings.data?.configured ? 2 : activation ? 1 : null,
+    activation,
+  );
+  const billing = useResource<Billing>(activation && planRequired ? '/api/billing/status' : null);
+  const salesClosed =
+    planRequired &&
+    billing.data &&
+    (billing.data.plansEnabled === false ||
+      billing.data.checkoutOptions?.some((option) => option.available) === false);
   function retry() {
     if (settings.error) void settings.reload();
     if (capabilities.error) void capabilities.reload();
@@ -779,9 +797,9 @@ export function GeoMonitor({
       </Link>
     );
   return (
-    <div className={compact ? 'space-y-2' : 'space-y-4'}>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        {headerActions ? (
+    <div className={compact ? 'space-y-3' : 'space-y-4'}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {headerActions || promptActions ? (
           <div className="flex min-w-0 items-center gap-1">
             {heading}
             {monitoringDetails}
@@ -791,7 +809,7 @@ export function GeoMonitor({
         )}
         {!activation && !loadingActivation && (
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {headerActions}
+            {headerActions ?? promptActions}
             {planRequired ? recoveryLink(true) : start}
           </div>
         )}
@@ -811,21 +829,83 @@ export function GeoMonitor({
         </p>
       )}
       {activation && (
-        <section className={`${box} space-y-3`} aria-labelledby="start-monitoring-heading">
-          <h2 id="start-monitoring-heading" className="text-lg font-semibold">
-            Get started with monitoring
-          </h2>
-          <p id="geo-monitor-status" className="text-sm text-muted-foreground">
-            {reason ?? 'Run your first check to save AI answers for your active prompts.'}
-          </p>
-          {reason &&
-          !monitoringError &&
-          !settings.loading &&
-          !capabilities.loading &&
-          !allowance.loading &&
-          !error
-            ? recoveryLink(true)
-            : !reason && start}
+        <section
+          className="workspace-start"
+          aria-labelledby="start-monitoring-heading"
+          tabIndex={-1}
+        >
+          <div className="min-w-0 space-y-4">
+            <div className="flex flex-wrap gap-2">
+              {scopeEngines.map((engine) => (
+                <EngineIcon key={engine} engine={engine} tile />
+              ))}
+            </div>
+            <h2 id="start-monitoring-heading" className="text-xl tracking-tight">
+              Get started with monitoring
+            </h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              See which AI answers mention{' '}
+              <strong className="font-medium text-foreground">{data.project?.brandName}</strong> and
+              which pages they cite.
+            </p>
+            <p id="geo-monitor-status" className="text-sm" role="status">
+              {billing.loading
+                ? 'Checking plan availability…'
+                : salesClosed
+                  ? 'Your project is saved. New subscriptions are paused. Explore a sample report while you wait.'
+                  : (reason ?? 'Run your first check to save AI answers for your active prompts.')}
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              {salesClosed ? (
+                <Button asChild>
+                  <Link to="/demo">
+                    Explore demo <ArrowRight className="size-4" aria-hidden />
+                  </Link>
+                </Button>
+              ) : reason &&
+                !billing.loading &&
+                !settings.loading &&
+                !capabilities.loading &&
+                !allowance.loading &&
+                !error ? (
+                recoveryLink(true)
+              ) : (
+                !reason && start
+              )}
+              {!salesClosed && !billing.loading && (
+                <Link
+                  className="text-sm font-medium text-muted-foreground hover:underline"
+                  to="/demo"
+                >
+                  Explore demo
+                </Link>
+              )}
+            </div>
+          </div>
+          <section className="min-w-0 rounded-xl border bg-card" aria-label="Active prompts">
+            <div className="flex items-center justify-between gap-2 border-b px-4 py-3 text-sm">
+              <h3>Active prompts · {active.length}</h3>
+              <Link
+                to="/app/questions"
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                Manage prompts
+              </Link>
+            </div>
+            <ol className="divide-y text-sm">
+              {active.slice(0, 3).map((prompt, index) => (
+                <li key={prompt.id} className="flex gap-3 px-4 py-3">
+                  <span className="text-muted-foreground tabular-nums">{index + 1}</span>
+                  <span className="line-clamp-2 break-words">{prompt.text}</span>
+                </li>
+              ))}
+            </ol>
+            {!active.length && (
+              <p className="p-4 text-sm text-muted-foreground">
+                Add a question your buyers would ask.
+              </p>
+            )}
+          </section>
         </section>
       )}
       {!activation && !loadingActivation && showMonitorStatus && (
@@ -834,13 +914,14 @@ export function GeoMonitor({
         >
           <div className="min-w-0 flex-1 basis-72">
             <p id="geo-monitor-status" className={small}>
-              {!reason && `${String(promptIds?.length ?? active.length)} active prompts · `}
+              {!reason &&
+                `${String(promptCount)} active ${promptCount === 1 ? 'prompt' : 'prompts'} · `}
               {reason ??
                 (data.plan
-                  ? `${String(scopeEngines.length)} engines · one check per prompt and engine per UTC day`
+                  ? `${engineCount} · one check per prompt and engine per UTC day`
                   : compact
-                    ? `${String(scopeEngines.length)} engines · 5 min cooldown per prompt and engine`
-                    : `Fresh check · ${String(scopeEngines.length)} selected engines · five-minute prompt/engine cooldown`)}
+                    ? `${engineCount} · 5 min cooldown per prompt and engine`
+                    : `Fresh check · ${engineCount} selected · five-minute prompt/engine cooldown`)}
             </p>
             {reason &&
               !planRequired &&
@@ -854,7 +935,7 @@ export function GeoMonitor({
       )}
       {showRun && runDetails}
       {!activation && !loadingActivation && children}
-      {!headerActions && monitoringDetails}
+      {!headerActions && !promptActions && monitoringDetails}
     </div>
   );
 }
@@ -1129,6 +1210,9 @@ function TrendChart({
     observations.find((observation) => observation.id === sample.observationId)?.engine ??
     filter.engine;
   const selectedEngine = selected[0] ? engineFor(selected[0]) : undefined;
+  const selectedPrompt = observations.find((item) =>
+    selected.some((sample) => sample.observationId === item.id),
+  )?.context.promptText;
   const annotationPins = comparisons
     .map(({ pin }) => pin)
     .filter(
@@ -1269,6 +1353,12 @@ function TrendChart({
           </WorkspaceModal>
         </div>
       </div>
+      {selectedPrompt && (
+        <p className="line-clamp-2 break-words text-sm text-foreground" title={selectedPrompt}>
+          <span className="mr-1.5 text-muted-foreground">Prompt</span>
+          {selectedPrompt}
+        </p>
+      )}
       {selected.length ? (
         <div
           className={onTrendsPage ? 'relative h-60' : 'relative min-h-36 flex-1'}
@@ -1278,7 +1368,7 @@ function TrendChart({
           <div className="absolute inset-0">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={chart} margin={{ top: 12, right: 10, bottom: 0, left: -22 }}>
-                <CartesianGrid stroke="var(--border)" vertical={false} />
+                <CartesianGrid stroke="var(--border)" strokeDasharray="3 4" vertical={false} />
                 <XAxis
                   dataKey="day"
                   ticks={dateLabels === 'summary' ? summaryTicks : undefined}
@@ -1286,16 +1376,22 @@ function TrendChart({
                   minTickGap={dateLabels === 'summary' ? 14 : 5}
                   tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
                   tickLine={false}
+                  axisLine={false}
                   tickFormatter={(day: string) => axisDate.format(new Date(`${day}T00:00:00Z`))}
                   padding={{ left: 12, right: 18 }}
                 />
                 <YAxis
                   domain={[0, 100]}
                   ticks={[0, 100]}
-                  tick={{ fontSize: 12 }}
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
                   tickFormatter={(value) => `${String(value)}%`}
                 />
-                <Tooltip />
+                <Tooltip
+                  formatter={(value) => `${String(value)}%`}
+                  contentStyle={{ borderRadius: 10, borderColor: 'var(--border)', fontSize: 13 }}
+                />
                 <Line
                   type="linear"
                   dataKey="value"
@@ -1714,7 +1810,7 @@ function EnginePerformance({
           <ul className="flex flex-1 flex-col divide-y">
             {visibleEngines.map((key) => {
               const report = trends.error ? undefined : reports.get(key);
-              const rate = report ? report.mentions / report.samples : null;
+              const rate = report?.samples ? report.mentions / report.samples : null;
               return (
                 <li
                   key={key}
@@ -1726,13 +1822,18 @@ function EnginePerformance({
                       {geoSurfaces[key].label}
                     </span>
                     <span
-                      className="shrink-0 font-medium tabular-nums"
+                      className="flex shrink-0 items-baseline gap-2 font-medium tabular-nums"
                       title={
                         report
                           ? `${String(report.mentions)} of ${String(report.samples)} eligible samples`
                           : 'No eligible samples'
                       }
                     >
+                      {report && report.samples > 0 && (
+                        <span aria-hidden className="text-xs font-normal text-muted-foreground">
+                          {report.mentions}/{report.samples}
+                        </span>
+                      )}
                       {rate === null ? '—' : percentage.format(rate)}
                       {report && (
                         <span className="sr-only">
@@ -1809,6 +1910,7 @@ export function GeoOverview({
     ? analyses.data?.find((analysis) => analysis.observationId === proof.id)
     : undefined;
   const latestCapture = observations.data?.observations[0]?.capturedAt;
+  useGuideMilestone(latestCapture ? 3 : null);
   const mentions = (trends.data?.engineMentions ?? []).reduce(
     (total, engine) => ({
       mentions: total.mentions + engine.mentions,
@@ -1846,6 +1948,7 @@ export function GeoOverview({
         headerActions={<EvidenceFilters filter={filter} />}
         onComplete={refreshEvidence}
         monitoringSettings={monitoringSettings}
+        checkingWorkspace={observations.loading && !filter.engine && !filter.promptId}
         emptyWorkspace={
           observations.data?.observations.length === 0 &&
           !evidenceError &&
@@ -1856,7 +1959,7 @@ export function GeoOverview({
         retryData={refreshEvidence}
       >
         <div
-          className="grid grid-cols-2 gap-2 lg:grid-cols-4 lg:gap-4"
+          className="workspace-metrics grid grid-cols-2 lg:grid-cols-4"
           aria-label="Monitoring summary"
         >
           {(
@@ -1866,20 +1969,27 @@ export function GeoOverview({
                 mentions.samples
                   ? `${String(mentions.mentions)} / ${String(mentions.samples)}`
                   : '—',
+                'Eligible daily samples',
               ],
-              ['Saved observations', String(trends.data?.captures ?? '—')],
-              ['Work to review', actions.data ? String(jobs.length) : '—'],
-              ['Evidence freshness', latestCapture ? relativeTime(latestCapture) : '—'],
+              [
+                'Saved observations',
+                String(trends.data?.captures ?? '—'),
+                trends.data ? `${String(trends.data.classifiedCaptures)} classified` : undefined,
+              ],
+              ['Work to review', actions.data ? String(jobs.length) : '—', 'Open playbook tasks'],
+              [
+                'Evidence freshness',
+                latestCapture ? relativeTime(latestCapture) : '—',
+                latestCapture ? time(latestCapture) : undefined,
+              ],
             ] as const
-          ).map(([label, value]) => (
+          ).map(([label, value, description]) => (
             <WorkspaceMetric
               key={label}
               label={label}
               compact
               accent={label === 'Brand mentions'}
-              description={
-                label === 'Brand mentions' ? 'Across eligible daily samples in scope' : undefined
-              }
+              description={description}
               value={
                 label === 'Evidence freshness' && latestCapture ? (
                   <time
@@ -1897,187 +2007,210 @@ export function GeoOverview({
             />
           ))}
         </div>
-      </GeoMonitor>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
-        {trends.loading ? (
-          <section className={chartPanel} aria-label="Visibility over time">
-            <h2>Visibility over time</h2>
-            <div className={chartPlaceholder}>
-              <p role="status" className={small}>
-                Loading daily samples…
-              </p>
-            </div>
-          </section>
-        ) : trends.data ? (
-          <TrendChart
-            key={filter.query}
-            trends={trends.data}
-            actions={actions.data ?? []}
-            observations={observations.data?.observations ?? []}
-            filter={filter}
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
+          {trends.loading ? (
+            <section className={chartPanel} aria-label="Visibility over time">
+              <h2>Visibility over time</h2>
+              <div className={chartPlaceholder}>
+                <p role="status" className={small}>
+                  Loading daily samples…
+                </p>
+              </div>
+            </section>
+          ) : trends.data ? (
+            <TrendChart
+              key={filter.query}
+              trends={trends.data}
+              actions={actions.data ?? []}
+              observations={observations.data?.observations ?? []}
+              filter={filter}
+            />
+          ) : (
+            <section className={chartPanel} aria-label="Visibility over time">
+              <h2>Visibility over time</h2>
+              <div className={chartPlaceholder}>
+                <p className={small}>Trends are unavailable.</p>
+                <Button variant="link" size="sm" onClick={() => void trends.reload()}>
+                  Retry
+                </Button>
+              </div>
+            </section>
+          )}
+          <EnginePerformance
+            trends={trends}
+            engine={filter.engine}
+            configuredEngines={configuredEngines}
           />
-        ) : (
-          <section className={chartPanel} aria-label="Visibility over time">
-            <h2>Visibility over time</h2>
-            <div className={chartPlaceholder}>
-              <p className={small}>Trends are unavailable.</p>
-              <Button variant="link" size="sm" onClick={() => void trends.reload()}>
-                Retry
-              </Button>
+        </div>
+        {proof && (
+          <Link
+            className="workspace-answer-link"
+            to={`/app/observations/${encodeURIComponent(proof.id)}`}
+            state={{ returnTo: `/app/overview?${filter.query}` }}
+          >
+            <EngineIcon engine={proof.engine} tile />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs text-muted-foreground">
+                {selected && proof.id === selected ? 'Selected answer' : 'Latest capture'} ·{' '}
+                {geoSurfaces[proof.engine].label}
+              </p>
+              <p className="truncate text-sm font-medium">{proof.context.promptText}</p>
+              {proof.capture.answerText && (
+                <p className="truncate text-sm text-muted-foreground">{proof.capture.answerText}</p>
+              )}
             </div>
-          </section>
-        )}
-        <EnginePerformance
-          trends={trends}
-          engine={filter.engine}
-          configuredEngines={configuredEngines}
-        />
-      </div>
-      <section
-        className="min-w-0 overflow-hidden rounded-lg border bg-card"
-        aria-labelledby="priority-work-title"
-      >
-        <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3.5 sm:px-[18px]">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 id="priority-work-title">Priority work</h2>
-            {actions.data && !actions.error && (
-              <Badge variant="secondary" className="rounded-sm">
-                {jobs.length} tasks
-              </Badge>
-            )}
-          </div>
-          <Link to="/app/playbook" className="text-xs font-medium text-primary hover:underline">
-            Full playbook ↗
+            <span className="hidden text-sm font-medium text-primary sm:block">Inspect result</span>
+            <ArrowRight className="size-4 shrink-0 text-primary" aria-hidden />
           </Link>
-        </header>
-        <table
-          className="overview-priority-table w-full table-fixed text-left text-sm"
+        )}
+        <section
+          className="min-w-0 overflow-hidden rounded-lg border bg-card"
           aria-labelledby="priority-work-title"
         >
-          <thead className="border-t">
-            <tr>
-              <th scope="col" className="w-[42%] px-4 py-2.5">
-                Finding
-              </th>
-              <th scope="col" className="w-[28%] px-4 py-2.5">
-                Evidence
-              </th>
-              <th scope="col" className="w-[14%] px-4 py-2.5">
-                Priority
-              </th>
-              <th scope="col" className="w-[16%] px-4 py-2.5">
-                Action
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {actions.loading || actions.error || !jobs.length ? (
+          <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3.5 sm:px-[18px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 id="priority-work-title">Priority work</h2>
+              {actions.data && !actions.error && (
+                <Badge variant="secondary" className="rounded-sm">
+                  {jobs.length} {jobs.length === 1 ? 'task' : 'tasks'}
+                </Badge>
+              )}
+            </div>
+            <Link to="/app/playbook" className="text-xs font-medium text-primary hover:underline">
+              Full playbook ↗
+            </Link>
+          </header>
+          <table
+            className="overview-priority-table w-full table-fixed text-left text-sm"
+            aria-labelledby="priority-work-title"
+          >
+            <thead className="border-t">
               <tr>
-                <td colSpan={4} className="p-4">
-                  {actions.loading ? (
-                    <p role="status">Loading work…</p>
-                  ) : actions.error ? (
-                    <Empty>Work is unavailable. Refresh saved evidence to try again.</Empty>
-                  ) : (
-                    <Empty>No proposed work in this scope.</Empty>
-                  )}
-                </td>
+                <th scope="col" className="w-[42%] px-4 py-2.5">
+                  Finding
+                </th>
+                <th scope="col" className="w-[28%] px-4 py-2.5">
+                  Evidence
+                </th>
+                <th scope="col" className="w-[14%] px-4 py-2.5">
+                  Priority
+                </th>
+                <th scope="col" className="w-[16%] px-4 py-2.5">
+                  Action
+                </th>
               </tr>
-            ) : (
-              jobs.slice(0, 5).map((action) => (
-                <tr key={action.id} className="border-t align-top">
-                  <th scope="row" className="break-words px-4 py-2.5 font-medium">
-                    {action.title}
-                    <span className={`mt-0.5 block font-normal ${small}`}>
-                      {actionCopy[action.templateId]?.deliverable ?? action.deliverable}
-                    </span>
-                  </th>
-                  <td data-label="Evidence" className="break-words px-4 py-2.5">
-                    {action.evidenceCount} evidence {action.evidenceCount === 1 ? 'item' : 'items'}
-                  </td>
-                  <td data-label="Priority" className="px-4 py-2.5">
-                    <Badge
-                      variant={action.priority === 1 ? 'warning' : 'secondary'}
-                      className="rounded-sm"
-                      title={action.priorityReason}
-                    >
-                      {action.priority === 1 ? 'High' : action.priority === 2 ? 'Medium' : 'Low'}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <Link
-                      className="text-xs font-medium text-primary hover:underline"
-                      to={`/app/playbook/${encodeURIComponent(action.id)}`}
-                    >
-                      View task <span aria-hidden="true">↗</span>
-                    </Link>
+            </thead>
+            <tbody>
+              {actions.loading || actions.error || !jobs.length ? (
+                <tr>
+                  <td colSpan={4} className="p-4">
+                    {actions.loading ? (
+                      <p role="status">Loading work…</p>
+                    ) : actions.error ? (
+                      <Empty>Work is unavailable. Refresh saved evidence to try again.</Empty>
+                    ) : (
+                      <Empty>No proposed work in this scope.</Empty>
+                    )}
                   </td>
                 </tr>
+              ) : (
+                jobs.slice(0, 5).map((action) => (
+                  <tr key={action.id} className="border-t align-top">
+                    <th scope="row" className="break-words px-4 py-2.5 font-medium">
+                      {action.title}
+                      <span className={`mt-0.5 block font-normal ${small}`}>
+                        {actionCopy[action.templateId]?.deliverable ?? action.deliverable}
+                      </span>
+                    </th>
+                    <td data-label="Evidence" className="break-words px-4 py-2.5">
+                      {action.evidenceCount} evidence{' '}
+                      {action.evidenceCount === 1 ? 'item' : 'items'}
+                    </td>
+                    <td data-label="Priority" className="px-4 py-2.5">
+                      <Badge
+                        variant={action.priority === 1 ? 'warning' : 'secondary'}
+                        className="rounded-sm"
+                        title={action.priorityReason}
+                      >
+                        {action.priority === 1 ? 'High' : action.priority === 2 ? 'Medium' : 'Low'}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <Link
+                        className="text-xs font-medium text-primary hover:underline"
+                        to={`/app/playbook/${encodeURIComponent(action.id)}`}
+                      >
+                        View task <span aria-hidden="true">↗</span>
+                      </Link>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </section>
+        <div
+          className={`grid items-start gap-4 ${proof ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]' : ''}`}
+        >
+          <section className={`${box} space-y-4`}>
+            <h2>Inspect a saved answer</h2>
+            {observations.loading ? (
+              <p role="status">Loading original observations…</p>
+            ) : observations.error ? (
+              <Empty>Saved answers are unavailable. Refresh saved evidence to try again.</Empty>
+            ) : !observations.data?.observations.length ? (
+              <Empty>No saved answers in this period.</Empty>
+            ) : (
+              observations.data.observations.slice(0, 6).map((observation) => (
+                <button
+                  key={observation.id}
+                  type="button"
+                  aria-pressed={proof?.id === observation.id}
+                  className={`w-full rounded-lg border p-3 text-left text-sm ${proof?.id === observation.id ? 'border-primary/40 bg-primary/5' : 'hover:bg-muted/30'}`}
+                  onClick={() => {
+                    setSelected(observation.id);
+                  }}
+                >
+                  <span className="block font-medium">{observation.context.promptText}</span>
+                  <span className={`mt-1 flex flex-wrap items-center gap-x-1.5 ${small}`}>
+                    <EngineIcon engine={observation.engine} className="size-4" />
+                    {geoSurfaces[observation.engine].label} · {time(observation.capturedAt)} ·{' '}
+                    {words(observation.capture.quality)}
+                  </span>
+                </button>
               ))
             )}
-          </tbody>
-        </table>
-      </section>
-      <div
-        className={`grid items-start gap-4 ${proof ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]' : ''}`}
-      >
-        <section className={`${box} space-y-4`}>
-          <h2>Inspect a saved answer</h2>
-          {observations.loading ? (
-            <p role="status">Loading original observations…</p>
-          ) : observations.error ? (
-            <Empty>Saved answers are unavailable. Refresh saved evidence to try again.</Empty>
-          ) : !observations.data?.observations.length ? (
-            <Empty>No saved answers in this period.</Empty>
-          ) : (
-            observations.data.observations.slice(0, 6).map((observation) => (
-              <button
-                key={observation.id}
-                type="button"
-                aria-pressed={proof?.id === observation.id}
-                className={`w-full rounded-lg border p-3 text-left text-sm ${proof?.id === observation.id ? 'border-primary/40 bg-primary/5' : 'hover:bg-muted/30'}`}
-                onClick={() => {
-                  setSelected(observation.id);
-                }}
-              >
-                <span className="block font-medium">{observation.context.promptText}</span>
-                <span className={`mt-1 flex flex-wrap items-center gap-x-1.5 ${small}`}>
-                  <EngineIcon engine={observation.engine} className="size-4" />
-                  {geoSurfaces[observation.engine].label} · {time(observation.capturedAt)} ·{' '}
-                  {words(observation.capture.quality)}
-                </span>
-              </button>
-            ))
-          )}
-          <Link
-            to={`/app/observations?${filter.query}`}
-            className="inline-block text-xs text-primary underline"
-          >
-            All answers
-          </Link>
-        </section>
-        {proof && (
-          <div className="space-y-4">
-            <ObservationProof key={proof.id} observation={proof} />
-            <div className={`${box} space-y-2`}>
-              <h3 className="text-sm font-medium">Answer analysis</h3>
-              <p className={small}>
-                {classification?.state === 'completed'
-                  ? `${analysisLabels[classification.classification.brandPresence]}${classification.classification.scope === 'partial' ? ' · Partial analysis' : ''}`
-                  : analyses.error || classification?.state === 'failed'
-                    ? 'Analysis unavailable'
-                    : 'Analysis pending'}
-              </p>
-              <Link
-                className="text-xs text-primary underline"
-                to={`/app/observations/${encodeURIComponent(proof.id)}`}
-              >
-                View analysis
-              </Link>
+            <Link
+              to={`/app/observations?${filter.query}`}
+              className="inline-block text-xs text-primary underline"
+            >
+              All answers
+            </Link>
+          </section>
+          {proof && (
+            <div className="space-y-4">
+              <ObservationProof key={proof.id} observation={proof} />
+              <div className={`${box} space-y-2`}>
+                <h3 className="text-sm font-medium">Answer analysis</h3>
+                <p className={small}>
+                  {classification?.state === 'completed'
+                    ? `${analysisLabels[classification.classification.brandPresence]}${classification.classification.scope === 'partial' ? ' · Partial analysis' : ''}`
+                    : analyses.error || classification?.state === 'failed'
+                      ? 'Analysis unavailable'
+                      : 'Analysis pending'}
+                </p>
+                <Link
+                  className="text-xs text-primary underline"
+                  to={`/app/observations/${encodeURIComponent(proof.id)}`}
+                  state={{ returnTo: `/app/overview?${filter.query}` }}
+                >
+                  View analysis
+                </Link>
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      </GeoMonitor>
     </section>
   );
 }
@@ -2100,7 +2233,7 @@ export function GeoTrendsPage() {
         <p role="status">Loading trends…</p>
       ) : trends.data ? (
         <>
-          <div className="grid grid-cols-3 gap-2 sm:gap-4">
+          <div className="workspace-metrics grid grid-cols-3">
             <WorkspaceMetric
               compact
               label="Saved observations"
@@ -2151,6 +2284,7 @@ export function GeoObservations() {
   const search = filter.params.get('q') ?? '';
   const query = search.trim().toLowerCase();
   const loaded = observations.data?.observations ?? [];
+  useGuideMilestone(loaded.length ? 3 : null);
   const answers = loaded.filter(({ context }) => context.promptText.toLowerCase().includes(query));
   const preview = answers.find((observation) => observation.id === previewId) ?? answers[0];
   const returnTo = `/app/observations${filter.params.size ? `?${filter.params}` : ''}`;
@@ -2672,6 +2806,7 @@ export function GeoObservationDetail() {
   const { observationId = '' } = useParams();
   const path = `/geo/observations/${encodeURIComponent(observationId)}`;
   const observation = useResource<GeoObservation>(path);
+  useGuideMilestone(observation.data ? 4 : null);
   const analyses = useResource<GeoAnalysis[]>(`${path}/analyses`, analysisPending);
   const actions = useResource<GeoAction[]>('/geo/actions');
   const checks = useResource<GeoPageCheck[]>(`${path}/page-checks`, true);
@@ -3392,7 +3527,7 @@ export function GeoPlaybook() {
         description="Choose a task, record your work and compare follow-up answers."
       />
       {actions.data && !actions.error && (
-        <div className="grid grid-cols-3 gap-2 sm:gap-4">
+        <div className="workspace-metrics grid grid-cols-3">
           <WorkspaceMetric
             compact
             label="Open tasks"
@@ -4081,7 +4216,7 @@ export function GeoCompetitors() {
       </WorkspaceHeading>
       {!loading && !unavailable && (
         <>
-          <div className="grid grid-cols-2 gap-2 sm:gap-3 sm:[&>div]:p-3 xl:grid-cols-4">
+          <div className="workspace-metrics grid grid-cols-2 xl:grid-cols-4">
             <WorkspaceMetric compact label="Answers compared" value={comparisons.length} />
             <WorkspaceMetric
               compact
@@ -4718,6 +4853,8 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
   const mutation = useMutation();
   const [draft, setDraft] = useState<GeoSettingsInput | null>(null);
   const stored = settings.data;
+  useGuideMilestone(stored?.configured ? 2 : null);
+  const [firstSetupSaved, setFirstSetupSaved] = useState(false);
   const value = draft ?? stored;
 
   if (settings.loading || capabilities.loading || !value || !stored) {
@@ -4821,6 +4958,7 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
               'PUT',
             );
             await settings.reload();
+            if (!stored.configured) setFirstSetupSaved(true);
             setDraft(null);
             notify('success', 'Monitoring settings saved');
           });
@@ -4974,6 +5112,13 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
         )}
         <ErrorNotice error={mutation.error} />
         <div className="workspace-form-actions sticky bottom-0 z-10 flex flex-wrap justify-end gap-2 border-t bg-card py-3">
+          {firstSetupSaved && stored.configured && !draft && (
+            <Button asChild variant="outline" className="mr-auto">
+              <Link to="/app/overview">
+                Continue to Overview <ArrowRight className="size-4" aria-hidden />
+              </Link>
+            </Button>
+          )}
           {draft && (
             <Button
               type="button"
