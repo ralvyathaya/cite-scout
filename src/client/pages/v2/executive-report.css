@@ -1,0 +1,55 @@
+@media print {
+  body:has(.executive-report) {
+    background: white;
+  }
+
+  body:has(.executive-report)
+    :is(
+      .workspace-sidebar,
+      .workspace-topbar,
+      .workspace-guide-dock,
+      .workspace-guide-panel,
+      .report-controls,
+      [data-sonner-toaster],
+      .workspace-shell > a,
+      .workspace-shell button
+    ) {
+    display: none !important;
+  }
+
+  body:has(.executive-report) :is(.workspace-shell, .workspace-panel, .workspace-page-body, #main) {
+    display: block;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none;
+    overflow: visible !important;
+    background: white;
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  body:has(.executive-report) .workspace-shell::after {
+    display: none;
+  }
+
+  .executive-report h1 {
+    font-size: 23pt;
+  }
+
+  .executive-report h2 {
+    break-after: avoid;
+  }
+
+  .executive-report :is(.workspace-metrics, li, tr) {
+    break-inside: avoid;
+  }
+
+  .executive-report {
+    color: black;
+  }
+
+  .executive-report a {
+    text-decoration: underline;
+  }
+}
