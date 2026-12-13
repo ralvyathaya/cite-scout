@@ -30,7 +30,7 @@ test('workspace logo returns to Overview and closes mobile navigation', async ({
   if (mobile) await page.getByRole('button', { name: 'Open navigation' }).click();
   const navigation = mobile
     ? page.getByRole('dialog', { name: 'Workspace navigation' })
-    : page.getByRole('complementary', { name: 'Workspace sidebar' });
+    : page.locator('.workspace-topbar');
   const logo = navigation.getByRole('link', { name: 'CiteScout home' });
   await expect(logo).toHaveAttribute('href', '/app/overview');
   await logo.click();
