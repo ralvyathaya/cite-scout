@@ -643,6 +643,27 @@ export const geoDailyOutcomes = sqliteTable(
   (table) => [primaryKey({ columns: [table.projectId, table.usageDate] })],
 );
 
+export const geoTrials = sqliteTable(
+  'geo_trials',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .unique()
+      .references(() => projects.id, { onDelete: 'set null' }),
+    accountKey: text('account_key').notNull().unique(),
+    domainKey: text('domain_key').notNull().unique(),
+    startsAt: timestamp('starts_at').notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    stoppedAt: timestamp('stopped_at'),
+    baselineRunId: text('baseline_run_id').notNull().unique(),
+    followUpRunId: text('follow_up_run_id').notNull().unique(),
+    followUpUnavailable: integer('follow_up_unavailable', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+  },
+  (table) => [index('geo_trial_starts_idx').on(table.startsAt)],
+);
+
 export const geoProviderRequests = sqliteTable(
   'geo_provider_requests',
   {
@@ -654,6 +675,7 @@ export const geoProviderRequests = sqliteTable(
       onDelete: 'set null',
     }),
     projectId: text('project_id').references(() => projects.id, { onDelete: 'set null' }),
+    trialId: text('trial_id').references(() => geoTrials.id, { onDelete: 'set null' }),
     collector: text('collector').notNull(),
     usageDate: text('usage_date').notNull(),
     reservedCostUsd: text('reserved_cost_usd').notNull(),
@@ -800,6 +822,7 @@ export const schema = {
   geoPromptVersions,
   geoPromptSets,
   geoRunSnapshots,
+  geoTrials,
   geoRunItems,
   geoObservations,
   geoProcessingAttempts,

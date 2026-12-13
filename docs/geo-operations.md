@@ -167,3 +167,32 @@ No live provider or inference calls were made for this bounded documentation wor
 Cloudflare documents fifty D1 queries per Worker invocation on Free and one thousand on Paid. The host observed the previous acceptance implementation at 105 prepared statements, then replaced per-item writes with one atomic five-statement JSON set-insert batch. The strengthened local `startGeoRun` test now proves forty items and forty reservations within fifty prepared statements. This is acceptance evidence, not a full live authenticated/cron invocation or proof of zero production cost. [D1 limits](https://developers.cloudflare.com/d1/platform/limits/).
 
 Keep GEO flags off/zero while gates are unresolved. A production `AI` binding or synthetically passing test suite is not the release signal. Record actual live evidence in [the evaluation report](../research/geo-evaluation-report.md) before enabling the corresponding production feature.
+
+## Public ChatGPT Search trial
+
+The trial starts from the final setup step or Overview after email verification. It takes three buyer
+questions and uses the default United States and English trial scope. The scheduler checks the same eligible
+questions again about 72 hours after the baseline settles, within the seven-day window. A changed
+brand context or an unusable baseline can prevent the second check. Paid monitoring and the older
+pilot retain their existing access rules.
+
+Leave `GEO_TRIAL_ENABLED` off until the deployment candidate passes an owner-only staging run.
+Provision a stable `GEO_TRIAL_KEY` secret of at least 32 characters and apply the additive D1
+migration before evaluating eligibility. Trial admission receipts retain keyed account and domain
+identifiers for abuse prevention after deletion. Rotating the key changes how those receipts match.
+Use a versioned provider cost policy with a DataForSEO ceiling of at least $0.0024 and a
+Workers AI ceiling for Clef or Clef Flash. Set a positive `GEO_TRIAL_DAILY_BUDGET_USD` and
+`GEO_TRIAL_STARTS_PER_DAY`. Staging also needs a valid owner grant and positive staging observation
+and classifier allowances. For the first public cohort, start with a cap of 10 per UTC day. Measure eligible captures, time to first answer, and actual cost per started trial.
+Reconcile uncertain charges before expanding the cohort.
+
+The first real staging run must check submit/poll, answer and citation fidelity, classification,
+scope preservation, one automatic follow-up, read-only evidence after expiry, and the effects of a
+pause. Record which surfaces and languages were tested. Treat the 72-hour comparison as an early
+measurement on that sample. Keep provider responses, prompts and client-domain data out of analytics
+events and public release notes.
+
+The operator can disable `GEO_TRIAL_ENABLED` to pause admissions and new trial spending. Already
+submitted collector jobs can be polled for recovery. Existing answers and reports stay readable.
+Reopen enrollment only after reviewing the queue and reconciling the spend ledger. This flag has
+its own rollout and does not reopen checkout.

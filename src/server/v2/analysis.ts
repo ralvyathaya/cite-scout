@@ -15,6 +15,7 @@ import {
 import { getConfig, internalTestUserId } from '../config';
 import { utcDate } from '../../domain/normalization';
 import { geoAccessSql, readGeoObservation } from './geo-store';
+import { geoTrialForObservationSql, geoTrialForRunSql } from './geo-trial-policy';
 import { readProductionCostPolicy } from '../../shared/geo-cost-policy';
 import { syncGeoActions } from './actions';
 import { reserveGeoProviderRequest, completeGeoProcessingRequest } from './geo-provider-budget';
@@ -110,13 +111,16 @@ async function reserveProcessing(
     at.getTime() - 3600_000,
   ).first<ProcessingRow>();
   if (cached) return cached;
+  const trialAccess = kind === 'analysis' ? geoTrialForObservationSql(env, at, '?') : 'NULL';
+  const access = `(${geoAccessSql(env, at)} OR ${trialAccess} IS NOT NULL)`;
+  const accessBindings = [at.getTime(), ...(kind === 'analysis' ? [observationId] : [])];
   if (
     !(await sql(
       env,
-      `SELECT p.id FROM projects p WHERE p.id=? AND p.user_id=? AND ${geoAccessSql(env, at)}`,
+      `SELECT p.id FROM projects p WHERE p.id=? AND p.user_id=? AND ${access}`,
       observation.projectId,
       userId,
-      at.getTime(),
+      ...accessBindings,
     ).first())
   )
     throw new Error('PAID_ACCESS_REQUIRED');
@@ -141,7 +145,7 @@ async function reserveProcessing(
     env,
     `INSERT OR IGNORE INTO geo_processing_attempts(id,project_id,observation_id,request_id,kind,provider,model,rubric_version,policy_version,input_hash,input_json,state,created_at,due_at,usage_date)
     SELECT ?,p.id,?,?,?,?,?,?,?,?,?,'queued',?,?,? FROM projects p WHERE p.id=? AND p.user_id=?
-    AND EXISTS(SELECT 1 FROM geo_observations WHERE id=? AND project_id=p.id) AND ${geoAccessSql(env, at)}
+    AND EXISTS(SELECT 1 FROM geo_observations WHERE id=? AND project_id=p.id) AND ${access}
     AND (SELECT count(*) FROM geo_processing_attempts WHERE project_id=p.id AND usage_date=?)<?
     AND (SELECT count(*) FROM geo_processing_attempts WHERE usage_date=?)<?
     AND NOT EXISTS(SELECT 1 FROM geo_processing_attempts WHERE project_id=p.id AND kind=? AND input_hash=? AND state IN ('queued','running','completed') AND (kind<>'page' OR created_at>?))`,
@@ -161,7 +165,7 @@ async function reserveProcessing(
     observation.projectId,
     userId,
     observationId,
-    at.getTime(),
+    ...accessBindings,
     date,
     config.GEO_PROCESSING_PROJECT_DAILY_CAP,
     date,
@@ -280,7 +284,8 @@ export async function processGeoAnalysis(env: CloudflareBindings, limit = 5, at 
     const captures = await sql(
       env,
       `SELECT o.id,p.user_id FROM geo_observations o JOIN projects p ON p.id=o.project_id
-      WHERE ${geoAccessSql(env, new Date(clock()))}
+      WHERE (${geoAccessSql(env, new Date(clock()))}
+        OR ${geoTrialForRunSql(env, new Date(clock()), 'o.run_id', 'o.engine')} IS NOT NULL)
       AND json_extract(o.capture_json,'$.quality')='complete' AND trim(o.answer_text,char(9,10,11,12,13,32))<>''
       AND NOT(o.engine='google_aio' AND json_extract(o.context_json,'$.collector')='serpapi')
       AND NOT EXISTS(SELECT 1 FROM geo_processing_attempts a WHERE a.observation_id=o.id AND a.kind='analysis')
@@ -338,13 +343,21 @@ export async function processGeoAnalysis(env: CloudflareBindings, limit = 5, at 
         : config.GEO_PAGE_CHECKS_ENABLED !== 'true')
     )
       continue;
+    const accessTime = new Date(clock());
+    const trial =
+      row.kind === 'analysis' ? geoTrialForObservationSql(env, accessTime, '?') : 'NULL';
+    const access = `(${geoAccessSql(env, accessTime)} OR ${trial} IS NOT NULL)`;
+    const accessBindings = [
+      accessTime.getTime(),
+      ...(row.kind === 'analysis' ? [row.observation_id] : []),
+    ];
     if (
       !(await sql(
         env,
-        `SELECT p.id FROM projects p WHERE p.id=? AND p.user_id=? AND ${geoAccessSql(env, new Date(clock()))}`,
+        `SELECT p.id FROM projects p WHERE p.id=? AND p.user_id=? AND ${access}`,
         row.project_id,
         row.user_id,
-        clock(),
+        ...accessBindings,
       ).first())
     ) {
       await sql(
@@ -360,7 +373,7 @@ export async function processGeoAnalysis(env: CloudflareBindings, limit = 5, at 
       claim = await sql(
         env,
         `UPDATE geo_processing_attempts SET state='running',lease_token=?,lease_until=?,usage_date=?,failure_code=NULL WHERE id=? AND state='queued'
-        AND EXISTS(SELECT 1 FROM projects p WHERE p.id=geo_processing_attempts.project_id AND p.user_id=? AND ${geoAccessSql(env, new Date(clock()))})
+        AND EXISTS(SELECT 1 FROM projects p WHERE p.id=geo_processing_attempts.project_id AND p.user_id=? AND ${access})
         AND (SELECT count(*) FROM geo_processing_attempts WHERE project_id=? AND usage_date=? AND id<>?)<?
         AND (SELECT count(*) FROM geo_processing_attempts WHERE usage_date=? AND id<>?)<?`,
         token,
@@ -368,7 +381,7 @@ export async function processGeoAnalysis(env: CloudflareBindings, limit = 5, at 
         callDate,
         row.id,
         row.user_id,
-        clock(),
+        ...accessBindings,
         row.project_id,
         callDate,
         row.id,

@@ -9,6 +9,8 @@ import { captureOpenAiGeo } from '../../integrations/openai/geo';
 import { captureSerpApiGeo, SerpApiError } from '../../integrations/serpapi/geo';
 import { redactProviderData } from '../../integrations/provider-redaction';
 import { geoCollectorConfigured } from './geo-readiness';
+import { scheduleGeoTrialFollowUps } from './geo-trial';
+import { geoTrialConfigured } from './geo-trial-policy';
 import {
   reserveGeoProviderRequest,
   completeGeoProviderRequests,
@@ -216,12 +218,16 @@ export async function processGeoCollectors(env: CloudflareBindings, limit = 5, a
   const clock = () => at.getTime() + Date.now() - started;
   await reconcileGeoItems(env, at);
   await createDailyGeoRuns(env, at);
+  await scheduleGeoTrialFollowUps(env, at);
   const rows = await sql(
     env,
     `SELECT id FROM geo_run_items WHERE status IN ('pending','submitted') AND due_at<=?
-    AND (lease_until IS NULL OR lease_until<=?) ORDER BY due_at,project_id,id LIMIT ?`,
+    AND (lease_until IS NULL OR lease_until<=?)
+    AND (status='submitted' OR ?=1 OR json_extract(context_json,'$.settingsRevision')<>0)
+    ORDER BY due_at,project_id,id LIMIT ?`,
     at.getTime(),
     at.getTime(),
+    geoTrialConfigured(env, at) ? 1 : 0,
     Math.max(0, Math.min(20, Math.floor(limit))),
   ).all<{ id: string }>();
   for (const row of rows.results) {
@@ -279,11 +285,17 @@ export async function processGeoCollectors(env: CloudflareBindings, limit = 5, a
         else capture = result.capture;
       } else {
         await beforeRequest();
+        const trialPriority =
+          context.settingsRevision === 0 && context.engine === 'chatgpt_search'
+            ? await sql(env, 'SELECT phase FROM scan_runs WHERE id=?', item.run_id).first('phase')
+            : null;
         submission = await submitDataForSeo(
           env.DATAFORSEO_LOGIN,
           env.DATAFORSEO_PASSWORD,
           context,
           item.id,
+          fetch,
+          trialPriority === 'baseline' ? 2 : 1,
         );
       }
     } catch (error) {

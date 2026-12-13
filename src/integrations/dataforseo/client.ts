@@ -105,6 +105,7 @@ export async function submitDataForSeo(
   context: GeoRequestContext,
   tag: string,
   fetcher: typeof fetch = fetch,
+  priority: 1 | 2 = 1,
 ): Promise<{ taskId: string; raw: unknown; cost: number | null }> {
   const providerPath = path(context);
   const raw = await request(
@@ -119,7 +120,7 @@ export async function submitDataForSeo(
         location_code: context.locationCode,
         tag,
         ...(context.engine === 'chatgpt_search'
-          ? { force_web_search: true }
+          ? { force_web_search: true, ...(priority === 2 ? { priority } : {}) }
           : {
               device: context.device,
               ...(context.engine === 'google_aio' ? { load_async_ai_overview: true } : {}),
