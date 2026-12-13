@@ -411,7 +411,7 @@ export function GeoSources() {
         })}
       </nav>
       {sources.data && !sources.error && (
-        <div className="grid grid-cols-3 gap-2 sm:gap-3 sm:[&>div]:p-3">
+        <div className="workspace-metrics grid grid-cols-3">
           <WorkspaceMetric compact label="Pages" value={sources.data.length} />
           <WorkspaceMetric
             compact

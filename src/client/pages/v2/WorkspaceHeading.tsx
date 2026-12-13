@@ -36,19 +36,17 @@ export function WorkspaceMetric({
   accent?: boolean;
 }) {
   return (
-    <div
-      className={`min-w-0 rounded-lg border ${compact ? 'p-2.5 sm:p-4' : 'p-4'} ${accent ? 'border-primary/25 bg-primary/5' : 'bg-card'}`}
-    >
+    <div className={`min-w-0 bg-card ${compact ? 'p-2.5 sm:px-5 sm:py-3.5' : 'p-4'}`}>
       <p className={`text-muted-foreground ${compact ? 'text-[11px] sm:text-xs' : 'text-xs'}`}>
         {label}
       </p>
       <p
-        className={`mt-1.5 break-words leading-tight font-semibold tabular-nums ${compact ? 'text-lg sm:mt-2 sm:text-[26px]' : 'text-[26px]'}`}
+        className={`mt-1 break-words leading-tight font-semibold tracking-tight tabular-nums ${accent ? 'text-primary' : ''} ${compact ? 'text-lg sm:text-2xl' : 'text-2xl'}`}
       >
         {value}
       </p>
       {description && (
-        <p className={`mt-2 text-xs text-muted-foreground ${compact ? 'hidden sm:block' : ''}`}>
+        <p className={`mt-1 text-xs text-muted-foreground ${compact ? 'hidden sm:block' : ''}`}>
           {description}
         </p>
       )}

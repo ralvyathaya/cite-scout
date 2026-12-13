@@ -124,7 +124,7 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
       {rows.loading ? (
         <p role="status">Loading your observations…</p>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="workspace-metrics grid sm:grid-cols-2 xl:grid-cols-4">
           {(
             [
               [
