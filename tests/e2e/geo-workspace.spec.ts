@@ -224,6 +224,9 @@ test('GEO pages retain usable layout at mobile and tablet widths', async ({ page
   for (const width of [320, 768]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/app/overview?fixture=1');
+    await expect(
+      page.getByText('Fixture workspace — synthetic data · no provider calls'),
+    ).toBeVisible();
     for (const [path, title] of [
       ['overview', 'Overview'],
       ['questions', 'Prompts'],

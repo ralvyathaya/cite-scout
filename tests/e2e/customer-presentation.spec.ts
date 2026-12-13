@@ -362,7 +362,7 @@ test('workspace and public pages keep consistent local fonts, including portals'
   );
   await page.keyboard.press('Escape');
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-family', /Newsreader/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-family', /Switzer/);
   await page.goto('/login');
   await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-family', /Switzer/);
   expect(remoteFonts).toEqual([]);
