@@ -237,7 +237,7 @@ export function PromptWorkspace({
     setGroupOpen(true);
   }
   const actions = (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-1.5 sm:gap-2">
       <Dialog
         open={promptOpen}
         onOpenChange={(open) => {
@@ -250,9 +250,12 @@ export function PromptWorkspace({
               variant="outline"
               disabled={atLimit}
               aria-describedby={atLimit ? 'prompt-limit-note' : undefined}
+              aria-label="Add prompt"
+              title="Add prompt"
+              className="w-11 gap-2 sm:w-auto"
             >
               <Plus aria-hidden="true" className="size-4" />
-              Add prompt
+              <span className="hidden sm:inline">Add prompt</span>
             </Button>
           </DialogTrigger>
         )}
@@ -314,6 +317,7 @@ export function PromptWorkspace({
               variant="outline"
               ref={groupCreateTrigger}
               aria-label="Create group"
+              title="Create group"
               className="w-11 sm:w-auto"
               onClick={() => {
                 editGroup(null);

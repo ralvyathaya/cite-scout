@@ -67,3 +67,54 @@ export const actionCopy: Partial<
     },
   },
 };
+
+const ownedBriefs: Partial<
+  Record<GeoAction['templateId'], { topic: string; outline: readonly string[] }>
+> = {
+  verify_buyer_evidence: {
+    topic: 'Add verifiable proof for the buyer question',
+    outline: [
+      'State the buyer question in their own terms.',
+      'Show the product evidence and how it was collected.',
+      'Document limitations and link to the original proof.',
+    ],
+  },
+  clarify_product_fit: {
+    topic: 'Clarify who the product is for',
+    outline: [
+      'Describe the use case raised in the answer.',
+      'Show how the product works for it, using a verified example.',
+      'Explain which situations need a different approach.',
+    ],
+  },
+};
+
+export function contentBriefFor(action: GeoAction) {
+  if (!action.evidenceCount || !action.scopes.length) return null;
+  const owned = ownedBriefs[action.templateId];
+  if (owned)
+    return { ...owned, channel: 'Your website', format: 'Update a product page or blog guide' };
+  if (action.templateId !== 'inspect_earned_source' || !action.targetDomain) return null;
+  const domain = action.targetDomain;
+  const matchesDomain = (host: string) => domain === host || domain.endsWith('.' + host);
+  const channel = matchesDomain('reddit.com')
+    ? 'Reddit'
+    : matchesDomain('quora.com')
+      ? 'Quora'
+      : matchesDomain('tiktok.com')
+        ? 'TikTok'
+        : 'Independent source';
+  return {
+    channel,
+    topic: 'Prepare evidence that answers the buyer question',
+    format:
+      channel === 'TikTok'
+        ? 'Short demonstration or factual correction'
+        : 'Helpful response or factual correction',
+    outline: [
+      'Open the cited or retrieved page and verify what readers are asking.',
+      'Answer with facts you can verify and disclose your relationship to the brand.',
+      'Check the channel rules before contributing and record the resulting URL.',
+    ],
+  };
+}

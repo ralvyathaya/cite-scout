@@ -1,6 +1,7 @@
 import { ArrowRight, Play } from 'lucide-react';
 import { Link } from 'react-router';
 import { usePageTitle } from '@/client/use-page-title';
+import { trialSignupPath, usePublicConfig } from '@/client/lib/public-config';
 import { brand } from '@/shared/brand';
 import { publicPlans } from '@/shared/plans';
 import { Footer, Header } from './Navigation';
@@ -13,15 +14,29 @@ import {
 } from './ProductPreview';
 
 function Actions() {
+  const trialAvailable = usePublicConfig()?.geoTrialAvailable === true;
+  const demo = (
+    <Link to="/demo">
+      <Play size={15} fill="currentColor" aria-hidden /> Explore the demo
+    </Link>
+  );
   return (
     <div className="landing-actions">
-      <Link to="/demo">
-        <Play size={15} fill="currentColor" />
-        Explore the demo
-      </Link>
-      <Link to="/login?mode=signup">
-        Get started <ArrowRight size={16} />
-      </Link>
+      {trialAvailable ? (
+        <>
+          <Link to={trialSignupPath}>
+            Start free trial <ArrowRight size={16} aria-hidden />
+          </Link>
+          {demo}
+        </>
+      ) : (
+        <>
+          {demo}
+          <Link to="/login?mode=signup">
+            Get started <ArrowRight size={16} aria-hidden />
+          </Link>
+        </>
+      )}
     </div>
   );
 }

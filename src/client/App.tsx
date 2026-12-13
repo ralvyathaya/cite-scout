@@ -11,6 +11,8 @@ import { ErrorBoundary } from '@/client/ErrorBoundary';
 import { OfflineBanner } from '@/client/OfflineBanner';
 import { Login } from '@/client/pages/Login';
 import { usePageTitle } from '@/client/use-page-title';
+import { trialSignupPath, usePublicConfig } from '@/client/lib/public-config';
+import { PublicConfigProvider } from '@/client/lib/PublicConfigProvider';
 
 const Landing = lazy(() => import('@/client/marketing/Landing'));
 const WorkspaceRoutes = lazy(() => import('@/client/pages/v2/WorkspaceRoutes'));
@@ -95,7 +97,22 @@ function ExampleEvidence() {
   );
 }
 
-function PilotOffer() {
+function PilotOffer({ trialAvailable }: { trialAvailable: boolean }) {
+  if (trialAvailable)
+    return (
+      <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">
+        <p>
+          Check three buyer questions in ChatGPT Search with a follow-up about 72 hours after the
+          first checks finish. No card required. You can keep reading your saved results after the
+          trial ends.
+        </p>
+        <Button asChild>
+          <Link to={trialSignupPath}>
+            Start free trial <ArrowRight className="size-4" aria-hidden />
+          </Link>
+        </Button>
+      </div>
+    );
   return (
     <div className="space-y-2 text-xs leading-relaxed text-muted-foreground">
       <p>
@@ -334,7 +351,16 @@ const pricingFaq = [
   },
 ] as const;
 
-function Faq() {
+function Faq({ trialAvailable }: { trialAvailable: boolean }) {
+  const items = pricingFaq.map((item) =>
+    trialAvailable && item.question === 'What is included in the pilot?'
+      ? {
+          question: 'What is included in the 7-day trial?',
+          answer:
+            'One website, three buyer questions in ChatGPT Search and one scheduled follow-up. Your trial starts after the first check is requested. You can keep reading the results after it ends. A paid subscription starts only when you choose a plan and complete checkout.',
+        }
+      : item,
+  );
   const [open, setOpen] = useState<number | null>(0);
   return (
     <section
@@ -345,7 +371,7 @@ function Faq() {
         Frequently asked questions
       </h2>
       <div className="mt-6 border-t">
-        {pricingFaq.map((item, index) => {
+        {items.map((item, index) => {
           const isOpen = open === index;
           return (
             <div key={item.question} className="border-b">
@@ -385,6 +411,7 @@ function Faq() {
 
 function Pricing() {
   usePageTitle('Pricing');
+  const trialAvailable = usePublicConfig()?.geoTrialAvailable === true;
   return (
     <>
       <Header />
@@ -407,11 +434,13 @@ function Pricing() {
             <PricingPlans />
           </div>
           <div className="mx-auto mt-8 max-w-2xl rounded-xl border bg-card p-5">
-            <h2 className="mb-3 font-semibold">Start with a small pilot</h2>
-            <PilotOffer />
+            <h2 className="mb-3 font-semibold">
+              {trialAvailable ? 'Try ChatGPT Search for 7 days' : 'Start with a small pilot'}
+            </h2>
+            <PilotOffer trialAvailable={trialAvailable} />
           </div>
         </div>
-        <Faq />
+        <Faq trialAvailable={trialAvailable} />
       </main>
       <Footer />
     </>
@@ -456,7 +485,8 @@ function Privacy() {
     <Legal title="Privacy policy">
       <p>
         CiteScout stores the prompts you configure and the provider responses returned for your
-        account. Prompts are sent to Perplexity for processing.
+        account. Prompts are sent to the provider needed for the check. ChatGPT Search trial prompts
+        are processed through DataForSEO.
       </p>
       <p>
         Authentication emails are processed by Resend. Billing is processed by Lemon Squeezy.
@@ -484,9 +514,9 @@ function Terms() {
   return (
     <Legal title="Terms of service">
       <p>
-        CiteScout provides directional observations from the Perplexity Agent API. AI-generated
-        answers are nondeterministic and are not guaranteed rankings or exact copies of any consumer
-        AI product.
+        CiteScout stores observations from the search surfaces enabled for your account.
+        AI-generated answers are nondeterministic and are not guaranteed rankings or exact copies of
+        any consumer AI product.
       </p>
       <p>
         Usage is subject to configured prompt, daily, and monthly limits. Customers remain
@@ -544,7 +574,7 @@ function MarketingNotFound() {
 
 export function App() {
   return (
-    <>
+    <PublicConfigProvider>
       <a href="#main" className="skip-link">
         Skip to content
       </a>
@@ -590,6 +620,6 @@ export function App() {
         />
         <Route path="*" element={<MarketingNotFound />} />
       </Routes>
-    </>
+    </PublicConfigProvider>
   );
 }

@@ -18,6 +18,7 @@ interface LoginResponse {
 export function Login() {
   const [params] = useSearchParams();
   const signup = params.get('mode') === 'signup';
+  const requestedTrial = params.get('trial') === '1' && !billingSelectionQuery(params);
   usePageTitle(signup ? 'Create your account' : 'Sign in');
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -25,8 +26,10 @@ export function Login() {
   const selectionQuery = billingSelectionQuery(params);
   const switchParams = new URLSearchParams(selectionQuery);
   if (!signup) switchParams.set('mode', 'signup');
+  if (requestedTrial) switchParams.set('trial', '1');
   const callbackURL = selectionQuery ? `/app/onboarding${selectionQuery}` : '/app/overview';
   const [email, setEmail] = useState('');
+  const [trialAvailable, setTrialAvailable] = useState(false);
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
   const [googleLoading, setGoogleLoading] = useState(false);
   const [message, setMessage] = useState('');
@@ -95,11 +98,13 @@ export function Login() {
             data: {
               turnstileSiteKey: string;
               integrationsEnabled: boolean;
+              geoTrialAvailable?: boolean;
             };
           }>,
       )
       .then(({ data }) => {
         if (signal.aborted) return;
+        setTrialAvailable(data.geoTrialAvailable === true);
         if (!data.integrationsEnabled) {
           setTurnstileToken('local-development');
           return;
@@ -195,7 +200,9 @@ export function Login() {
           <h1 id="auth-title">{signup ? 'Create your account' : 'Sign in to CiteScout'}</h1>
           <p className="auth-intro">
             {signup
-              ? 'Set up your workspace with Google or a secure email link.'
+              ? requestedTrial && trialAvailable
+                ? 'Create a workspace to try ChatGPT Search for 7 days. No card required.'
+                : 'Set up your workspace with Google or a secure email link.'
               : 'Continue with Google or a secure email link.'}
           </p>
 

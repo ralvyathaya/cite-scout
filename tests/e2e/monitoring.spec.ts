@@ -65,9 +65,12 @@ test('monitoring tabs preserve answer scope, browser history and old links witho
       'aria-current',
       'page',
     );
-    await expect(app.getByRole('link', { name: /^(Prompts|Answers|Observations)$/ })).toHaveCount(
-      0,
+    await expect(app.getByRole('link', { name: 'Answers', exact: true })).toHaveAttribute(
+      'href',
+      '/app/observations',
     );
+    await app.getByRole('button', { name: 'Monitoring pages' }).click();
+    await expect(app.getByRole('link', { name: 'Answers', exact: true })).toHaveCount(0);
   }
   expect(requests.filter((path) => !path.startsWith('GET '))).toEqual([]);
 });
@@ -212,16 +215,21 @@ for (const count of [0, 1, 3]) {
       await expect(chart.getByText('No answers in this scope')).toBeVisible();
       await expect(chart.getByRole('link', { name: 'Review monitoring prompts' })).toBeVisible();
       await expect(page.locator('.recharts-line-dot')).toHaveCount(0);
-    } else {
+    } else if (count === 1) {
       await expect(
-        page.getByRole('img', {
-          name: `Brand mentioned for selected comparable series. ${String(count === 1 ? 1 : 2)} of ${String(count)} eligible daily samples.`,
-        }),
-      ).toBeVisible();
+        page.getByRole('table', { name: 'Results for the selected series' }),
+      ).toContainText('Present');
+      await expect(page.locator('.recharts-line-dot')).toHaveCount(0);
+      await expect(page.getByText('More checks needed for a trend')).toBeVisible();
+    } else {
+      await expect(page.getByRole('img', { name: /2 of 3 eligible daily samples/ })).toBeVisible();
       await expect(page.locator('.recharts-line-dot')).toHaveCount(count);
-      await expect(page.getByText('More checks needed for a trend')).toHaveCount(
-        count === 1 ? 1 : 0,
-      );
+      await page.getByRole('button', { name: 'Show table' }).click();
+      await expect(
+        page.getByRole('table', { name: 'Results for the selected series' }).locator('tbody tr'),
+      ).toHaveCount(3);
+      await page.getByRole('button', { name: 'Show chart' }).click();
+      await expect(page.getByText('More checks needed for a trend')).toHaveCount(0);
       if (count === 3) {
         const path = await page.locator('.recharts-line-curve').getAttribute('d');
         expect(path?.match(/L/g)?.length).toBe(1);
@@ -242,8 +250,10 @@ for (const count of [0, 1, 3]) {
       await page.getByRole('button', { name: /Metric & series/ }).click();
       await page.getByRole('radio', { name: /^Series 2/ }).check();
       await page.keyboard.press('Escape');
-      await expect(page.locator('.recharts-line-dot')).toHaveCount(1);
-      await expect(page.getByRole('img', { name: /0 of 1 eligible daily samples/ })).toBeVisible();
+      await expect(page.locator('.recharts-line-dot')).toHaveCount(0);
+      await expect(
+        page.getByRole('table', { name: 'Results for the selected series' }),
+      ).toContainText('Absent');
     }
     await page.getByRole('button', { name: 'Measurement details', exact: true }).click();
     await expect(page.getByText('First eligible answer per UTC day')).toBeVisible();

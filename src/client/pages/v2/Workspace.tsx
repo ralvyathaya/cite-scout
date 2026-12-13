@@ -19,6 +19,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
+import { z } from 'zod';
 import {
   Link,
   NavigationType,
@@ -65,6 +66,9 @@ import { saveGuide } from './workspace-guide';
 import { normalizeDomain, normalizeText } from '../../../domain/normalization';
 import { usesLegacyMonitoring } from '../../lib/monitoring-activity';
 import { notify } from '../../lib/notify';
+import { usePublicConfig } from '../../lib/public-config';
+import { trialRunPath, trialSummary, useTrialStatus } from './geo-trial';
+import type { GeoTrial } from '../../../shared/geo-trial';
 import { usePageTitle } from '../../use-page-title';
 import type { OnboardingSuggestion } from '../../../shared/onboarding';
 import type { GeoSettings } from '../../../shared/geo';
@@ -127,7 +131,7 @@ function useAction(reload?: () => Promise<void>) {
 export function V2Shell() {
   const fixture = fixtureMode();
   const resource = useResource<V2ProjectPayload>('/project', true);
-  const account = useResource<{ user?: { email?: string } }>(
+  const account = useResource<{ user?: { id?: string; email?: string } }>(
     resource.data && !fixture.requested ? '/api/me' : null,
   );
   const navigate = useNavigate();
@@ -146,6 +150,11 @@ export function V2Shell() {
 
   function toggleSidebar() {
     setCompactSidebar(!compactSidebar);
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLButtonElement>('.workspace-sidebar-toggle')
+        ?.focus({ preventScroll: true });
+    });
     try {
       localStorage.setItem('citescout:sidebar', compactSidebar ? 'expanded' : 'compact');
     } catch {
@@ -157,9 +166,11 @@ export function V2Shell() {
   const main = useRef<HTMLElement>(null);
   const previousPath = useRef(pathname);
   const params = new URLSearchParams(search);
+  const overviewLink = { label: 'Overview', path: '/app/overview', Icon: LayoutDashboard };
+  const monitoringLink = { label: 'Monitoring', path: '/app/questions', Icon: Radar };
   const workspaceLinks = [
-    { label: 'Overview', path: '/app/overview', Icon: LayoutDashboard },
-    { label: 'Monitoring', path: '/app/questions', Icon: Radar },
+    overviewLink,
+    monitoringLink,
     { label: 'Sources', path: '/app/sources', Icon: Link2 },
     { label: 'Competitors', path: '/app/competitors', Icon: Users },
     { label: 'Diagnoses', path: '/app/diagnoses', Icon: ScanSearch },
@@ -188,14 +199,19 @@ export function V2Shell() {
           : pathname.startsWith('/app/questions/')
             ? 'Previous answers'
             : 'Prompts'
-    : ([...workspaceLinks, ...accountLinks].find((item) => pathname.startsWith(item.path))?.label ??
-      'Project setup');
+    : pathname === '/app/report'
+      ? 'AI visibility report'
+      : ([...workspaceLinks, ...accountLinks].find((item) => pathname.startsWith(item.path))
+          ?.label ?? 'Project setup');
   usePageTitle(/^\/app\/playbook\/[^/]+/u.test(pathname) ? 'Action brief' : activePage);
   useEffect(() => {
     if (previousPath.current === pathname) return;
     previousPath.current = pathname;
     if (!hash) {
-      if (navigationType !== NavigationType.Pop) window.scrollTo({ top: 0, behavior: 'instant' });
+      if (navigationType !== NavigationType.Pop) {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        main.current?.scrollTo({ top: 0, behavior: 'instant' });
+      }
       main.current?.focus({ preventScroll: true });
     }
   }, [pathname, hash, navigationType]);
@@ -246,12 +262,19 @@ export function V2Shell() {
     route === '/app/billing' && (Boolean(plan) || params.get('checkout') === 'complete');
   if (!project && !isOnboarding && !billingBeforeSetup)
     return <Navigate to={`/app/onboarding${billingSelectionQuery(params)}`} replace />;
+  if (isOnboarding && account.loading)
+    return (
+      <main id="main" className="workspace-theme mx-auto max-w-lg px-5 py-12" role="status">
+        Loading your workspace…
+      </main>
+    );
   if (isOnboarding)
     return (
       <Outlet
         context={{
           ...context,
           refreshProject: resource.refresh,
+          draftOwner: account.data?.user?.id,
           signOut: () => signOut(true),
           signingOut: action.busy,
           signOutError: action.error,
@@ -282,10 +305,8 @@ export function V2Shell() {
     'workspace-nav-link flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sidebar-ring';
   const navColors = 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground';
   function renderNavLink({ label, path, Icon }: (typeof workspaceLinks)[number], height: string) {
-    const current =
-      pathname === path ||
-      pathname.startsWith(`${path}/`) ||
-      (label === 'Monitoring' && monitoring);
+    const current = pathname === path || pathname.startsWith(`${path}/`);
+    const isSection = label === 'Monitoring' && monitoring;
     return (
       <Link
         key={path}
@@ -294,26 +315,44 @@ export function V2Shell() {
           setMobileOpen(false);
         }}
         aria-current={current ? 'page' : undefined}
+        data-selected={current || isSection}
+        aria-label={label}
         title={label}
-        className={`${navItem} ${height} ${current ? 'bg-sidebar-accent font-medium text-foreground' : navColors}`}
+        className={`${navItem} ${height} ${navColors}`}
       >
         <Icon className="size-[18px] shrink-0" aria-hidden="true" />
         <span className="workspace-nav-label">{label}</span>
       </Link>
     );
   }
+  const brandHome = (
+    <Link
+      to="/app/overview"
+      onClick={() => {
+        setMobileOpen(false);
+      }}
+      className="workspace-sidebar-brand flex h-10 min-w-0 items-center rounded-md"
+      aria-label="CiteScout home"
+    >
+      <BrandLogo className="[&_img]:size-7 [&_span]:text-xl" />
+    </Link>
+  );
+  const sidebarToggle = (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="workspace-sidebar-toggle"
+      onClick={toggleSidebar}
+      aria-label={compactSidebar ? 'Expand sidebar' : 'Collapse sidebar'}
+      title={compactSidebar ? 'Expand sidebar' : 'Collapse sidebar'}
+      aria-controls="workspace-sidebar"
+      aria-expanded={!compactSidebar}
+    >
+      <PanelLeft aria-hidden />
+    </Button>
+  );
   const sidebar = (
     <>
-      <Link
-        to="/app/overview"
-        onClick={() => {
-          setMobileOpen(false);
-        }}
-        className="workspace-sidebar-brand flex h-10 shrink-0 items-center rounded-md px-2"
-        aria-label="CiteScout home"
-      >
-        <BrandLogo className="[&_img]:size-7 [&_span]:text-xl" />
-      </Link>
       <Link
         to="/app/settings"
         onClick={() => {
@@ -343,16 +382,18 @@ export function V2Shell() {
         className="flex min-h-0 flex-1 flex-col justify-between gap-6 overflow-y-auto overscroll-contain"
       >
         <div className="grid gap-1">
-          {renderNavLink(workspaceLinks[0]!, 'lg:min-h-9')}
+          {renderNavLink(overviewLink, 'lg:min-h-9')}
           <div className="workspace-nav-section flex items-center gap-1">
-            {renderNavLink(workspaceLinks[1]!, 'lg:min-h-9 grow')}
+            {renderNavLink(monitoringLink, 'lg:min-h-9 grow')}
             <Button
               className="workspace-nav-disclosure"
               variant="ghost"
               size="icon"
               aria-expanded={monitoringOpen}
               aria-label="Monitoring pages"
-              onClick={() => setMonitoringOpen(!monitoringOpen)}
+              onClick={() => {
+                setMonitoringOpen(!monitoringOpen);
+              }}
             >
               <ChevronDown className={monitoringOpen ? '' : '-rotate-90'} aria-hidden />
             </Button>
@@ -455,26 +496,15 @@ export function V2Shell() {
   const shell = (
     <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
       <div
-        className="workspace-theme workspace-shell flex min-h-svh text-foreground"
+        className="workspace-theme workspace-shell min-h-svh text-foreground"
         data-compact-sidebar={compactSidebar}
       >
-        {!mobileOpen && (
-          <aside
-            className="workspace-sidebar sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-5 self-start p-4 lg:flex"
-            aria-label="Workspace sidebar"
-          >
-            {sidebar}
-          </aside>
-        )}
-        <DialogContent className="workspace-theme inset-y-0 left-0 top-0 flex h-svh w-72 max-w-[calc(100%-3rem)] translate-x-0 translate-y-0 flex-col gap-6 rounded-none bg-card p-4 text-foreground sm:max-w-72">
-          <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
-          <DialogDescription className="sr-only">
-            Navigate your CiteScout workspace.
-          </DialogDescription>
-          {sidebar}
-        </DialogContent>
-        <div className="workspace-panel min-w-0 flex-1">
-          <header className="sticky top-0 z-30 flex h-14 items-center gap-1 border-b bg-card px-3 sm:gap-3 sm:px-6">
+        <header className="workspace-topbar">
+          <div className="workspace-topbar-brand">
+            {brandHome}
+            {!compactSidebar && sidebarToggle}
+          </div>
+          <div className="workspace-topbar-tools">
             <DialogTrigger asChild>
               <Button
                 variant="ghost"
@@ -485,16 +515,6 @@ export function V2Shell() {
                 <Menu className="size-4" aria-hidden="true" />
               </Button>
             </DialogTrigger>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="hidden lg:inline-flex"
-              onClick={toggleSidebar}
-              aria-label={compactSidebar ? 'Expand sidebar' : 'Collapse sidebar'}
-              title={compactSidebar ? 'Expand sidebar' : 'Collapse sidebar'}
-            >
-              <PanelLeft aria-hidden />
-            </Button>
             <WorkspaceBreadcrumb activePage={activePage} workspaceName={project?.brandName} />
             <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-2">
               <WorkspaceSearch
@@ -511,7 +531,27 @@ export function V2Shell() {
                 <span className="hidden lg:inline">Help &amp; feedback</span>
               </FeedbackButton>
             </div>
-          </header>
+          </div>
+        </header>
+        {!mobileOpen && (
+          <aside
+            id="workspace-sidebar"
+            className="workspace-sidebar hidden flex-col gap-4 self-start px-4 pb-4 lg:flex"
+            aria-label="Workspace sidebar"
+          >
+            {compactSidebar && sidebarToggle}
+            {sidebar}
+          </aside>
+        )}
+        <DialogContent className="workspace-theme inset-y-0 left-0 top-0 flex h-svh w-72 max-w-[calc(100%-3rem)] translate-x-0 translate-y-0 flex-col gap-5 rounded-none bg-[var(--shell)] p-4 text-foreground sm:max-w-72">
+          <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
+          <DialogDescription className="sr-only">
+            Navigate your CiteScout workspace.
+          </DialogDescription>
+          {brandHome}
+          {sidebar}
+        </DialogContent>
+        <div className="workspace-panel min-w-0">
           <div className="workspace-page-body">
             <main
               id="main"
@@ -680,6 +720,53 @@ const emptyIdentity = (domain = ''): IdentityDraft => ({
 });
 const emptyQuestions = () => ['', '', ''];
 const setupSteps = ['Website', 'Brand', 'Prompts', 'Review'] as const;
+const setupDraftSchema = z.object({
+  step: z
+    .number()
+    .int()
+    .min(0)
+    .max(setupSteps.length - 1),
+  website: z.string().max(253),
+  identity: z.object({
+    brandName: z.string().max(80),
+    canonicalDomain: z.string(),
+    competitors: z
+      .array(
+        z.object({
+          id: z.string().optional(),
+          name: z.string().max(80),
+          canonicalDomain: z.string().nullable(),
+        }),
+      )
+      .min(1)
+      .max(3),
+  }),
+  questions: z.array(z.string().max(500)).length(3),
+  creationRequest: z.object({ payload: z.string(), id: z.uuid() }).nullable(),
+});
+type SetupDraft = z.infer<typeof setupDraftSchema>;
+
+function readSetupDraft(key: string | null): SetupDraft | null {
+  if (!key) return null;
+  try {
+    const value = sessionStorage.getItem(key);
+    if (!value) return null;
+    const parsed = setupDraftSchema.safeParse(JSON.parse(value) as unknown);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSetupDraft(key: string | null, draft?: SetupDraft) {
+  if (!key) return;
+  try {
+    if (draft) sessionStorage.setItem(key, JSON.stringify(draft));
+    else sessionStorage.removeItem(key);
+  } catch {
+    // Setup remains available in memory when the browser blocks storage.
+  }
+}
 
 function setupDomain(input: string) {
   const domain = normalizeDomain(input);
@@ -699,9 +786,10 @@ function setupDomain(input: string) {
 }
 
 export function V2Onboarding() {
-  const { data, refreshProject, signOut, signingOut, signOutError } = useOutletContext<
+  const { data, refreshProject, draftOwner, signOut, signingOut, signOutError } = useOutletContext<
     WorkspaceContext & {
       refreshProject: () => Promise<V2ProjectPayload | null>;
+      draftOwner?: string;
       signOut: () => Promise<void>;
       signingOut: boolean;
       signOutError: Error | null;
@@ -717,10 +805,24 @@ export function V2Onboarding() {
     !data.internalTestAccess &&
     (data.canScan ? data.plan?.id === 'legacy_perplexity' : data.trial?.state === 'eligible');
   const navigate = useNavigate();
-  const [step, setStep] = useState(0);
-  const [website, setWebsite] = useState('');
-  const [identity, setIdentity] = useState<IdentityDraft>(() => emptyIdentity());
-  const [questions, setQuestions] = useState(emptyQuestions);
+  const suggestionsAvailable =
+    usePublicConfig()?.onboardingSuggestionsAvailable !== false || reviewMode;
+  const trial = useTrialStatus(
+    !selectedPlan &&
+      !reviewMode &&
+      !baseline &&
+      !data.internalTestAccess &&
+      !data.canScan &&
+      !data.project &&
+      !fixtureMode().requested,
+  );
+  const canStartTrial = trial.data?.state === 'eligible';
+  const draftKey = draftOwner && !reviewMode ? `citescout:setup-draft:v1:${draftOwner}` : null;
+  const [draft] = useState(() => readSetupDraft(draftKey));
+  const [step, setStep] = useState(draft?.step ?? 0);
+  const [website, setWebsite] = useState(draft?.website ?? '');
+  const [identity, setIdentity] = useState<IdentityDraft>(() => draft?.identity ?? emptyIdentity());
+  const [questions, setQuestions] = useState(() => draft?.questions ?? emptyQuestions());
   const [suggestion, setSuggestion] = useState<OnboardingSuggestion | null>(null);
   const [reviewFinished, setReviewFinished] = useState(false);
   const [projectDestination, setProjectDestination] = useState<string | null>(null);
@@ -735,7 +837,19 @@ export function V2Onboarding() {
   const scrollArea = useRef<HTMLDivElement>(null);
   const websiteInput = useRef<HTMLInputElement>(null);
   const suggestionRequest = useRef<{ domain: string; id: string } | null>(null);
-  const creationRequest = useRef<{ payload: string; id: string } | null>(null);
+  const creationRequest = useRef(draft?.creationRequest ?? null);
+
+  useEffect(() => {
+    if (data.project) writeSetupDraft(draftKey);
+    else
+      writeSetupDraft(draftKey, {
+        step,
+        website,
+        identity,
+        questions,
+        creationRequest: creationRequest.current,
+      });
+  }, [data.project, draftKey, step, website, identity, questions]);
 
   useEffect(() => {
     scrollArea.current?.scrollTo({ top: 0 });
@@ -823,7 +937,7 @@ export function V2Onboarding() {
     event.preventDefault();
     if (inFlight.current || domainChange) return;
     if (step === 0) {
-      prepare(true);
+      prepare(suggestionsAvailable);
       return;
     }
     if (step === 1) {
@@ -862,6 +976,10 @@ export function V2Onboarding() {
       setReviewFinished(true);
       return;
     }
+    await finishSetup(canStartTrial);
+  }
+
+  async function finishSetup(startTrial: boolean) {
     await run(async () => {
       if (projectDestination) {
         if (!(await refreshProject())?.project)
@@ -873,10 +991,18 @@ export function V2Onboarding() {
       const payload = JSON.stringify(fields);
       if (creationRequest.current?.payload !== payload)
         creationRequest.current = { payload, id: crypto.randomUUID() };
+      writeSetupDraft(draftKey, {
+        step,
+        website,
+        identity,
+        questions,
+        creationRequest: creationRequest.current,
+      });
       const created = await api<{ projectId: string }>('/project', {
         ...fields,
         idempotencyKey: creationRequest.current.id,
       });
+      writeSetupDraft(draftKey);
       if (!baseline && created.projectId)
         saveGuide(created.projectId, { completed: 1, display: 'minimized' });
       let next = selectedPlan ? `/app/billing${billingSelectionQuery(params)}` : '/app/overview';
@@ -893,6 +1019,17 @@ export function V2Onboarding() {
             'error',
             'Project saved, but the check could not start',
             reason instanceof Error ? reason.message : 'Try again from Prompts.',
+          );
+        }
+      } else if (startTrial) {
+        try {
+          const started = await api<GeoTrial>('/geo/trial/start', {});
+          next = trialRunPath(started.baselineRunId);
+        } catch (reason) {
+          notify(
+            'error',
+            'Workspace saved. Trial did not start.',
+            reason instanceof Error ? reason.message : 'You can try again from Overview.',
           );
         }
       } else if (!selectedPlan && data.canScan && data.plan?.id !== 'legacy_perplexity') {
@@ -932,13 +1069,23 @@ export function V2Onboarding() {
         'Which website do you want to check?',
         'Set up your brand',
         'Add your buyer questions',
-        baseline ? 'Review your first check' : 'Review your project',
+        baseline
+          ? 'Review your first check'
+          : canStartTrial
+            ? 'Review your trial setup'
+            : 'Review your project',
       ][step];
   const actionLabel = [
-    'Suggest setup',
+    suggestionsAvailable ? 'Suggest setup' : 'Continue to brand',
     'Continue to prompts',
     baseline ? 'Review baseline' : 'Review project',
-    reviewMode ? 'Finish review' : baseline ? 'Run my baseline' : 'Create project',
+    reviewMode
+      ? 'Finish review'
+      : baseline
+        ? 'Run my baseline'
+        : canStartTrial
+          ? 'Create workspace & start trial'
+          : 'Create project',
   ][step];
 
   return (
@@ -1063,8 +1210,9 @@ export function V2Onboarding() {
                       </p>
                     )}
                     <p id="onboarding-website-help" className="text-sm text-muted-foreground">
-                      Suggest setup uses a short excerpt from your public homepage to draft editable
-                      suggestions with OpenAI.
+                      {suggestionsAvailable
+                        ? 'Suggest setup uses a short excerpt from your public homepage to draft editable suggestions with OpenAI.'
+                        : 'Enter your company’s website. You’ll add your brand and buyer questions next.'}
                     </p>
                   </div>
                   {selectedPlan && !reviewMode && (
@@ -1226,7 +1374,9 @@ export function V2Onboarding() {
                         ? 'We will save a baseline and re-check successful questions 72 hours after the baseline finishes. Your trial ends after 14 days.'
                         : baseline
                           ? 'Create the project and run your first Perplexity check.'
-                          : 'Save your project without starting a check. Daily monitoring stays off until you enable it.'}
+                          : canStartTrial
+                            ? trialSummary
+                            : 'Save your project without starting a check. Daily monitoring stays off until you enable it.'}
                   </p>
                 </>
               )}
@@ -1276,20 +1426,40 @@ export function V2Onboarding() {
                   </>
                 ) : (
                   <>
+                    {(step > 0 || suggestionsAvailable) && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy || Boolean(domainChange) || Boolean(projectDestination)}
+                        onClick={() => {
+                          if (step === 0) prepare(false);
+                          else goTo(step - 1);
+                        }}
+                      >
+                        {['Set up manually', 'Back to website', 'Back to brand', 'Edit'][step]}
+                      </Button>
+                    )}
+                    {step === 3 && canStartTrial && !projectDestination && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => void finishSetup(false)}
+                        disabled={busy}
+                      >
+                        Save for later
+                      </Button>
+                    )}
                     <Button
-                      type="button"
-                      variant="outline"
-                      disabled={busy || Boolean(domainChange) || Boolean(projectDestination)}
-                      onClick={() => {
-                        if (step === 0) prepare(false);
-                        else goTo(step - 1);
-                      }}
+                      type="submit"
+                      disabled={busy || Boolean(domainChange)}
+                      className={
+                        step === 3 && canStartTrial
+                          ? 'max-sm:col-span-2 max-sm:min-h-11'
+                          : undefined
+                      }
                     >
-                      {['Set up manually', 'Back to website', 'Back to brand', 'Edit'][step]}
-                    </Button>
-                    <Button type="submit" disabled={busy || Boolean(domainChange)}>
                       {busy
-                        ? step === 0
+                        ? step === 0 && suggestionsAvailable
                           ? 'Reading website and drafting…'
                           : 'Saving…'
                         : projectDestination

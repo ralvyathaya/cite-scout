@@ -37,12 +37,12 @@ test('dashboard keeps monitoring and all four summaries above the desktop fold',
     await page.goto('/app/overview?fixture=1');
     await expect(page.getByRole('button', { name: 'Monitor Prompts' })).toBeInViewport();
     for (const label of [
-      'Saved observations',
       'Brand mentions',
-      'Work to review',
-      'Evidence freshness',
+      'Recommendations',
+      'Website references',
+      'Opportunities',
     ]) {
-      await expect(page.getByText(label, { exact: true })).toBeInViewport();
+      await expect(page.getByRole('main').getByText(label, { exact: true })).toBeInViewport();
     }
     await expect(page.getByRole('heading', { name: 'Performance by engine' })).toBeVisible();
     const chart = await page.getByRole('region', { name: 'Visibility over time' }).boundingBox();
@@ -258,4 +258,37 @@ test('initial monitoring defaults can be saved without editing or launching a ch
   await expect(page.getByText('Monitoring settings saved', { exact: true })).toBeInViewport();
   await expect(save).toBeDisabled();
   expect(writes).toEqual(['/geo/settings']);
+});
+
+test('the outer workspace header aligns with the brand and sidebar selection stays subdued', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'The brand and sidebar control share the desktop shell');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app/overview?fixture=1');
+  const topbar = page.locator('.workspace-topbar');
+  const logo = topbar.getByRole('link', { name: 'CiteScout home' });
+  const search = topbar.getByRole('button', { name: 'Search workspace' });
+  const collapse = topbar.getByRole('button', { name: 'Collapse sidebar' });
+  const sidebar = page.getByRole('complementary', { name: 'Workspace sidebar' });
+  const panel = await page.locator('.workspace-panel').boundingBox();
+  const brand = await logo.boundingBox();
+  const control = await search.boundingBox();
+  expect(panel).not.toBeNull();
+  expect(brand).not.toBeNull();
+  expect(control).not.toBeNull();
+  if (!panel || !brand || !control) throw new Error('Expected shell bounds');
+  expect(brand.y + brand.height / 2).toBeCloseTo(control.y + control.height / 2, 0);
+  expect(panel.y).toBeGreaterThan(control.y + control.height);
+  const current = sidebar.getByRole('link', { name: 'Overview' });
+  await expect(current).toHaveCSS('background-color', 'rgb(223, 229, 236)');
+  await expect(current).toHaveCSS('box-shadow', 'none');
+  await collapse.click();
+  const expand = sidebar.getByRole('button', { name: 'Expand sidebar' });
+  await expect(expand).toBeFocused();
+  await page.reload();
+  await expect(expand).toBeVisible();
+  await expand.click();
+  await expect(collapse).toBeFocused();
 });

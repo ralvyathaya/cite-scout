@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { ArrowUpRight, Menu, X } from 'lucide-react';
 import { BrandLogo } from '@/client/components/BrandLogo';
+import { trialSignupPath, usePublicConfig } from '@/client/lib/public-config';
 import './marketing.css';
 
 const productLinks = [
@@ -20,6 +21,7 @@ function Logo() {
 
 export function Header({ overHero = false }: { overHero?: boolean }) {
   const { pathname, hash, key } = useLocation();
+  const trialAvailable = usePublicConfig()?.geoTrialAvailable === true;
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(() => window.scrollY > 16);
   const header = useRef<HTMLElement>(null);
@@ -98,8 +100,12 @@ export function Header({ overHero = false }: { overHero?: boolean }) {
           </div>
           <div className="site-access">
             <Link to="/login">Sign in</Link>
-            <Link to="/login?mode=signup" className="site-start">
-              Get started <ArrowUpRight size={15} />
+            <Link
+              to={trialAvailable ? trialSignupPath : '/login?mode=signup'}
+              className="site-start"
+            >
+              {trialAvailable ? 'Start free trial' : 'Get started'}{' '}
+              <ArrowUpRight size={15} aria-hidden />
             </Link>
           </div>
         </nav>
@@ -109,6 +115,7 @@ export function Header({ overHero = false }: { overHero?: boolean }) {
 }
 
 export function Footer() {
+  const trialAvailable = usePublicConfig()?.geoTrialAvailable === true;
   return (
     <footer className="site-footer">
       <div className="site-width">
@@ -126,7 +133,9 @@ export function Footer() {
           <nav aria-label="Account">
             <h2>Account</h2>
             <Link to="/login">Sign in</Link>
-            <Link to="/login?mode=signup">Get started</Link>
+            <Link to={trialAvailable ? trialSignupPath : '/login?mode=signup'}>
+              {trialAvailable ? 'Start free trial' : 'Get started'}
+            </Link>
             <a href="mailto:support@cite-scout.com">Support</a>
           </nav>
           <nav aria-label="Legal">

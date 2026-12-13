@@ -375,10 +375,10 @@ test('unavailable evidence is not presented as zero observations or no work', as
   );
   await page.goto('/app/overview');
   await expect(page.getByRole('alert').first()).toContainText('Saved data unavailable.');
-  await expect(page.getByText('Saved observations', { exact: true }).locator('..')).toContainText(
-    '—',
-  );
-  await expect(page.getByText('Work to review', { exact: true }).locator('..')).toContainText('—');
+  await expect(page.getByText('Brand mentions', { exact: true }).locator('..')).toContainText('—');
+  await expect(
+    page.getByRole('main').getByText('Opportunities', { exact: true }).locator('..'),
+  ).toContainText('—');
   await expect(page.getByText('Work is unavailable.', { exact: false })).toBeVisible();
   await expect(page.getByText('Saved answers are unavailable.', { exact: false })).toBeVisible();
   await expect(page.getByText('No proposed work in this scope.', { exact: false })).toHaveCount(0);

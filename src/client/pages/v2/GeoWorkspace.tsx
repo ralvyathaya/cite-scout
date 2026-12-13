@@ -55,11 +55,13 @@ import {
 import { ApiError, api, useResource } from './api';
 import { fixtureMode } from './geo-fixture-mode';
 import { WorkspaceHeading, WorkspaceMetric } from './WorkspaceHeading';
+import { TrialStatus } from './TrialStatus';
+import { useTrialStatus } from './geo-trial';
 import { useGuideMilestone } from './workspace-guide';
 import { MonitoringNavigation } from './MonitoringNavigation';
 import { WorkspaceModal, ChoiceButtons, ChoiceList, ActiveFilters } from './WorkspaceControls';
 import { GeoFollowUpDialog } from './GeoFollowUpDialog';
-import { actionCopy } from './action-copy';
+import { actionCopy, contentBriefFor } from './action-copy';
 import { AnswerMarkdown } from '../../components/AnswerMarkdown';
 import { EngineIcon } from '../../components/EngineIcon';
 import { BrandAvatar } from '../../components/brand-icons';
@@ -67,6 +69,7 @@ import { AnswerSources, SafeSource, SourceIcon } from '../../components/SourceId
 import { answerParent, answerQuery } from '../../lib/answer-navigation';
 import { scheduledCheckReason } from '../../lib/monitoring-activity';
 import { downloadTrendReport, type TrendSample } from '../../lib/trend-report';
+import { reportActions, summarizeVisibility } from '../../lib/executive-report';
 import type { Billing, WorkspaceContext } from './Workspace';
 import {
   geoSurfaces,
@@ -485,6 +488,7 @@ export function GeoMonitor({
   compact = false,
   emptyWorkspace = false,
   checkingWorkspace = false,
+  trialStatus,
   dataError,
   retryData,
   monitoringSettings,
@@ -500,6 +504,7 @@ export function GeoMonitor({
   compact?: boolean;
   emptyWorkspace?: boolean;
   checkingWorkspace?: boolean;
+  trialStatus?: ReactNode;
   dataError?: Error | null;
   retryData?: () => void;
   monitoringSettings?: ReturnType<typeof useResource<GeoSettings>>;
@@ -724,7 +729,7 @@ export function GeoMonitor({
       </div>
     </WorkspaceModal>
   );
-  const activation = emptyWorkspace && history.data?.runs.length === 0 && !runId;
+  const activation = !trialStatus && emptyWorkspace && history.data?.runs.length === 0 && !runId;
   const loadingActivation = (checkingWorkspace || (emptyWorkspace && history.loading)) && !runId;
   const error = dataError ?? monitoringError ?? history.error;
   const hasResult = history.data?.runs.some((run) => run.successfulCount > 0);
@@ -810,11 +815,12 @@ export function GeoMonitor({
         {!activation && !loadingActivation && (
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {headerActions ?? promptActions}
-            {planRequired ? recoveryLink(true) : start}
+            {!trialStatus && (planRequired ? recoveryLink(true) : start)}
           </div>
         )}
       </div>
       {navigation}
+      {trialStatus}
       {error && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
           <p role="alert">{error.message}</p>
@@ -908,7 +914,7 @@ export function GeoMonitor({
           </section>
         </section>
       )}
-      {!activation && !loadingActivation && showMonitorStatus && (
+      {!trialStatus && !activation && !loadingActivation && showMonitorStatus && (
         <div
           className={`flex flex-wrap items-start justify-between gap-x-6 gap-y-2 ${compact ? 'px-1 py-1' : 'rounded-lg border bg-card px-3 py-2.5'}`}
         >
@@ -934,7 +940,7 @@ export function GeoMonitor({
         </div>
       )}
       {showRun && runDetails}
-      {!activation && !loadingActivation && children}
+      {!activation && !loadingActivation && !(trialStatus && emptyWorkspace) && children}
       {!headerActions && !promptActions && monitoringDetails}
     </div>
   );
@@ -1167,7 +1173,13 @@ function TrendChart({
 }) {
   const location = useLocation();
   const onTrendsPage = location.pathname === '/app/trends';
-  const [metric, setMetric] = useState<GeoMetric>('mention');
+  const requestedMetric = filter.params.get('metric');
+  const [metric, setMetric] = useState<GeoMetric>(() =>
+    requestedMetric && Object.hasOwn(metricLabels, requestedMetric)
+      ? (requestedMetric as GeoMetric)
+      : 'mention',
+  );
+  const [tableView, setTableView] = useState(onTrendsPage && filter.params.get('view') === 'table');
   const [selectedSeries, setSelectedSeries] = useState('');
   const [metricOpen, setMetricOpen] = useState(false);
   const [dateLabels, setDateLabels] = useState('summary');
@@ -1198,7 +1210,12 @@ function TrendChart({
       .map((pin) => ({ action, pin })),
   );
   const samples = trends.samples.filter((sample) => sample.metric === metric);
-  const series = Array.from(new Set(samples.map((sample) => sample.cohort)));
+  const seriesCounts = new Map<string, number>();
+  for (const sample of samples)
+    seriesCounts.set(sample.cohort, (seriesCounts.get(sample.cohort) ?? 0) + 1);
+  const series = [...seriesCounts.keys()].sort(
+    (a, b) => (seriesCounts.get(b) ?? 0) - (seriesCounts.get(a) ?? 0),
+  );
   const activeSeries = series.includes(selectedSeries) ? selectedSeries : series[0];
   const selected = samples
     .filter((sample) => sample.cohort === activeSeries)
@@ -1298,14 +1315,29 @@ function TrendChart({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {onTrendsPage && selected.length > 1 && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setTableView(!tableView);
+              }}
+            >
+              {tableView ? 'Show chart' : 'Show table'}
+            </Button>
+          )}
           {!onTrendsPage && (
-            <Button variant="outline" asChild>
+            <Button variant="ghost" size="sm" asChild>
               <Link to={`/app/trends?${filter.query}`}>View trends</Link>
             </Button>
           )}
           <WorkspaceModal
             title="Metric & series"
-            trigger={<Button variant="outline">Metric &amp; series</Button>}
+            trigger={
+              <Button size="sm" variant="outline">
+                Metric &amp; series
+              </Button>
+            }
             open={metricOpen}
             onOpenChange={setMetricOpen}
           >
@@ -1359,7 +1391,41 @@ function TrendChart({
           {selectedPrompt}
         </p>
       )}
-      {selected.length ? (
+      {selected.length > 0 && (tableView || selected.length === 1) ? (
+        <table className="w-full text-left text-sm">
+          <caption className="sr-only">Results for the selected series</caption>
+          <thead className="bg-muted text-xs text-muted-foreground">
+            <tr>
+              <th scope="col" className="p-2">
+                Day (UTC)
+              </th>
+              <th scope="col" className="p-2">
+                Result
+              </th>
+              <th scope="col" className="p-2">
+                Evidence
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {selected.map((sample) => (
+              <tr key={sample.day}>
+                <td className="p-2 tabular-nums">{sample.day}</td>
+                <td className="p-2">{sample.value ? 'Present' : 'Absent'}</td>
+                <td className="p-2">
+                  <Link
+                    className="text-primary underline underline-offset-4"
+                    to={`/app/observations/${encodeURIComponent(sample.observationId)}`}
+                    state={{ returnTo: location.pathname + location.search }}
+                  >
+                    View answer
+                  </Link>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : selected.length > 0 ? (
         <div
           className={onTrendsPage ? 'relative h-60' : 'relative min-h-36 flex-1'}
           role="img"
@@ -1873,6 +1939,13 @@ export function GeoOverview({
 }) {
   const configuredEngines = monitoringSettings.data?.engines ?? [];
   const { data } = useOutletContext<WorkspaceContext>();
+  const trial = useTrialStatus(Boolean(data.project) && !data.canScan && !fixtureMode().requested);
+  const trialState = trial.data?.state;
+  const trialVisible =
+    (trialState !== undefined && trialState !== 'unavailable') ||
+    trial.data?.reason === 'capacity' ||
+    trial.data?.reason === 'paused' ||
+    trial.data?.reason === 'unverified';
   const filter = useEvidenceFilter();
   const observations = useResource<GeoObservationPage>(`/geo/observations?${filter.query}`, true);
   const trends = useResource<GeoTrends>(`/geo/trends?${filter.query}`);
@@ -1894,30 +1967,41 @@ export function GeoOverview({
   const proof =
     observations.data?.observations.find((o) => o.id === selected) ??
     observations.data?.observations[0];
-  const jobs =
-    actions.data
-      ?.filter(
-        (action) =>
-          !['dismissed', 'completed'].includes(action.status) &&
-          action.scopes.some(
-            (scope) =>
-              (!filter.engine || scope.context.engine === filter.engine) &&
-              (!filter.promptId || scope.context.promptId === filter.promptId),
-          ),
-      )
-      .sort((a, b) => a.priority - b.priority) ?? [];
+  const scopeEnd = Date.parse(trends.data?.asOf ?? new Date().toISOString());
+  const scopeStart = scopeEnd - Number(filter.days) * 86_400_000;
+  const jobs = reportActions(actions.data ?? [], {
+    from: scopeStart,
+    to: scopeEnd,
+    engine: filter.engine,
+    promptId: filter.promptId,
+  }).map(({ action }) => action);
   const classification = proof
     ? analyses.data?.find((analysis) => analysis.observationId === proof.id)
     : undefined;
   const latestCapture = observations.data?.observations[0]?.capturedAt;
-  useGuideMilestone(latestCapture ? 3 : null);
-  const mentions = (trends.data?.engineMentions ?? []).reduce(
-    (total, engine) => ({
-      mentions: total.mentions + engine.mentions,
-      samples: total.samples + engine.samples,
-    }),
-    { mentions: 0, samples: 0 },
+  useGuideMilestone(
+    latestCapture ? 3 : trialVisible ? (trialState === 'active' ? 2 : 1) : null,
+    trialVisible,
   );
+  const metrics = summarizeVisibility(trends.data?.samples ?? []);
+  const brand = metrics.find((metric) => metric.metric === 'mention');
+  const brandProof = trends.data?.samples
+    .filter((sample) => sample.metric === 'mention')
+    .sort((a, b) => b.capturedAt.localeCompare(a.capturedAt))[0];
+  const peerProof = observations.data?.observations.find((observation) => {
+    if (observation.capture.quality !== 'complete') return false;
+    const result = analyses.data?.find(
+      (analysis) => analysis.observationId === observation.id && analysis.state === 'completed',
+    )?.classification;
+    return (
+      result?.scope === 'complete' &&
+      result.answerQuality === 'usable' &&
+      result.brandPresence === 'absent' &&
+      result.competitors.some(
+        (item) => item.stance === 'recommended' || item.stance === 'conditional_recommendation',
+      )
+    );
+  });
   const evidenceError = observations.error ?? trends.error ?? actions.error ?? analyses.error;
   if (!data.project) return <Navigate to="/app/onboarding" replace />;
   function refreshEvidence() {
@@ -1945,8 +2029,29 @@ export function GeoOverview({
             </Button>
           </div>
         }
-        headerActions={<EvidenceFilters filter={filter} />}
-        onComplete={refreshEvidence}
+        headerActions={
+          <>
+            <EvidenceFilters filter={filter} />
+            {Boolean(trends.data?.captures) && (
+              <Button variant="outline" asChild>
+                <Link to={`/app/report?${filter.query}`}>
+                  <Download className="size-4" aria-hidden /> Export report
+                </Link>
+              </Button>
+            )}
+          </>
+        }
+        onComplete={() => {
+          refreshEvidence();
+          void trial.reload();
+        }}
+        trialStatus={
+          trialVisible ? (
+            <div data-trial-status tabIndex={-1}>
+              <TrialStatus trial={trial} />
+            </div>
+          ) : undefined
+        }
         monitoringSettings={monitoringSettings}
         checkingWorkspace={observations.loading && !filter.engine && !filter.promptId}
         emptyWorkspace={
@@ -1962,51 +2067,72 @@ export function GeoOverview({
           className="workspace-metrics grid grid-cols-2 lg:grid-cols-4"
           aria-label="Monitoring summary"
         >
-          {(
-            [
-              [
-                'Brand mentions',
-                mentions.samples
-                  ? `${String(mentions.mentions)} / ${String(mentions.samples)}`
-                  : '—',
-                'Eligible daily samples',
-              ],
-              [
-                'Saved observations',
-                String(trends.data?.captures ?? '—'),
-                trends.data ? `${String(trends.data.classifiedCaptures)} classified` : undefined,
-              ],
-              ['Work to review', actions.data ? String(jobs.length) : '—', 'Open playbook tasks'],
-              [
-                'Evidence freshness',
-                latestCapture ? relativeTime(latestCapture) : '—',
-                latestCapture ? time(latestCapture) : undefined,
-              ],
-            ] as const
-          ).map(([label, value, description]) => (
-            <WorkspaceMetric
-              key={label}
-              label={label}
-              compact
-              accent={label === 'Brand mentions'}
-              description={description}
-              value={
-                label === 'Evidence freshness' && latestCapture ? (
-                  <time
-                    dateTime={latestCapture}
-                    title={time(latestCapture)}
-                    aria-label={time(latestCapture)}
-                  >
-                    <span className="sm:hidden">{relativeTime(latestCapture, true)}</span>
-                    <span className="hidden sm:inline">{value}</span>
-                  </time>
-                ) : (
-                  value
-                )
-              }
-            />
+          {metrics.map(({ metric, label, eligible, count }) => (
+            <Link
+              className="workspace-metric-link"
+              key={metric}
+              to={`/app/trends?${filter.query}&metric=${metric}`}
+            >
+              <WorkspaceMetric
+                label={label}
+                compact
+                accent={metric === 'mention'}
+                description={
+                  trends.loading
+                    ? 'Loading samples'
+                    : trends.error
+                      ? 'Unavailable'
+                      : eligible
+                        ? 'Eligible daily samples'
+                        : 'No eligible samples'
+                }
+                value={trends.error || !eligible ? '—' : `${String(count)} / ${String(eligible)}`}
+              />
+            </Link>
           ))}
+          <Link
+            className="workspace-metric-link"
+            to="#priority-work-title"
+            onClick={() =>
+              requestAnimationFrame(() =>
+                document.getElementById('priority-work-title')?.scrollIntoView({ block: 'start' }),
+              )
+            }
+          >
+            <WorkspaceMetric
+              label="Opportunities"
+              compact
+              description="Open Playbook tasks"
+              value={actions.error || !actions.data ? '—' : String(jobs.length)}
+            />
+          </Link>
         </div>
+        {brand && brandProof && !trends.error && (
+          <section
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-3 text-sm"
+            aria-label="Visibility finding"
+          >
+            <div className="min-w-0">
+              <p className="font-semibold">
+                Your brand appeared in {brand.count} of {brand.eligible} eligible daily{' '}
+                {brand.eligible === 1 ? 'sample' : 'samples'}.
+              </p>
+              {peerProof && (
+                <p className={small}>
+                  A tracked competitor was recommended in a saved answer that did not mention your
+                  brand.
+                </p>
+              )}
+            </div>
+            <Link
+              className="font-medium text-primary underline-offset-4 hover:underline"
+              to={`/app/observations/${encodeURIComponent(peerProof?.id ?? brandProof.observationId)}`}
+              state={{ returnTo: `/app/overview?${filter.query}` }}
+            >
+              Review the evidence
+            </Link>
+          </section>
+        )}
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
           {trends.loading ? (
             <section className={chartPanel} aria-label="Visibility over time">
@@ -2059,7 +2185,21 @@ export function GeoOverview({
                 <p className="truncate text-sm text-muted-foreground">{proof.capture.answerText}</p>
               )}
             </div>
-            <span className="hidden text-sm font-medium text-primary sm:block">Inspect result</span>
+            {latestCapture && (
+              <div className="hidden shrink-0 text-right sm:block">
+                <span className="block text-sm font-medium text-primary">Inspect result</span>
+                <span className="text-xs text-muted-foreground">
+                  {selected && proof.id === selected && 'Latest capture '}
+                  <time
+                    dateTime={latestCapture}
+                    title={time(latestCapture)}
+                    aria-label={time(latestCapture)}
+                  >
+                    {relativeTime(latestCapture, true)}
+                  </time>
+                </span>
+              </div>
+            )}
             <ArrowRight className="size-4 shrink-0 text-primary" aria-hidden />
           </Link>
         )}
@@ -3626,6 +3766,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
   const moreEvidenceCursor = evidenceCursor ?? detail.data?.nextEvidenceCursor;
   const action = detail.data?.action;
   const copy = action && actionCopy[action.templateId];
+  const brief = action && contentBriefFor(action);
   const origin = detail.data?.events.find(
     (event) => event.kind === 'accepted' && typeof event.details.sourceActionId === 'string',
   );
@@ -3718,6 +3859,35 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                   <p className={`mt-1 ${small}`}>{copy?.done ?? action.doneCriteria}</p>
                 </div>
               </div>
+              {brief && (
+                <section className="space-y-2 border-t pt-4 text-sm" aria-label="Content brief">
+                  <h3 className="font-semibold">Content brief</h3>
+                  <p className="font-medium">{brief.topic}</p>
+                  <p className={small}>
+                    {brief.channel} · {brief.format}
+                  </p>
+                  <ol className="list-decimal space-y-1 pl-5">
+                    {brief.outline.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ol>
+                  <Link
+                    to="#supporting-answers"
+                    onClick={() => {
+                      const summary = document.getElementById('supporting-answers');
+                      if (summary?.parentElement instanceof HTMLDetailsElement)
+                        summary.parentElement.open = true;
+                      requestAnimationFrame(() => {
+                        summary?.scrollIntoView({ block: 'start' });
+                        summary?.focus({ preventScroll: true });
+                      });
+                    }}
+                    className="inline-flex min-h-11 items-center text-primary underline underline-offset-4"
+                  >
+                    Review supporting answers
+                  </Link>
+                </section>
+              )}
               <details className="border-t pt-3 text-sm">
                 <summary className="cursor-pointer font-medium">Task details</summary>
                 <div className={`mt-3 space-y-2 ${small}`}>
@@ -3872,7 +4042,12 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
               </section>
             )}
             <details className={`${box} space-y-3`}>
-              <summary className="cursor-pointer font-semibold">Supporting answers</summary>
+              <summary
+                id="supporting-answers"
+                className="scroll-mt-24 cursor-pointer font-semibold"
+              >
+                Supporting answers
+              </summary>
               <p className={small}>
                 {action.evidenceCount} total records · {action.scopes.length} affected scopes.
                 Source co-occurrence is not a proven recommendation cause.
@@ -4635,6 +4810,7 @@ export function GeoBilling() {
           manage
         )}
       </WorkspaceHeading>
+      {data.project && !fixtureMode().requested && <TrialStatus variant="billing" />}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
         <section className={box} aria-label="Current subscription">
           <p className={small}>Current subscription</p>
@@ -4796,11 +4972,6 @@ export function GeoBilling() {
           </section>
         )}
       </div>
-      {billing.data?.availabilityMessage && (
-        <p role="status" className={small}>
-          {billing.data.availabilityMessage}
-        </p>
-      )}
       {!data.project && selection && (
         <Button asChild>
           <Link to={`/app/onboarding${planQuery}`}>Complete project setup</Link>
@@ -5111,7 +5282,12 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
           <p className={small}>Remove engines outside your plan to save your settings.</p>
         )}
         <ErrorNotice error={mutation.error} />
-        <div className="workspace-form-actions sticky bottom-0 z-10 flex flex-wrap justify-end gap-2 border-t bg-card py-3">
+        <div className="workspace-form-actions sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 border-t bg-card py-3">
+          {draft && (
+            <p className="mr-auto text-xs text-muted-foreground" role="status">
+              Unsaved changes
+            </p>
+          )}
           {firstSetupSaved && stored.configured && !draft && (
             <Button asChild variant="outline" className="mr-auto">
               <Link to="/app/overview">

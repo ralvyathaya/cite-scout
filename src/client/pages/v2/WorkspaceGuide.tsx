@@ -69,10 +69,17 @@ export function WorkspaceGuide({
   const [tipIndex, setTipIndex] = useState<number | null>(null);
   const [activeOn, setActiveOn] = useState('');
   const latest = useRef<Milestone>(guide?.completed ?? 1);
-  const { pathname } = useLocation();
+  const { pathname, key } = useLocation();
+  const [lastLocation, setLastLocation] = useState(key);
+  if (lastLocation !== key) {
+    setLastLocation(key);
+    setMode('closed');
+    setTipIndex(null);
+  }
   const launcher = useRef<HTMLButtonElement>(null);
   const minimize = useRef<HTMLButtonElement>(null);
   const tour = useRef<HTMLButtonElement>(null);
+  const tipLink = useRef<HTMLAnchorElement>(null);
   const panelId = useId();
   const activeMode = activeOn === pathname && guide?.display !== 'dismissed' ? mode : 'closed';
   const pinned = activeMode === 'panel' && wide;
@@ -99,9 +106,13 @@ export function WorkspaceGuide({
   }, []);
   useEffect(() => {
     const breakpoint = matchMedia('(min-width: 1120px)');
-    const update = () => setWide(breakpoint.matches);
+    const update = () => {
+      setWide(breakpoint.matches);
+    };
     breakpoint.addEventListener('change', update);
-    return () => breakpoint.removeEventListener('change', update);
+    return () => {
+      breakpoint.removeEventListener('change', update);
+    };
   }, []);
   useEffect(() => {
     if (guide) saveGuide(projectId, guide);
@@ -120,10 +131,21 @@ export function WorkspaceGuide({
     if (dismiss) setGuide((state) => state && { ...state, display: 'dismissed' });
     requestAnimationFrame(() => {
       if (destination && destination !== pathname) return;
-      const target = destination || dismiss ? document.getElementById('main') : launcher.current;
+      const main = document.getElementById('main');
+      const target = destination
+        ? (main?.querySelector<HTMLElement>('.workspace-start, [data-trial-status]') ?? main)
+        : dismiss
+          ? main
+          : launcher.current;
+      if (destination) target?.scrollIntoView({ block: 'start' });
       target?.focus({ preventScroll: true });
     });
   }
+  function showTip(index: number) {
+    setTipIndex(index);
+    requestAnimationFrame(() => tipLink.current?.focus({ preventScroll: true }));
+  }
+
   function closeTips() {
     setTipIndex(null);
     requestAnimationFrame(() => tour.current?.focus());
@@ -144,7 +166,9 @@ export function WorkspaceGuide({
             variant="ghost"
             aria-label="Minimize guide"
             title="Minimize"
-            onClick={() => close()}
+            onClick={() => {
+              close();
+            }}
           >
             <ChevronDown aria-hidden />
           </Button>
@@ -154,7 +178,9 @@ export function WorkspaceGuide({
               variant="ghost"
               aria-label="Maximize guide"
               title="Maximize"
-              onClick={() => setMode('full')}
+              onClick={() => {
+                setMode('full');
+              }}
             >
               <Maximize2 aria-hidden />
             </Button>
@@ -164,7 +190,9 @@ export function WorkspaceGuide({
             variant="ghost"
             aria-label="Dismiss guide"
             title="Hide guide"
-            onClick={() => close(true)}
+            onClick={() => {
+              close(true);
+            }}
           >
             <X aria-hidden />
           </Button>
@@ -177,8 +205,11 @@ export function WorkspaceGuide({
               Tip {tipIndex + 1} of {tips.length}
             </p>
             <Link
+              ref={tipLink}
               to={tip.to}
-              onClick={() => close(false, tip.to)}
+              onClick={() => {
+                close(false, tip.to);
+              }}
               className="font-semibold text-primary underline-offset-4 hover:underline"
             >
               {tip.title}
@@ -189,14 +220,20 @@ export function WorkspaceGuide({
                 Skip tips
               </Button>
               {tipIndex > 0 && (
-                <Button variant="outline" onClick={() => setTipIndex(tipIndex - 1)}>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    showTip(tipIndex - 1);
+                  }}
+                >
                   Back
                 </Button>
               )}
               <Button
-                onClick={() =>
-                  tipIndex < tips.length - 1 ? setTipIndex(tipIndex + 1) : closeTips()
-                }
+                onClick={() => {
+                  if (tipIndex < tips.length - 1) showTip(tipIndex + 1);
+                  else closeTips();
+                }}
               >
                 {tipIndex === tips.length - 1 ? 'Done' : 'Next'}
               </Button>
@@ -206,7 +243,7 @@ export function WorkspaceGuide({
           <>
             <p className="text-xs text-muted-foreground">{completed} of 4 complete</p>
             <progress
-              className="my-3 h-1.5 w-full accent-primary"
+              className="workspace-guide-progress my-3 h-1.5 w-full"
               max={4}
               value={completed}
               aria-label="Setup progress"
@@ -237,13 +274,24 @@ export function WorkspaceGuide({
             <div className="mt-4 flex flex-col items-stretch gap-2">
               {completed < 4 && (
                 <Button asChild>
-                  <Link to={nextPath} onClick={() => close(false, nextPath)}>
+                  <Link
+                    to={nextPath}
+                    onClick={() => {
+                      close(false, nextPath);
+                    }}
+                  >
                     {next}
                     <ArrowRight aria-hidden />
                   </Link>
                 </Button>
               )}
-              <Button ref={tour} variant="outline" onClick={() => setTipIndex(0)}>
+              <Button
+                ref={tour}
+                variant="outline"
+                onClick={() => {
+                  showTip(0);
+                }}
+              >
                 Show me around
               </Button>
             </div>
@@ -303,7 +351,9 @@ export function WorkspaceGuide({
           aria-describedby={undefined}
           showCloseButton={false}
           className="workspace-theme workspace-guide-dialog"
-          onCloseAutoFocus={(event) => event.preventDefault()}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+          }}
         >
           {content}
         </DialogContent>
