@@ -9,6 +9,9 @@ import {
   CreditCard,
   Settings,
   Menu,
+  PanelLeft,
+  FileText,
+  ChartNoAxesCombined,
   Check,
   LogOut,
   ChevronDown,
@@ -57,7 +60,7 @@ import { SourceIcon } from '../../components/SourceIdentity';
 import { WorkspaceBreadcrumb } from './WorkspaceBreadcrumb';
 import { MonitoringNavigation } from './MonitoringNavigation';
 import { WorkspaceSearch, WorkspaceNotifications } from './WorkspaceTools';
-import { WorkspaceGuide } from './WorkspaceGuide';
+import { WorkspaceGuide, WorkspaceGuideSlot } from './WorkspaceGuide';
 import { saveGuide } from './workspace-guide';
 import { normalizeDomain, normalizeText } from '../../../domain/normalization';
 import { usesLegacyMonitoring } from '../../lib/monitoring-activity';
@@ -130,6 +133,25 @@ export function V2Shell() {
   const navigate = useNavigate();
   const action = useAction();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [compactSidebar, setCompactSidebar] = useState(() => {
+    try {
+      const preference = localStorage.getItem('citescout:sidebar');
+      if (preference) return preference === 'compact';
+    } catch {
+      // Use the viewport default when storage is unavailable.
+    }
+    return matchMedia('(max-width: 1199px)').matches;
+  });
+  const [monitoringOpen, setMonitoringOpen] = useState(true);
+
+  function toggleSidebar() {
+    setCompactSidebar(!compactSidebar);
+    try {
+      localStorage.setItem('citescout:sidebar', compactSidebar ? 'expanded' : 'compact');
+    } catch {
+      // The sidebar remains configurable for this session.
+    }
+  }
   const { pathname, search, hash } = useLocation();
   const navigationType = useNavigationType();
   const main = useRef<HTMLElement>(null);
@@ -272,10 +294,11 @@ export function V2Shell() {
           setMobileOpen(false);
         }}
         aria-current={current ? 'page' : undefined}
+        title={label}
         className={`${navItem} ${height} ${current ? 'bg-sidebar-accent font-medium text-foreground' : navColors}`}
       >
         <Icon className="size-[18px] shrink-0" aria-hidden="true" />
-        {label}
+        <span className="workspace-nav-label">{label}</span>
       </Link>
     );
   }
@@ -286,7 +309,7 @@ export function V2Shell() {
         onClick={() => {
           setMobileOpen(false);
         }}
-        className="flex h-10 shrink-0 items-center rounded-md px-2"
+        className="workspace-sidebar-brand flex h-10 shrink-0 items-center rounded-md px-2"
         aria-label="CiteScout home"
       >
         <BrandLogo className="[&_img]:size-7 [&_span]:text-xl" />
@@ -297,7 +320,8 @@ export function V2Shell() {
           setMobileOpen(false);
         }}
         title="Workspace settings"
-        className="flex min-h-[54px] shrink-0 items-center gap-2.5 rounded-xl border bg-card p-2.5 transition-colors hover:border-sidebar-ring/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring"
+        aria-label="Workspace settings"
+        className="workspace-sidebar-project flex min-h-[54px] shrink-0 items-center gap-2.5 rounded-xl border bg-card p-2.5 transition-colors hover:border-sidebar-ring/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring"
       >
         <BrandAvatar
           neutral
@@ -319,8 +343,37 @@ export function V2Shell() {
         className="flex min-h-0 flex-1 flex-col justify-between gap-6 overflow-y-auto overscroll-contain"
       >
         <div className="grid gap-1">
-          <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">Workspace</p>
-          {workspaceLinks.map((item) => renderNavLink(item, 'lg:min-h-9'))}
+          {renderNavLink(workspaceLinks[0]!, 'lg:min-h-9')}
+          <div className="workspace-nav-section flex items-center gap-1">
+            {renderNavLink(workspaceLinks[1]!, 'lg:min-h-9 grow')}
+            <Button
+              className="workspace-nav-disclosure"
+              variant="ghost"
+              size="icon"
+              aria-expanded={monitoringOpen}
+              aria-label="Monitoring pages"
+              onClick={() => setMonitoringOpen(!monitoringOpen)}
+            >
+              <ChevronDown className={monitoringOpen ? '' : '-rotate-90'} aria-hidden />
+            </Button>
+          </div>
+          {monitoringOpen && (
+            <div className="workspace-nav-subgroup ml-4 border-l pl-2">
+              {renderNavLink(
+                { label: 'Answers', path: '/app/observations', Icon: FileText },
+                'lg:min-h-8',
+              )}
+              {renderNavLink(
+                { label: 'Trends', path: '/app/trends', Icon: ChartNoAxesCombined },
+                'lg:min-h-8',
+              )}
+            </div>
+          )}
+          {workspaceLinks.slice(2, 4).map((item) => renderNavLink(item, 'lg:min-h-9'))}
+          <p className="workspace-nav-group-label mt-4 px-2.5 pb-1 text-xs font-medium text-muted-foreground">
+            Opportunities
+          </p>
+          {workspaceLinks.slice(4).map((item) => renderNavLink(item, 'lg:min-h-9'))}
         </div>
         <div className="grid gap-1">
           {accountLinks.map((item) => renderNavLink(item, 'lg:min-h-9'))}
@@ -330,7 +383,7 @@ export function V2Shell() {
               onClick={() => {
                 setMobileOpen(false);
               }}
-              className="mt-5 block rounded-md border bg-background p-2.5 text-xs hover:border-sidebar-ring/40"
+              className="workspace-sidebar-usage mt-5 block rounded-md border bg-background p-2.5 text-xs hover:border-sidebar-ring/40"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="min-w-0 truncate font-medium">{plan.name} plan</span>
@@ -357,7 +410,7 @@ export function V2Shell() {
               type="button"
               aria-label="Account"
               variant="ghost"
-              className="h-9 w-full justify-start gap-2.5 px-0 text-left hover:bg-sidebar-accent"
+              className="workspace-sidebar-account h-9 w-full justify-start gap-2.5 px-0 text-left hover:bg-sidebar-accent"
               disabled={action.busy}
             >
               <span
@@ -401,7 +454,10 @@ export function V2Shell() {
   );
   const shell = (
     <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
-      <div className="workspace-theme workspace-shell flex min-h-svh text-foreground">
+      <div
+        className="workspace-theme workspace-shell flex min-h-svh text-foreground"
+        data-compact-sidebar={compactSidebar}
+      >
         {!mobileOpen && (
           <aside
             className="workspace-sidebar sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-5 self-start p-4 lg:flex"
@@ -429,6 +485,16 @@ export function V2Shell() {
                 <Menu className="size-4" aria-hidden="true" />
               </Button>
             </DialogTrigger>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="hidden lg:inline-flex"
+              onClick={toggleSidebar}
+              aria-label={compactSidebar ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={compactSidebar ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              <PanelLeft aria-hidden />
+            </Button>
             <WorkspaceBreadcrumb activePage={activePage} workspaceName={project?.brandName} />
             <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-2">
               <WorkspaceSearch
@@ -446,48 +512,52 @@ export function V2Shell() {
               </FeedbackButton>
             </div>
           </header>
-          <main
-            id="main"
-            ref={main}
-            tabIndex={-1}
-            className="mx-auto max-w-[1440px] space-y-4 px-4 py-5 outline-none sm:px-6 sm:py-6"
-          >
-            {fixture.requested && (
-              <div
-                role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-50 px-3 py-2 text-xs text-amber-950"
-              >
-                <span className="font-medium">
-                  Fixture workspace — synthetic data · no provider calls
-                </span>
-                <Button variant="outline" size="sm" onClick={leaveFixture}>
-                  Exit fixture
-                </Button>
-                {!fixture.enabled && (
-                  <span className="w-full text-xs">
-                    This local fixture is unavailable in this environment. Live requests remain
-                    blocked.
+          <div className="workspace-page-body">
+            <main
+              id="main"
+              ref={main}
+              tabIndex={-1}
+              className="mx-auto max-w-[1440px] space-y-4 px-4 py-5 outline-none sm:px-6 sm:py-6"
+            >
+              {fixture.requested && (
+                <div
+                  role="status"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+                >
+                  <span className="font-medium">
+                    Fixture workspace — synthetic data · no provider calls
                   </span>
-                )}
-              </div>
-            )}
-            {resource.error && (
-              <div className="flex items-center gap-3 text-sm" role="status">
-                Showing the last loaded workspace.
-                <Button size="sm" variant="outline" onClick={() => void resource.reload()}>
-                  Retry
-                </Button>
-              </div>
-            )}
-            <div>
-              {/^\/app\/(?:questions|observations)\/[^/]+\/?$/u.test(pathname) && (
-                <div className="mb-4">
-                  <MonitoringNavigation />
+                  <Button variant="outline" size="sm" onClick={leaveFixture}>
+                    Exit fixture
+                  </Button>
+                  {!fixture.enabled && (
+                    <span className="w-full text-xs">
+                      This local fixture is unavailable in this environment. Live requests remain
+                      blocked.
+                    </span>
+                  )}
                 </div>
               )}
-              <Outlet context={context} />
-            </div>
-          </main>
+              {resource.error && (
+                <div className="flex items-center gap-3 text-sm" role="status">
+                  Showing the last loaded workspace.
+                  <Button size="sm" variant="outline" onClick={() => void resource.reload()}>
+                    Retry
+                  </Button>
+                </div>
+              )}
+              <div>
+                {/^\/app\/(?:questions|observations)\/[^/]+\/?$/u.test(pathname) && (
+                  <div className="mb-4">
+                    <MonitoringNavigation />
+                  </div>
+                )}
+                <Outlet context={context} />
+              </div>
+            </main>
+            <WorkspaceGuideSlot slot="panel" />
+            <WorkspaceGuideSlot slot="launcher" />
+          </div>
         </div>
       </div>
     </Dialog>
@@ -808,7 +878,7 @@ export function V2Onboarding() {
         idempotencyKey: creationRequest.current.id,
       });
       if (!baseline && created.projectId)
-        saveGuide(created.projectId, { completed: 1, display: 'open' });
+        saveGuide(created.projectId, { completed: 1, display: 'minimized' });
       let next = selectedPlan ? `/app/billing${billingSelectionQuery(params)}` : '/app/overview';
       if (baseline) {
         next = '/app/questions';
