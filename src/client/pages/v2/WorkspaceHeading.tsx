@@ -1,30 +1,4 @@
 import type { ReactNode } from 'react';
-import {
-  BookOpen,
-  CreditCard,
-  FileSearch,
-  Globe,
-  Settings,
-  Stethoscope,
-  Users,
-  ClipboardCheck,
-  ListChecks,
-  ChartNoAxesCombined,
-} from 'lucide-react';
-
-const pageIcons: Partial<Record<string, typeof BookOpen>> = {
-  Prompts: ListChecks,
-  Answers: FileSearch,
-  Trends: ChartNoAxesCombined,
-  'Answer details': FileSearch,
-  Diagnoses: Stethoscope,
-  'Action Playbook': ClipboardCheck,
-  'Action brief': ClipboardCheck,
-  Sources: Globe,
-  Competitors: Users,
-  'Billing & usage': CreditCard,
-  Settings,
-};
 
 export function WorkspaceHeading({
   title,
@@ -35,19 +9,47 @@ export function WorkspaceHeading({
   description?: string;
   children?: ReactNode;
 }) {
-  const Icon = pageIcons[title] ?? BookOpen;
   return (
-    <header className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+    <header className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3">
       <div className="min-w-0 max-w-3xl space-y-1.5">
-        <h1 className="flex items-center gap-3 break-words text-2xl font-medium">
-          <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          {title}
-        </h1>
+        <h1 className="break-words">{title}</h1>
         {description && (
           <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
         )}
       </div>
       {children}
     </header>
+  );
+}
+
+export function WorkspaceMetric({
+  label,
+  value,
+  description,
+  compact = false,
+  accent = false,
+}: {
+  label: string;
+  value: ReactNode;
+  description?: string;
+  compact?: boolean;
+  accent?: boolean;
+}) {
+  return (
+    <div className={`min-w-0 bg-card ${compact ? 'p-2.5 sm:px-5 sm:py-3.5' : 'p-4'}`}>
+      <p className={`text-muted-foreground ${compact ? 'text-[11px] sm:text-xs' : 'text-xs'}`}>
+        {label}
+      </p>
+      <p
+        className={`mt-1 break-words leading-tight font-semibold tracking-tight tabular-nums ${accent ? 'text-primary' : ''} ${compact ? 'text-lg sm:text-2xl' : 'text-2xl'}`}
+      >
+        {value}
+      </p>
+      {description && (
+        <p className={`mt-1 text-xs text-muted-foreground ${compact ? 'hidden sm:block' : ''}`}>
+          {description}
+        </p>
+      )}
+    </div>
   );
 }

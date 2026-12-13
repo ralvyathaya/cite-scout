@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { Button } from '../../components/ui/button';
+import { notify } from '../../lib/notify';
 import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
 import { Badge } from '../../components/ui/badge';
@@ -29,6 +30,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/pop
 import { api, useResource } from './api';
 import { GeoMonitor } from './GeoWorkspace';
 import { WorkspaceHeading } from './WorkspaceHeading';
+import { MonitoringNavigation } from './MonitoringNavigation';
 import { ActiveFilters, ChoiceButtons, ChoiceList, WorkspaceModal } from './WorkspaceControls';
 import type { WorkspaceContext } from './Workspace';
 import {
@@ -40,6 +42,7 @@ import {
   type GeoSettings,
 } from '../../../shared/geo';
 import type { V2Question } from '../../../shared/v2';
+import { usesLegacyMonitoring } from '../../lib/monitoring-activity';
 
 const time = (value: string) =>
   new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -119,7 +122,6 @@ export function PromptWorkspace({
     [],
   );
   const [error, setError] = useState<Error | null>(null);
-  const [captureError, setCaptureError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [params, setParams] = useSearchParams();
@@ -208,8 +210,11 @@ export function PromptWorkspace({
     try {
       await work();
       await onChange();
+      notify('success', 'Prompt changes saved');
     } catch (reason) {
-      setError(reason instanceof Error ? reason : new Error('Could not save changes.'));
+      const failure = reason instanceof Error ? reason : new Error('Could not save changes.');
+      if (promptOpen || groupOpen || manageOpen) setError(failure);
+      else notify('error', 'Could not update prompts', failure.message);
     } finally {
       pending.current = false;
       setBusy(false);
@@ -219,7 +224,6 @@ export function PromptWorkspace({
     captureGeneration.current++;
     setOlder(null);
     setLoadingMore(false);
-    setCaptureError(null);
     await observations.reload();
   }
   function editGroup(group: GeoPromptSet | null) {
@@ -309,12 +313,14 @@ export function PromptWorkspace({
             <Button
               variant="outline"
               ref={groupCreateTrigger}
+              aria-label="Create group"
+              className="w-11 sm:w-auto"
               onClick={() => {
                 editGroup(null);
               }}
             >
               <FolderOpen aria-hidden="true" className="size-4" />
-              Create group
+              <span className="hidden sm:inline">Create group</span>
             </Button>
           </DialogTrigger>
         )}
@@ -426,35 +432,30 @@ export function PromptWorkspace({
       </Dialog>
     </div>
   );
+  const unavailable = [
+    settings.error && 'monitoring settings',
+    groups.error && 'prompt groups',
+    observations.error && 'saved captures',
+  ].filter(Boolean);
+  const dataError =
+    unavailable.length > 0
+      ? new Error(
+          unavailable.length === 1 && observations.error
+            ? 'Saved captures unavailable.'
+            : `Could not load ${unavailable.join(', ')}.`,
+        )
+      : null;
+  function retryPromptData() {
+    if (settings.error) void settings.reload();
+    if (groups.error) void groups.reload();
+    if (observations.error) void refreshCaptures();
+  }
   const content = (
     <div className="space-y-2">
       {notice}
       {atLimit && !overLimit && (
         <p id="prompt-limit-note" className="text-xs text-muted-foreground">
           All {promptLimit} active prompt slots are in use. Pause a prompt to add another.
-        </p>
-      )}
-      {settings.error && (
-        <p role="alert" className="text-sm text-destructive">
-          Monitoring configuration unavailable: {settings.error.message}
-        </p>
-      )}
-      {settings.loading && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading monitoring configuration…
-        </p>
-      )}
-      {error && !promptOpen && !groupOpen && (
-        <p role="alert" className="text-sm text-destructive">
-          {error.message}
-        </p>
-      )}
-      {groups.error && (
-        <p role="alert" className="text-sm text-destructive">
-          Groups unavailable: {groups.error.message}{' '}
-          <Button size="sm" variant="ghost" onClick={() => void groups.reload()}>
-            Retry groups
-          </Button>
         </p>
       )}
       <div
@@ -478,6 +479,7 @@ export function PromptWorkspace({
         </label>
         <ChoiceButtons
           label="Prompt status"
+          className="w-full flex-nowrap sm:w-auto [&_button]:min-w-0 [&_button]:flex-auto [&_button]:px-1.5 sm:[&_button]:px-2.5"
           value={filter}
           onChange={(value) => {
             updateFilters({ status: value });
@@ -490,6 +492,8 @@ export function PromptWorkspace({
         {showGroups && (
           <WorkspaceModal
             title="Prompt filters"
+            description="Narrow the prompt table by group and choose how to display the results."
+            contentClassName="sm:max-w-[640px]"
             trigger={
               <Button variant="outline" size="sm" disabled={!groups.data || Boolean(groups.error)}>
                 <SlidersHorizontal className="size-4" aria-hidden="true" />
@@ -550,7 +554,7 @@ export function PromptWorkspace({
                 setDraftFilters({ ...draftFilters, groupBy });
               }}
               options={[
-                { value: 'none', label: 'None' },
+                { value: 'none', label: 'No grouping' },
                 { value: 'group', label: 'Prompt group' },
               ]}
             />
@@ -665,11 +669,6 @@ export function PromptWorkspace({
       {observations.loading && (
         <p role="status" className="text-xs text-muted-foreground">
           Loading saved captures…
-        </p>
-      )}
-      {(observations.error ?? captureError) && (
-        <p role="alert" className="text-sm text-destructive">
-          Saved captures unavailable. {observations.error?.message ?? captureError?.message}
         </p>
       )}
       {overLimit && (
@@ -788,7 +787,7 @@ export function PromptWorkspace({
                                 .sort((a, b) => b.capturedAt.localeCompare(a.capturedAt))[0]
                             }
                             loading={observations.loading}
-                            error={Boolean(observations.error ?? captureError)}
+                            error={Boolean(observations.error)}
                           />
                         ))}
                         {settings.loading ? (
@@ -879,13 +878,13 @@ export function PromptWorkspace({
             ? 'Groups loading…'
             : groups.error
               ? 'Groups unavailable'
-              : `${String(groups.data?.length ?? 0)} groups`}{' '}
+              : `${String(groups.data?.length ?? 0)} ${groups.data?.length === 1 ? 'group' : 'groups'}`}{' '}
           ·{' '}
           {settings.loading
             ? 'Engines loading…'
             : settings.error
               ? 'Engines unavailable'
-              : `${String(settings.data?.engines.length ?? 0)} engines`}
+              : `${String(settings.data?.engines.length ?? 0)} ${settings.data?.engines.length === 1 ? 'engine' : 'engines'}`}
         </span>
         <div className="flex flex-wrap items-center gap-3">
           <span className="flex items-center gap-1.5">
@@ -920,7 +919,6 @@ export function PromptWorkspace({
           onClick={() => {
             const generation = captureGeneration.current;
             setLoadingMore(true);
-            setCaptureError(null);
             void api<GeoObservationPage>(
               `/geo/observations?days=30&cursor=${encodeURIComponent(nextCursor)}`,
             )
@@ -933,8 +931,10 @@ export function PromptWorkspace({
               })
               .catch((reason: unknown) => {
                 if (generation === captureGeneration.current)
-                  setCaptureError(
-                    reason instanceof Error ? reason : new Error('Could not load saved captures.'),
+                  notify(
+                    'error',
+                    'Could not load more captures',
+                    reason instanceof Error ? reason.message : 'Try again.',
                   );
               })
               .finally(() => {
@@ -1014,10 +1014,15 @@ export function PromptWorkspace({
   );
   return (
     <section className="space-y-3">
-      {settings.data?.configured && data.plan?.id !== 'legacy_perplexity' ? (
+      {!usesLegacyMonitoring(data, settings.data?.configured) ? (
         <GeoMonitor
           compact
-          heading={<WorkspaceHeading title="Prompts">{actions}</WorkspaceHeading>}
+          heading={<WorkspaceHeading title="Prompts" />}
+          promptActions={actions}
+          navigation={<MonitoringNavigation />}
+          monitoringSettings={settings}
+          dataError={dataError}
+          retryData={retryPromptData}
           promptIds={monitorSet === 'all' ? undefined : (selectedSet?.promptIds ?? [])}
           onComplete={() => void refreshCaptures()}
         >
@@ -1025,10 +1030,22 @@ export function PromptWorkspace({
         </GeoMonitor>
       ) : (
         <>
-          <WorkspaceHeading title="Prompts">
+          <WorkspaceHeading
+            title="Prompts"
+            description="Manage the prompts used to monitor your brand."
+          >
             {actions}
             {legacyMonitor}
           </WorkspaceHeading>
+          <MonitoringNavigation />
+          {dataError && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <p role="alert">{dataError.message}</p>
+              <Button variant="outline" size="sm" onClick={retryPromptData}>
+                Retry loading data
+              </Button>
+            </div>
+          )}
           {content}
         </>
       )}

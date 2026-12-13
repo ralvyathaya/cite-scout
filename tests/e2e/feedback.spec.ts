@@ -26,8 +26,8 @@ test('an uncertain network result keeps the draft and a safe retry uses the same
     else await route.fulfill({ json: { data: { submitted: true } } });
   });
   await page.goto('/app/overview');
-  await page.getByRole('button', { name: 'Send feedback', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Tell us what you think', exact: true });
+  await page.getByRole('button', { name: 'Help & feedback', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Help & feedback', exact: true });
   const message = dialog.getByRole('textbox', { name: 'Your message', exact: true });
   await message.fill('Please make the sources easier to review.');
   await dialog.getByRole('button', { name: 'Send feedback', exact: true }).click();
@@ -65,9 +65,9 @@ test('feedback stays in the app, preserves failed drafts and deduplicates retrie
     } else await route.fulfill({ json: { data: { submitted: true } } });
   });
   await page.goto('/app/overview?days=30&token=synthetic-secret#private-anchor');
-  const trigger = page.getByRole('button', { name: 'Send feedback', exact: true });
+  const trigger = page.getByRole('button', { name: 'Help & feedback', exact: true });
   await trigger.click();
-  const dialog = page.getByRole('dialog', { name: 'Tell us what you think', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Help & feedback', exact: true });
   await expect(dialog).toHaveCSS('font-family', /Switzer/);
   await dialog.getByText('Bug', { exact: true }).click();
   await expect(dialog.getByRole('radio', { name: 'Bug', exact: true })).toBeChecked();
@@ -132,11 +132,11 @@ test('feedback validates input, keeps optional email optional and starts a new k
     );
   });
   await page.goto('/app/settings');
-  await page.getByRole('button', { name: 'Send feedback', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Tell us what you think', exact: true });
+  await page.getByRole('button', { name: 'Help & feedback', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Help & feedback', exact: true });
   const send = dialog.getByRole('button', { name: 'Send feedback', exact: true });
   await expect(send).toBeDisabled();
-  await dialog.getByRole('radio', { name: 'Other', exact: true }).focus();
+  await dialog.getByRole('radio', { name: 'Question or other', exact: true }).focus();
   await page.keyboard.press('ArrowLeft');
   await expect(dialog.getByRole('radio', { name: 'Idea', exact: true })).toBeChecked();
   await dialog
@@ -167,8 +167,8 @@ test('feedback fits narrow screens and does not send from synthetic fixtures', a
     await route.abort();
   });
   await page.goto('/app/overview?fixture=1');
-  await page.getByRole('button', { name: 'Send feedback', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Tell us what you think', exact: true });
+  await page.getByRole('button', { name: 'Help & feedback', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Help & feedback', exact: true });
   await dialog
     .getByRole('textbox', { name: 'Your message', exact: true })
     .fill('Synthetic preview feedback must not send real email.');

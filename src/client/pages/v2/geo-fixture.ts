@@ -10,6 +10,7 @@ import {
   compareCohortSamples,
   dailySamples,
   measurementCohort,
+  mentionsByEngine,
 } from '../../../domain/geo-measurement';
 import {
   geoRunRequestSchema,
@@ -663,12 +664,14 @@ export class GeoFixtureWorkspace {
         ids = new Set(observations.map((row) => row.id)),
         rows = this.metricRows().filter((row) => ids.has(row.id));
       this.freeze(await dailySamples(rows, 'trend'));
+      const samples = Array.from(this.samples.values()).filter(
+        (sample) => sample.series === 'trend' && ids.has(sample.observationId),
+      );
       return {
         version: geoMeasurementVersion,
         asOf: this.at.toISOString(),
-        samples: Array.from(this.samples.values()).filter(
-          (sample) => sample.series === 'trend' && ids.has(sample.observationId),
-        ),
+        samples,
+        engineMentions: mentionsByEngine(rows, samples),
         captures: observations.length,
         classifiedCaptures: observations.length,
         method:

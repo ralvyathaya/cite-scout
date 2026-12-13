@@ -13,6 +13,8 @@ import {
   RefreshCw,
   MapPin,
   Info,
+  ChevronDown,
+  Download,
   Search,
   SlidersHorizontal,
   Globe,
@@ -29,6 +31,8 @@ import {
   YAxis,
 } from 'recharts';
 import { Button } from '../../components/ui/button';
+import { notify } from '../../lib/notify';
+import type { BillingSelection } from '../../../shared/plans';
 import { PricingPlans } from '../../components/PricingPlans';
 import { FeedbackButton } from '../../components/FeedbackButton';
 import { billingSelection, subscriptionLabel } from '../../lib/billing-selection';
@@ -50,14 +54,19 @@ import {
 } from '../../components/ui/select';
 import { ApiError, api, useResource } from './api';
 import { fixtureMode } from './geo-fixture-mode';
-import { WorkspaceHeading } from './WorkspaceHeading';
+import { WorkspaceHeading, WorkspaceMetric } from './WorkspaceHeading';
+import { useGuideMilestone } from './workspace-guide';
+import { MonitoringNavigation } from './MonitoringNavigation';
 import { WorkspaceModal, ChoiceButtons, ChoiceList, ActiveFilters } from './WorkspaceControls';
 import { GeoFollowUpDialog } from './GeoFollowUpDialog';
 import { actionCopy } from './action-copy';
 import { AnswerMarkdown } from '../../components/AnswerMarkdown';
 import { EngineIcon } from '../../components/EngineIcon';
+import { BrandAvatar } from '../../components/brand-icons';
 import { AnswerSources, SafeSource, SourceIcon } from '../../components/SourceIdentity';
-import { answerQuery, answerReturnTo } from '../../lib/answer-navigation';
+import { answerParent, answerQuery } from '../../lib/answer-navigation';
+import { scheduledCheckReason } from '../../lib/monitoring-activity';
+import { downloadTrendReport, type TrendSample } from '../../lib/trend-report';
 import type { Billing, WorkspaceContext } from './Workspace';
 import {
   geoSurfaces,
@@ -72,9 +81,13 @@ import {
 } from '../../../shared/geo';
 import type { DecisionModel, GeoAnalysis, GeoPageCheck } from '../../../shared/geo-analysis';
 import type { GeoAction, GeoActionDetail, GeoActionPatch } from '../../../shared/geo-actions';
-import type { GeoDailySample, GeoMetric, GeoPinMeasurement } from '../../../shared/geo-measurement';
+import type {
+  GeoEngineMentions,
+  GeoMetric,
+  GeoPinMeasurement,
+} from '../../../shared/geo-measurement';
 
-const box = 'min-w-0 break-words rounded-xl border bg-card p-5 shadow-sm';
+const box = 'min-w-0 break-words rounded-xl border bg-card p-4 sm:p-5';
 const small = 'text-xs leading-relaxed text-muted-foreground';
 const engines = Object.keys(geoSurfaces) as GeoEngine[];
 const time = (value: string | null) =>
@@ -91,20 +104,25 @@ function CaptureBadge({ quality }: { quality: GeoObservation['capture']['quality
     </Badge>
   );
 }
-function relativeTime(value: string) {
+function relativeTime(value: string, compact = false) {
   const minutes = Math.round((Date.parse(value) - Date.now()) / 60_000);
   if (Math.abs(minutes) < 1) return 'Just now';
   const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
-  if (Math.abs(minutes) < 60) return formatter.format(minutes, 'minute');
   const hours = Math.round(minutes / 60);
+  if (compact) {
+    const amount =
+      Math.abs(minutes) < 60 ? minutes : Math.abs(hours) < 24 ? hours : Math.round(hours / 24);
+    const unit = Math.abs(minutes) < 60 ? 'm' : Math.abs(hours) < 24 ? 'h' : 'd';
+    return amount < 0 ? `${String(-amount)}${unit} ago` : `In ${String(amount)}${unit}`;
+  }
+  if (Math.abs(minutes) < 60) return formatter.format(minutes, 'minute');
   return Math.abs(hours) < 24
     ? formatter.format(hours, 'hour')
     : formatter.format(Math.round(hours / 24), 'day');
 }
 const allowanceReasons: Record<string, string> = {
   GEO_SCANS_DISABLED: 'New monitoring checks are paused. Saved answers remain readable.',
-  PAID_ACCESS_REQUIRED:
-    'A paid subscription is required for new monitoring checks. Review Billing & usage.',
+  PAID_ACCESS_REQUIRED: 'Paid plan required for new checks',
   PAID_STARTS_NEXT_UTC_DAY:
     'Paid monitoring starts next UTC day. Your trial follow-up remains available.',
   GEO_BUDGET_REQUIRED:
@@ -152,7 +170,8 @@ export interface GeoCapabilities {
 interface GeoTrends {
   version: string;
   asOf: string;
-  samples: GeoDailySample[];
+  samples: TrendSample[];
+  engineMentions?: GeoEngineMentions[];
   captures: number;
   classifiedCaptures: number;
   method: string;
@@ -180,7 +199,7 @@ function useMutation() {
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  async function run(work: () => Promise<unknown>) {
+  async function run(work: () => Promise<unknown>, errorTitle?: string) {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
@@ -188,7 +207,12 @@ function useMutation() {
     try {
       await work();
     } catch (reason) {
-      setError(reason instanceof Error ? reason : new Error('Request failed.'));
+      const failure = reason instanceof Error ? reason : new Error('Request failed.');
+      if (errorTitle) {
+        const code = failure instanceof ApiError ? failure.code : '';
+        const message = allowanceReasons[code] ?? failure.message;
+        notify('error', errorTitle, message);
+      } else setError(failure);
     } finally {
       pending.current = false;
       setBusy(false);
@@ -284,6 +308,7 @@ function EvidenceFilters({ filter }: { filter: ReturnType<typeof useEvidenceFilt
       <div className="flex flex-wrap items-center gap-2">
         <ChoiceButtons
           label="Period"
+          className="max-[379px]:gap-0 max-[379px]:p-0.5 max-[379px]:[&_button]:px-2"
           value={filter.days}
           onChange={(value) => {
             filter.set('days', value);
@@ -293,9 +318,9 @@ function EvidenceFilters({ filter }: { filter: ReturnType<typeof useEvidenceFilt
         <WorkspaceModal
           title="Filters"
           trigger={
-            <Button variant="outline">
+            <Button variant="outline" className="max-[379px]:size-11 max-[379px]:px-0">
               <SlidersHorizontal className="size-4" aria-hidden="true" />
-              Filters
+              <span className="max-[379px]:sr-only">Filters</span>
             </Button>
           }
           open={open}
@@ -373,12 +398,9 @@ function EvidenceFilters({ filter }: { filter: ReturnType<typeof useEvidenceFilt
   );
 }
 function ScopeLabel({ filter }: { filter: ReturnType<typeof useEvidenceFilter> }) {
-  const { data } = useOutletContext<WorkspaceContext>();
   return (
     <p className={`min-w-0 break-words ${small}`}>
-      {data.project?.brandName} · Last {filter.days} days ·{' '}
-      {filter.engine ? geoSurfaces[filter.engine].label : 'All engines'} ·{' '}
-      {filter.promptId ? 'Selected prompt' : 'All prompt versions'} · UTC daily samples
+      Last {filter.days} days · {filter.engine ? geoSurfaces[filter.engine].label : 'All engines'}
     </p>
   );
 }
@@ -388,6 +410,7 @@ function GeoRunProgress({ id, onComplete }: { id: string; onComplete?: () => voi
   const refreshed = useRef(false);
   // Refresh once after the durable run settles; polling continues to retain every partial result.
   const done = run.data && !pendingRun(run.data);
+  const savedCount = run.data?.items.filter((item) => item.status === 'succeeded').length ?? 0;
   useEffect(() => {
     if (done && !refreshed.current) {
       refreshed.current = true;
@@ -400,39 +423,52 @@ function GeoRunProgress({ id, onComplete }: { id: string; onComplete?: () => voi
       {run.data ? (
         <>
           <h2 className="font-semibold">
-            {run.data.items.filter((i) => i.status === 'succeeded').length} of{' '}
-            {run.data.items.length} observations saved · {run.data.status}
+            {savedCount} of {run.data.items.length} observations saved · {run.data.status}
           </h2>
-          <p className={small}>
-            {run.data.trigger} run · requested {time(run.data.createdAt)}. Successful captures
-            remain available when another engine fails.
-          </p>
-          <ul className="space-y-2">
-            {run.data.items.map((item) => (
-              <li key={item.id} className="rounded-lg border p-3 text-sm">
-                <span className="font-medium">{geoSurfaces[item.engine].label}</span> ·{' '}
-                {words(item.status)}
-                <p className={small}>{item.context.promptText}</p>
-                {item.terminalReason && (
-                  <p className="mt-1 text-sm text-amber-700">{item.terminalReason}</p>
-                )}
-                {item.status === 'submission_uncertain' && (
-                  <p className={small}>
-                    An operator must reconcile this submission before recovery. Another paid
-                    submission will not be started automatically.
-                  </p>
-                )}
-                {['pending', 'submitting', 'submitted'].includes(item.status) && (
-                  <p className={small}>
-                    Next eligible attempt: {time(item.dueAt)} · attempts {item.attemptsUsed}
-                  </p>
-                )}
-              </li>
-            ))}
-          </ul>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className={small}>
+              {run.data.trigger} run · {time(run.data.createdAt)}
+            </p>
+            {savedCount > 0 && (
+              <Button variant="outline" size="sm" asChild>
+                <Link to="/app/observations">View saved answers</Link>
+              </Button>
+            )}
+          </div>
+          {run.data.items.some((item) => item.status === 'submission_uncertain') && (
+            <p role="status" className="text-sm">
+              Some checks need support to confirm whether they ran.
+            </p>
+          )}
+          <details className="space-y-3">
+            <summary className="cursor-pointer text-sm">Check details</summary>
+            <ul className="space-y-2">
+              {run.data.items.map((item) => (
+                <li key={item.id} className="rounded-lg border p-3 text-sm">
+                  <span className="font-medium">{geoSurfaces[item.engine].label}</span> ·{' '}
+                  {words(item.status)}
+                  <p className={small}>{item.context.promptText}</p>
+                  {item.terminalReason && (
+                    <p className="mt-1 text-sm text-amber-700">{item.terminalReason}</p>
+                  )}
+                  {item.status === 'submission_uncertain' && (
+                    <p className={small}>
+                      An operator must reconcile this submission before recovery. Another paid
+                      submission will not be started automatically.
+                    </p>
+                  )}
+                  {['pending', 'submitting', 'submitted'].includes(item.status) && (
+                    <p className={small}>
+                      Next eligible attempt: {time(item.dueAt)} · attempts {item.attemptsUsed}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </details>
         </>
       ) : (
-        <p role="status">Loading monitoring run…</p>
+        !run.error && <p role="status">Loading monitoring run…</p>
       )}
     </section>
   );
@@ -442,18 +478,35 @@ export function GeoMonitor({
   selectedEngines,
   onComplete,
   heading,
+  headerActions,
+  promptActions,
+  navigation,
   children,
   compact = false,
+  emptyWorkspace = false,
+  checkingWorkspace = false,
+  dataError,
+  retryData,
+  monitoringSettings,
 }: {
   promptIds?: string[];
   selectedEngines?: GeoEngine[];
   onComplete?: () => void;
   heading?: ReactNode;
+  headerActions?: ReactNode;
+  promptActions?: ReactNode;
+  navigation?: ReactNode;
   children?: ReactNode;
   compact?: boolean;
+  emptyWorkspace?: boolean;
+  checkingWorkspace?: boolean;
+  dataError?: Error | null;
+  retryData?: () => void;
+  monitoringSettings?: ReturnType<typeof useResource<GeoSettings>>;
 }) {
   const { data } = useOutletContext<WorkspaceContext>();
-  const settings = useResource<GeoSettings>('/geo/settings');
+  const localSettings = useResource<GeoSettings>(monitoringSettings ? null : '/geo/settings');
+  const settings = monitoringSettings ?? localSettings;
   const allowance = useResource<GeoAllowance>('/geo/allowance');
   const capabilities = useResource<GeoCapabilities>('/geo/capabilities');
   const history = useResource<GeoRunHistory>('/geo/runs', (value) =>
@@ -462,6 +515,7 @@ export function GeoMonitor({
   const mutation = useMutation();
   const [params, setParams] = useSearchParams();
   const scopeEngines = selectedEngines ?? settings.data?.engines ?? [];
+  const engineCount = `${String(scopeEngines.length)} ${scopeEngines.length === 1 ? 'engine' : 'engines'}`;
   const unavailable = scopeEngines.find((engine) => !capabilities.data?.engines[engine]?.available);
   const unselected = scopeEngines.find((engine) => !settings.data?.engines.includes(engine));
   const active = data.project?.questions.filter((q) => q.enabled && !q.archivedAt) ?? [];
@@ -470,38 +524,42 @@ export function GeoMonitor({
   const inactivePrompt = Boolean(
     promptIds?.some((id) => !active.some((prompt) => prompt.id === id)),
   );
+  const promptCount = promptIds?.length ?? active.length;
+  const noPrompts = !promptCount;
+  const monitoringError = settings.error ?? allowance.error ?? capabilities.error;
   const reason =
     settings.loading || allowance.loading || capabilities.loading
       ? 'Checking monitoring availability…'
-      : (settings.error?.message ??
-        allowance.error?.message ??
-        capabilities.error?.message ??
-        (!settings.data?.configured
+      : monitoringError
+        ? 'Monitoring availability could not be loaded.'
+        : !settings.data?.configured
           ? 'Save monitoring engines and configuration in Settings.'
           : overLimit
             ? `Your plan allows ${String(promptLimit)} active prompts. Pause prompts before starting another check.`
-            : !allowance.data?.enabled
-              ? allowanceReason(allowance.data?.reason)
-              : !scopeEngines.length
-                ? 'Choose at least one configured engine.'
-                : unselected
-                  ? `${geoSurfaces[unselected].label} is not selected in current monitoring settings.`
-                  : unavailable
-                    ? `${geoSurfaces[unavailable].label} is currently unavailable. Review your selected engines in Settings.`
-                    : inactivePrompt
-                      ? 'This scope includes an inactive or historical prompt. Choose active prompts for a fresh check.'
-                      : !(promptIds?.length ?? active.length)
-                        ? 'Add an active prompt before monitoring.'
-                        : null));
-  const allowanceBlocked = settings.data?.configured && allowance.data?.enabled === false;
+            : noPrompts
+              ? 'Add an active prompt before monitoring.'
+              : !allowance.data?.enabled
+                ? allowanceReason(allowance.data?.reason)
+                : !scopeEngines.length
+                  ? 'Choose at least one configured engine.'
+                  : unselected
+                    ? `${geoSurfaces[unselected].label} is not selected in current monitoring settings.`
+                    : unavailable
+                      ? `${geoSurfaces[unavailable].label} is currently unavailable. Review your selected engines in Settings.`
+                      : inactivePrompt
+                        ? 'This scope includes an inactive or historical prompt. Choose active prompts for a fresh check.'
+                        : null;
+  const allowanceBlocked =
+    settings.data?.configured && !noPrompts && !overLimit && allowance.data?.enabled === false;
+  const planRequired = reason === allowanceReasons.PAID_ACCESS_REQUIRED;
+  const showMonitorStatus = reason !== null || !headerActions;
   const supportRequired = allowanceBlocked && supportReasons.has(allowance.data?.reason ?? '');
   const promptBlocked =
     settings.data?.configured &&
-    allowance.data?.enabled &&
-    scopeEngines.length > 0 &&
-    !unselected &&
-    !unavailable &&
-    (overLimit || inactivePrompt || !(promptIds?.length ?? active.length));
+    (overLimit ||
+      noPrompts ||
+      (allowance.data?.enabled && !unselected && !unavailable && inactivePrompt));
+
   const runId = params.get('geoRun') ?? history.data?.runs[0]?.id;
   const selectedRun = history.data?.runs.find((run) => run.id === runId);
   const showRun =
@@ -530,191 +588,354 @@ export function GeoMonitor({
       />
     </details>
   );
-  return (
-    <div className={compact ? 'space-y-2' : 'space-y-4'}>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        {heading}
-        <div className="shrink-0">
+  const monitoringDetails = (
+    <WorkspaceModal
+      title="Monitoring details"
+      trigger={
+        headerActions || promptActions ? (
           <Button
-            disabled={mutation.busy || Boolean(reason)}
-            aria-describedby="geo-monitor-status"
-            onClick={() =>
-              void mutation.run(async () => {
-                const run = await api<GeoRun>('/geo/runs', {
-                  requestId: crypto.randomUUID(),
-                  engines: scopeEngines,
-                  ...(promptIds?.length ? { promptIds } : {}),
-                });
-                const next = new URLSearchParams(params);
-                next.set('geoRun', run.id);
-                setParams(next);
-                await allowance.reload();
-                await history.reload();
-              })
-            }
+            variant="ghost"
+            size="icon"
+            aria-label="Monitoring details"
+            title="Monitoring details"
+            className="text-muted-foreground"
           >
-            <RefreshCw
-              className={`size-4 ${mutation.busy ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            {mutation.busy ? 'Requesting check…' : 'Monitor Prompts'}
+            <Info className="size-4" aria-hidden="true" />
           </Button>
-        </div>
-      </div>
-      <div
-        className={`flex flex-wrap items-start justify-between gap-x-6 gap-y-2 ${compact ? 'px-1 py-1' : 'rounded-lg border bg-card px-3 py-2.5'}`}
-      >
-        <div className="min-w-0 flex-1 basis-72">
-          <p id="geo-monitor-status" className={small}>
-            {!reason && `${String(promptIds?.length ?? active.length)} active prompts · `}
-            {reason ??
-              (data.plan
-                ? `${String(scopeEngines.length)} engines · one check per prompt and engine per UTC day`
-                : compact
-                  ? `${String(scopeEngines.length)} engines · 5 min cooldown per prompt and engine`
-                  : `Fresh check · ${String(scopeEngines.length)} selected engines · five-minute prompt/engine cooldown`)}
-          </p>
-          {reason &&
-            (supportRequired ? (
-              <FeedbackButton className="h-auto justify-start p-0 text-xs font-medium text-primary underline underline-offset-4">
-                Contact support about monitoring
-              </FeedbackButton>
-            ) : (
-              <Link
-                to={
-                  allowanceBlocked
-                    ? '/app/billing'
-                    : promptBlocked
-                      ? '/app/questions'
-                      : '/app/settings'
-                }
-                className="text-xs font-medium text-primary underline underline-offset-4"
-              >
-                {allowanceBlocked
-                  ? 'Review monitoring usage'
-                  : promptBlocked
-                    ? 'Review prompts'
-                    : 'Review monitoring settings'}
-              </Link>
-            ))}
-        </div>
-        <div className={small}>
-          {allowance.data && (
-            <>
-              <span className="font-medium text-foreground">Monitoring usage</span>
-              {' · '}
-              {allowance.data.today} / {allowance.data.limits.projectDaily} attempts today{' · '}
-              {allowance.data.month} / {allowance.data.limits.projectMonthly} this month
-            </>
-          )}
-        </div>
-      </div>
-      <ErrorNotice error={mutation.error} />
-      <ErrorNotice error={history.error} />
-      {showRun && runDetails}
-      {children}
-      <WorkspaceModal
-        title="Monitoring details"
-        trigger={
+        ) : (
           <Button variant="outline" size="sm">
             Monitoring details
           </Button>
-        }
-        wide
-      >
-        <div className="mt-3 space-y-3">
-          {!showRun && runDetails}
+        )
+      }
+      wide
+    >
+      <div className="mt-3 space-y-3">
+        {!showRun && runDetails}
+        {allowance.data && (
           <p className={small}>
-            Saved observations include captures without an AI answer; failed requests are excluded.
-            Classification coverage counts complete, usable classifications. View filters do not
-            change the prompts and configured engines used for a new check.
+            <span className="font-medium text-foreground">Checks used</span> ·{' '}
+            {allowance.data.today} / {allowance.data.limits.projectDaily} today ·{' '}
+            {allowance.data.month} / {allowance.data.limits.projectMonthly} this month
           </p>
-          <div className="grid items-start gap-3 md:grid-cols-2">
-            <section className="rounded-lg border bg-card px-4 py-3">
-              <h3 className="cursor-pointer text-sm font-medium">
-                Monitoring setup · {scopeEngines.length} selected engines
-              </h3>
-              <p className={`mt-3 ${small}`}>
-                {scopeEngines.map((engine) => geoSurfaces[engine].label).join(' · ') ||
-                  'No engines selected'}
-              </p>
-              <ol className="mt-4 space-y-4 text-sm">
-                <li className="space-y-2">
-                  <p className="font-medium">1. Choose answer engines</p>
-                  <p className={small}>
-                    Select up to four engines. Daily monitoring is{' '}
-                    {settings.data?.dailyEnabled ? 'enabled' : 'disabled'}; availability reflects
-                    configuration, with live access checked by your first capture.
-                  </p>
-                  <Link to="/app/settings" className="inline-block text-xs text-primary underline">
-                    Configure engines
-                  </Link>
-                </li>
-                <li className="space-y-2">
-                  <p className="font-medium">2. Set buyer prompts</p>
-                  <p className={small}>
-                    {active.length} active prompts. Use the same neutral questions for the baseline
-                    and follow-up.
-                  </p>
-                  <Link to="/app/questions" className="inline-block text-xs text-primary underline">
-                    Review prompts
-                  </Link>
-                </li>
-                <li className="space-y-2">
-                  <p className="font-medium">3. Capture and review</p>
-                  <p className={small}>
-                    Monitor Prompts creates fresh observations. Review original answers and
-                    diagnoses before accepting a playbook task.
-                  </p>
-                  <Link
-                    to="/app/observations"
-                    className="inline-block text-xs text-primary underline"
+        )}
+        <p className={small}>
+          Saved observations include captures without an AI answer; failed requests are excluded.
+          Classification coverage counts complete, usable classifications. View filters do not
+          change the prompts and configured engines used for a new check.
+        </p>
+        <div className="grid items-start gap-3 md:grid-cols-2">
+          <section className="rounded-lg border bg-card px-4 py-3">
+            <h3 className="text-sm font-medium">Monitoring setup</h3>
+            {scopeEngines.length ? (
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {scopeEngines.map((engine) => (
+                  <li
+                    key={engine}
+                    className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs"
                   >
-                    Inspect captured answers
-                  </Link>
-                </li>
-              </ol>
-            </section>
-            <section className="space-y-3 rounded-lg border bg-card px-4 py-3">
-              <h3 className="cursor-pointer text-sm font-medium">
-                Recent checks · daily schedule{' '}
-                {settings.data?.dailyEnabled ? 'enabled' : 'disabled'}
-              </h3>
-              <p className={small}>
-                Latest ten runs and seven daily outcomes · UTC schedule. Opening a saved check does
-                not start a provider call.
-              </p>
-              {history.data?.dailyOutcomes.map((outcome) => (
-                <div key={outcome.date} className="rounded-lg border p-3 text-sm">
-                  Daily {outcome.date} · {outcome.status}
-                  <p className={small}>Last admission attempt {time(outcome.lastAttemptAt)}</p>
-                  {outcome.reason && (
-                    <p className="mt-1 text-amber-700">{allowanceReason(outcome.reason)}</p>
-                  )}
-                </div>
-              ))}
-              {history.data?.runs.map((run) => (
-                <Button
-                  key={run.id}
-                  variant="outline"
-                  className="h-auto w-full justify-start whitespace-normal text-left"
-                  onClick={() => {
-                    const next = new URLSearchParams(params);
-                    next.set('geoRun', run.id);
-                    setParams(next);
-                  }}
+                    <EngineIcon engine={engine} className="size-4" />
+                    {geoSurfaces[engine].label}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={`mt-3 ${small}`}>No engines selected</p>
+            )}
+            <ol className="mt-4 space-y-4 text-sm">
+              <li className="space-y-2">
+                <p className="font-medium">1. Choose answer engines</p>
+                <p className={small}>
+                  Select up to four engines. Daily monitoring is{' '}
+                  {settings.data?.dailyEnabled ? 'enabled' : 'disabled'}; availability reflects
+                  configuration, with live access checked by your first capture.
+                </p>
+                <Link
+                  to="/app/settings#monitoring"
+                  className="inline-block text-xs text-primary underline"
                 >
-                  {run.trigger} · {time(run.createdAt)} · {run.successfulCount}/{run.totalCount}{' '}
-                  observations · {run.status}
-                </Button>
+                  Configure engines
+                </Link>
+              </li>
+              <li className="space-y-2">
+                <p className="font-medium">2. Set buyer prompts</p>
+                <p className={small}>
+                  {active.length} active prompts. Use the same neutral questions for the baseline
+                  and follow-up.
+                </p>
+                <Link to="/app/questions" className="inline-block text-xs text-primary underline">
+                  Review prompts
+                </Link>
+              </li>
+              <li className="space-y-2">
+                <p className="font-medium">3. Capture and review</p>
+                <p className={small}>
+                  Monitor Prompts creates fresh observations. Review original answers and diagnoses
+                  before accepting a playbook task.
+                </p>
+                <Link
+                  to="/app/observations"
+                  className="inline-block text-xs text-primary underline"
+                >
+                  Inspect captured answers
+                </Link>
+              </li>
+            </ol>
+          </section>
+          <section className="space-y-3 rounded-lg border bg-card px-4 py-3">
+            <h3 className="cursor-pointer text-sm font-medium">
+              Recent checks · daily schedule {settings.data?.dailyEnabled ? 'enabled' : 'disabled'}
+            </h3>
+            <p className={small}>
+              Latest ten runs and seven daily outcomes · UTC schedule. Opening a saved check does
+              not start a provider call.
+            </p>
+            {history.data?.dailyOutcomes.map((outcome) => (
+              <div key={outcome.date} className="rounded-lg border p-3 text-sm">
+                Daily {outcome.date} · {outcome.status}
+                <p className={small}>Last admission attempt {time(outcome.lastAttemptAt)}</p>
+                {outcome.reason && (
+                  <p className="mt-1 text-amber-700">
+                    {scheduledCheckReason(outcome.reason).label}
+                  </p>
+                )}
+              </div>
+            ))}
+            {history.data?.runs.map((run) => (
+              <Button
+                key={run.id}
+                variant="outline"
+                className="h-auto w-full justify-start whitespace-normal text-left"
+                onClick={() => {
+                  const next = new URLSearchParams(params);
+                  next.set('geoRun', run.id);
+                  setParams(next);
+                }}
+              >
+                {run.trigger} · {time(run.createdAt)} · {run.successfulCount}/{run.totalCount}{' '}
+                observations · {run.status}
+              </Button>
+            ))}
+            {history.data && !history.data.runs.length && !history.data.dailyOutcomes.length && (
+              <p className={small}>No monitoring outcomes recorded yet.</p>
+            )}
+          </section>
+        </div>
+      </div>
+    </WorkspaceModal>
+  );
+  const activation = emptyWorkspace && history.data?.runs.length === 0 && !runId;
+  const loadingActivation = (checkingWorkspace || (emptyWorkspace && history.loading)) && !runId;
+  const error = dataError ?? monitoringError ?? history.error;
+  const hasResult = history.data?.runs.some((run) => run.successfulCount > 0);
+  useGuideMilestone(
+    hasResult ? 3 : settings.data?.configured ? 2 : activation ? 1 : null,
+    activation,
+  );
+  const billing = useResource<Billing>(activation && planRequired ? '/api/billing/status' : null);
+  const salesClosed =
+    planRequired &&
+    billing.data &&
+    (billing.data.plansEnabled === false ||
+      billing.data.checkoutOptions?.some((option) => option.available) === false);
+  function retry() {
+    if (settings.error) void settings.reload();
+    if (capabilities.error) void capabilities.reload();
+    if (allowance.error) void allowance.reload();
+    if (history.error) void history.reload();
+    if (dataError) retryData?.();
+  }
+  const start = (
+    <Button
+      disabled={mutation.busy || Boolean(reason)}
+      aria-describedby={!activation && showMonitorStatus ? 'geo-monitor-status' : undefined}
+      onClick={() =>
+        void mutation.run(async () => {
+          const run = await api<GeoRun>('/geo/runs', {
+            requestId: crypto.randomUUID(),
+            engines: scopeEngines,
+            ...(promptIds?.length ? { promptIds } : {}),
+          });
+          const next = new URLSearchParams(params);
+          next.set('geoRun', run.id);
+          setParams(next);
+          notify('info', 'Monitoring check requested');
+          await allowance.reload();
+          await history.reload();
+        }, 'Could not start monitoring')
+      }
+    >
+      <RefreshCw className={`size-4 ${mutation.busy ? 'animate-spin' : ''}`} aria-hidden="true" />
+      {mutation.busy ? 'Requesting check…' : 'Monitor Prompts'}
+    </Button>
+  );
+  const recovery = planRequired
+    ? { to: '/app/billing', label: 'View plans' }
+    : allowanceBlocked
+      ? { to: '/app/billing', label: 'Review monitoring usage' }
+      : promptBlocked
+        ? { to: '/app/questions', label: 'Review prompts' }
+        : { to: '/app/settings#monitoring', label: 'Review monitoring settings' };
+  const recoveryLink = (primary: boolean) =>
+    supportRequired ? (
+      <FeedbackButton className="h-auto justify-start p-0 text-sm font-medium text-primary underline underline-offset-4">
+        Contact support about monitoring
+      </FeedbackButton>
+    ) : primary ? (
+      <Button asChild>
+        <Link to={recovery.to}>
+          {recovery.label}
+          <ArrowRight className="size-4" aria-hidden="true" />
+        </Link>
+      </Button>
+    ) : (
+      <Link
+        to={recovery.to}
+        className="text-xs font-medium text-primary underline underline-offset-4"
+      >
+        {recovery.label}
+      </Link>
+    );
+  return (
+    <div className={compact ? 'space-y-3' : 'space-y-4'}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {headerActions || promptActions ? (
+          <div className="flex min-w-0 items-center gap-1">
+            {heading}
+            {monitoringDetails}
+          </div>
+        ) : (
+          heading
+        )}
+        {!activation && !loadingActivation && (
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {headerActions ?? promptActions}
+            {planRequired ? recoveryLink(true) : start}
+          </div>
+        )}
+      </div>
+      {navigation}
+      {error && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
+          <p role="alert">{error.message}</p>
+          <Button variant="outline" size="sm" onClick={retry}>
+            Retry loading data
+          </Button>
+        </div>
+      )}
+      {loadingActivation && (
+        <p role="status" className={small}>
+          Loading monitoring history…
+        </p>
+      )}
+      {activation && (
+        <section
+          className="workspace-start"
+          aria-labelledby="start-monitoring-heading"
+          tabIndex={-1}
+        >
+          <div className="min-w-0 space-y-4">
+            <div className="flex flex-wrap gap-2">
+              {scopeEngines.map((engine) => (
+                <EngineIcon key={engine} engine={engine} tile />
               ))}
-              {history.data && !history.data.runs.length && !history.data.dailyOutcomes.length && (
-                <p className={small}>No monitoring outcomes recorded yet.</p>
+            </div>
+            <h2 id="start-monitoring-heading" className="text-xl tracking-tight">
+              Get started with monitoring
+            </h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              See which AI answers mention{' '}
+              <strong className="font-medium text-foreground">{data.project?.brandName}</strong> and
+              which pages they cite.
+            </p>
+            <p id="geo-monitor-status" className="text-sm" role="status">
+              {billing.loading
+                ? 'Checking plan availability…'
+                : salesClosed
+                  ? 'Your project is saved. New subscriptions are paused. Explore a sample report while you wait.'
+                  : (reason ?? 'Run your first check to save AI answers for your active prompts.')}
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              {salesClosed ? (
+                <Button asChild>
+                  <Link to="/demo">
+                    Explore demo <ArrowRight className="size-4" aria-hidden />
+                  </Link>
+                </Button>
+              ) : reason &&
+                !billing.loading &&
+                !settings.loading &&
+                !capabilities.loading &&
+                !allowance.loading &&
+                !error ? (
+                recoveryLink(true)
+              ) : (
+                !reason && start
               )}
-            </section>
+              {!salesClosed && !billing.loading && (
+                <Link
+                  className="text-sm font-medium text-muted-foreground hover:underline"
+                  to="/demo"
+                >
+                  Explore demo
+                </Link>
+              )}
+            </div>
+          </div>
+          <section className="min-w-0 rounded-xl border bg-card" aria-label="Active prompts">
+            <div className="flex items-center justify-between gap-2 border-b px-4 py-3 text-sm">
+              <h3>Active prompts · {active.length}</h3>
+              <Link
+                to="/app/questions"
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                Manage prompts
+              </Link>
+            </div>
+            <ol className="divide-y text-sm">
+              {active.slice(0, 3).map((prompt, index) => (
+                <li key={prompt.id} className="flex gap-3 px-4 py-3">
+                  <span className="text-muted-foreground tabular-nums">{index + 1}</span>
+                  <span className="line-clamp-2 break-words">{prompt.text}</span>
+                </li>
+              ))}
+            </ol>
+            {!active.length && (
+              <p className="p-4 text-sm text-muted-foreground">
+                Add a question your buyers would ask.
+              </p>
+            )}
+          </section>
+        </section>
+      )}
+      {!activation && !loadingActivation && showMonitorStatus && (
+        <div
+          className={`flex flex-wrap items-start justify-between gap-x-6 gap-y-2 ${compact ? 'px-1 py-1' : 'rounded-lg border bg-card px-3 py-2.5'}`}
+        >
+          <div className="min-w-0 flex-1 basis-72">
+            <p id="geo-monitor-status" className={small}>
+              {!reason &&
+                `${String(promptCount)} active ${promptCount === 1 ? 'prompt' : 'prompts'} · `}
+              {reason ??
+                (data.plan
+                  ? `${engineCount} · one check per prompt and engine per UTC day`
+                  : compact
+                    ? `${engineCount} · 5 min cooldown per prompt and engine`
+                    : `Fresh check · ${engineCount} selected · five-minute prompt/engine cooldown`)}
+            </p>
+            {reason &&
+              !planRequired &&
+              !monitoringError &&
+              !settings.loading &&
+              !capabilities.loading &&
+              !allowance.loading &&
+              recoveryLink(false)}
           </div>
         </div>
-      </WorkspaceModal>
+      )}
+      {showRun && runDetails}
+      {!activation && !loadingActivation && children}
+      {!headerActions && !promptActions && monitoringDetails}
     </div>
   );
 }
@@ -779,7 +1000,7 @@ function ObservationProof({
       )}
       {capture.answerText ? (
         <blockquote
-          className={`border-l-2 border-primary/35 pl-4 ${full ? '' : 'max-h-64 overflow-auto'}`}
+          className={`rounded-r-md border-l-2 border-primary/35 bg-muted/40 px-4 py-3 ${full ? '' : 'max-h-64 overflow-auto'}`}
           tabIndex={full ? undefined : 0}
           aria-label={full ? undefined : 'Saved answer preview'}
         >
@@ -896,7 +1117,6 @@ function ObservationProof({
           </details>
         </>
       )}
-      <ErrorNotice error={mutation.error} />
       <div className="flex flex-wrap gap-2">
         {!full && (
           <Button variant="outline" size="sm" asChild>
@@ -910,7 +1130,7 @@ function ObservationProof({
           variant="outline"
           size="sm"
           disabled={mutation.busy}
-          onClick={() => void mutation.run(download)}
+          onClick={() => void mutation.run(download, 'Could not download the original answer')}
         >
           Download original response JSON
         </Button>
@@ -925,6 +1145,15 @@ const metricLabels: Record<GeoMetric, string> = {
   owned_inline_reference: 'Website cited inline',
   overview_occurrence: 'AI answer available',
 };
+const axisDate = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'UTC',
+});
+const chartPanel = `${box} flex flex-col gap-3`;
+const chartPlaceholder =
+  'flex min-h-32 flex-1 flex-col items-center justify-center gap-2 rounded-md border border-border/70 bg-muted/40 px-4 py-4 text-center';
+
 function TrendChart({
   trends,
   actions,
@@ -936,28 +1165,62 @@ function TrendChart({
   observations: GeoObservation[];
   filter: ReturnType<typeof useEvidenceFilter>;
 }) {
-  const onTrendsPage = useLocation().pathname === '/app/trends';
+  const location = useLocation();
+  const onTrendsPage = location.pathname === '/app/trends';
   const [metric, setMetric] = useState<GeoMetric>('mention');
   const [selectedSeries, setSelectedSeries] = useState('');
-  const [pins, setPins] = useState<GeoPinMeasurement[]>([]);
-  const collectPins = useCallback((loaded: GeoPinMeasurement[]) => {
-    setPins((previous) => [
-      ...previous.filter((pin) => !loaded.some((next) => next.eventId === pin.eventId)),
-      ...loaded,
-    ]);
+  const [metricOpen, setMetricOpen] = useState(false);
+  const [dateLabels, setDateLabels] = useState('summary');
+  const [viewedAt] = useState(() => Date.now());
+  const [reports, setReports] = useState<Record<string, ComparisonReport>>({});
+  const saveReport = useCallback((key: string, report: ComparisonReport) => {
+    setReports((previous) => ({ ...previous, [key]: report }));
   }, []);
+  const scopedActions = actions.filter((action) =>
+    action.scopes.some(
+      ({ context }) =>
+        (!filter.engine || context.engine === filter.engine) &&
+        (!filter.promptId || context.promptId === filter.promptId),
+    ),
+  );
+  const actionReports = scopedActions.map((action) => reports[comparisonKey(action)]);
+  const comparisons = scopedActions.flatMap((action) =>
+    (reports[comparisonKey(action)]?.data ?? [])
+      .filter(
+        (pin) =>
+          Date.parse(pin.recordedAt) >= viewedAt - Number(filter.days) * 86400000 &&
+          pin.cohorts.some(
+            ({ scope: { context } }) =>
+              (!filter.engine || context.engine === filter.engine) &&
+              (!filter.promptId || context.promptId === filter.promptId),
+          ),
+      )
+      .map((pin) => ({ action, pin })),
+  );
   const samples = trends.samples.filter((sample) => sample.metric === metric);
   const series = Array.from(new Set(samples.map((sample) => sample.cohort)));
   const activeSeries = series.includes(selectedSeries) ? selectedSeries : series[0];
   const selected = samples
     .filter((sample) => sample.cohort === activeSeries)
     .sort((a, b) => a.day.localeCompare(b.day));
-  const annotationPins = pins.filter(
-    (pin) =>
-      Date.parse(pin.recordedAt) >= Date.parse(trends.asOf) - Number(filter.days) * 86400000 &&
-      Date.parse(pin.recordedAt) <= Date.parse(trends.asOf) &&
-      pin.cohorts.some((cohort) => cohort.keys[metric] === activeSeries),
-  );
+  const hasScopeFilters = filter.engine !== undefined || filter.promptId !== '';
+  const hits = selected.reduce((sum, sample) => sum + sample.value, 0);
+  const engineFor = (sample: TrendSample) =>
+    sample.engine ??
+    observations.find((observation) => observation.id === sample.observationId)?.engine ??
+    filter.engine;
+  const selectedEngine = selected[0] ? engineFor(selected[0]) : undefined;
+  const selectedPrompt = observations.find((item) =>
+    selected.some((sample) => sample.observationId === item.id),
+  )?.context.promptText;
+  const annotationPins = comparisons
+    .map(({ pin }) => pin)
+    .filter(
+      (pin) =>
+        Date.parse(pin.recordedAt) >= Date.parse(trends.asOf) - Number(filter.days) * 86400000 &&
+        Date.parse(pin.recordedAt) <= Date.parse(trends.asOf) &&
+        pin.cohorts.some((cohort) => cohort.keys[metric] === activeSeries),
+    );
   const chart: { day: string; value: number | null; observationId: string | null }[] = [];
   const end = new Date(trends.asOf);
   end.setUTCHours(0, 0, 0, 0);
@@ -976,81 +1239,159 @@ function TrendChart({
       chart.push({ day, value: null, observationId: null });
   }
   chart.sort((a, b) => a.day.localeCompare(b.day));
+  const tickCount = Math.min(5, chart.length);
+  const summaryTicks = Array.from({ length: tickCount }, (_, index) => {
+    const position = Math.round((index * (chart.length - 1)) / Math.max(1, tickCount - 1));
+    return chart[position]?.day;
+  }).filter((day) => day !== undefined);
   return (
-    <section className={`${box} space-y-4`}>
+    <section className={chartPanel} aria-label="Visibility over time">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-semibold">Visibility over time</h2>
-          {!onTrendsPage && (
-            <Link className="text-xs text-primary underline" to={`/app/trends?${filter.query}`}>
-              View trends
-            </Link>
-          )}
-          <p className={small}>
-            First eligible answer per UTC day · one comparable series at a time
+          <div className="flex items-center gap-1">
+            <h2 className="font-semibold">Visibility over time</h2>
+            <WorkspaceModal
+              title="Measurement details"
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="w-11 sm:w-6"
+                  aria-label="Measurement details"
+                >
+                  <Info className="size-4 text-muted-foreground" aria-hidden="true" />
+                </Button>
+              }
+            >
+              <dl className="divide-y text-sm">
+                <div className="flex items-baseline justify-between gap-3 pb-2.5">
+                  <dt className="text-muted-foreground">Metric</dt>
+                  <dd className="text-right font-medium">{metricLabels[metric]}</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 py-2.5">
+                  <dt className="text-muted-foreground">Sampling</dt>
+                  <dd className="text-right font-medium">First eligible answer per UTC day</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 pt-2.5">
+                  <dt className="text-muted-foreground">Selected series</dt>
+                  <dd className="text-right font-medium">
+                    {selected.length} daily {selected.length === 1 ? 'sample' : 'samples'}
+                  </dd>
+                </div>
+              </dl>
+              <Disclosure label="View methodology" className="mt-4">
+                <p>{trends.method}</p>
+                <p>
+                  Different prompt versions, configurations or reported models use separate series.
+                  Action pins appear only on an affected series.
+                </p>
+                <p>
+                  {trends.captures} captures · {trends.classifiedCaptures} usable classifications ·{' '}
+                  {trends.version}
+                </p>
+              </Disclosure>
+            </WorkspaceModal>
+          </div>
+          <p className={`mt-1 ${small}`}>
+            {metricLabels[metric]}
+            {selectedEngine && ` · ${geoSurfaces[selectedEngine].label}`}
           </p>
         </div>
-        <WorkspaceModal
-          title="Metric & series"
-          trigger={
-            <Button variant="outline" size="sm">
-              {metricLabels[metric]} · Metric & series
+        <div className="flex flex-wrap items-center gap-2">
+          {!onTrendsPage && (
+            <Button variant="outline" asChild>
+              <Link to={`/app/trends?${filter.query}`}>View trends</Link>
             </Button>
-          }
-        >
-          <ChoiceList
-            label="Metric"
-            value={metric}
-            onChange={(value) => {
-              setMetric(value as GeoMetric);
-            }}
-            options={Object.entries(metricLabels).map(([value, label]) => ({ value, label }))}
-          />
-          {series.length > 0 && (
-            <ChoiceList
-              label="Comparable series"
-              searchable
-              value={activeSeries ?? ''}
-              onChange={setSelectedSeries}
-              options={series.map((value, index) => {
-                const count = samples.filter((sample) => sample.cohort === value).length;
-                const capture = observations.find((observation) =>
-                  samples.some(
-                    (sample) => sample.cohort === value && sample.observationId === observation.id,
-                  ),
-                );
-                return {
-                  value,
-                  label: `Series ${String(index + 1)} · ${capture ? `${geoSurfaces[capture.engine].label} · ${capture.context.promptText}` : (samples.find((sample) => sample.cohort === value)?.day ?? 'Saved context')} · ${String(count)} daily ${count === 1 ? 'sample' : 'samples'}`,
-                };
-              })}
-            />
           )}
-        </WorkspaceModal>
-      </div>
-      {selected.length ? (
-        <>
-          <div
-            className="h-60 w-full"
-            role="img"
-            aria-label={`${metricLabels[metric]} for selected comparable series. ${String(selected.reduce((sum, sample) => sum + sample.value, 0))} of ${String(selected.length)} eligible daily samples.`}
+          <WorkspaceModal
+            title="Metric & series"
+            trigger={<Button variant="outline">Metric &amp; series</Button>}
+            open={metricOpen}
+            onOpenChange={setMetricOpen}
           >
+            <ChoiceList
+              label="Metric"
+              value={metric}
+              onChange={(value) => {
+                setMetric(value as GeoMetric);
+              }}
+              options={Object.entries(metricLabels).map(([value, label]) => ({ value, label }))}
+            />
+            <div className="my-4 space-y-2">
+              <p className="text-sm font-medium">Date labels</p>
+              <ChoiceButtons
+                label="Date labels"
+                value={dateLabels}
+                onChange={setDateLabels}
+                options={[
+                  { value: 'summary', label: 'Summary' },
+                  { value: 'daily', label: 'Daily' },
+                ]}
+              />
+            </div>
+            {series.length > 0 && (
+              <ChoiceList
+                label="Comparable series"
+                searchable
+                value={activeSeries ?? ''}
+                onChange={setSelectedSeries}
+                options={series.map((value, index) => {
+                  const count = samples.filter((sample) => sample.cohort === value).length;
+                  const capture = observations.find((observation) =>
+                    samples.some(
+                      (sample) =>
+                        sample.cohort === value && sample.observationId === observation.id,
+                    ),
+                  );
+                  return {
+                    value,
+                    label: `Series ${String(index + 1)} · ${capture ? `${geoSurfaces[capture.engine].label} · ${capture.context.promptText}` : (samples.find((sample) => sample.cohort === value)?.day ?? 'Saved context')} · ${String(count)} daily ${count === 1 ? 'sample' : 'samples'}`,
+                  };
+                })}
+              />
+            )}
+          </WorkspaceModal>
+        </div>
+      </div>
+      {selectedPrompt && (
+        <p className="line-clamp-2 break-words text-sm text-foreground" title={selectedPrompt}>
+          <span className="mr-1.5 text-muted-foreground">Prompt</span>
+          {selectedPrompt}
+        </p>
+      )}
+      {selected.length ? (
+        <div
+          className={onTrendsPage ? 'relative h-60' : 'relative min-h-36 flex-1'}
+          role="img"
+          aria-label={`${metricLabels[metric]} for selected comparable series. ${String(hits)} of ${String(selected.length)} eligible daily samples.`}
+        >
+          <div className="absolute inset-0">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={chart} margin={{ top: 12, right: 10, bottom: 0, left: -22 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                <CartesianGrid stroke="var(--border)" strokeDasharray="3 4" vertical={false} />
                 <XAxis
                   dataKey="day"
-                  tick={{ fontSize: 12 }}
-                  tickFormatter={(day: string) => day.slice(5)}
-                  padding={{ left: 8, right: 16 }}
+                  ticks={dateLabels === 'summary' ? summaryTicks : undefined}
+                  interval="preserveStartEnd"
+                  minTickGap={dateLabels === 'summary' ? 14 : 5}
+                  tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={(day: string) => axisDate.format(new Date(`${day}T00:00:00Z`))}
+                  padding={{ left: 12, right: 18 }}
                 />
                 <YAxis
                   domain={[0, 100]}
                   ticks={[0, 100]}
-                  tick={{ fontSize: 12 }}
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
                   tickFormatter={(value) => `${String(value)}%`}
                 />
-                <Tooltip />
+                <Tooltip
+                  formatter={(value) => `${String(value)}%`}
+                  contentStyle={{ borderRadius: 10, borderColor: 'var(--border)', fontSize: 13 }}
+                />
                 <Line
                   type="linear"
                   dataKey="value"
@@ -1075,32 +1416,96 @@ function TrendChart({
               </LineChart>
             </ResponsiveContainer>
           </div>
-          {selected.length === 1 && (
-            <p className={small}>
-              One daily result is available. More checks are needed to show a trend.
-            </p>
-          )}
-          <p className={small}>
-            {selected.reduce((sum, sample) => sum + sample.value, 0)} of {selected.length} eligible
-            daily answers meet this metric. Rates are provisional and require review.
+        </div>
+      ) : (
+        <div className={chartPlaceholder}>
+          <FileSearch className="size-5 text-muted-foreground" aria-hidden="true" />
+          <p className="text-sm font-medium">
+            {trends.captures
+              ? 'No eligible daily samples for this metric'
+              : 'No answers in this scope'}
           </p>
+          {hasScopeFilters ? (
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto min-h-8 px-1"
+              onClick={() => {
+                const next = new URLSearchParams(filter.params);
+                for (const key of ['engine', 'promptId', 'cursor', 'observation']) next.delete(key);
+                filter.setParams(next);
+              }}
+            >
+              Clear filters
+            </Button>
+          ) : trends.samples.length > 0 ? (
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto min-h-8 px-1"
+              onClick={() => {
+                setMetricOpen(true);
+              }}
+            >
+              Choose a metric
+            </Button>
+          ) : (
+            <Button variant="link" size="sm" className="h-auto min-h-8 px-1" asChild>
+              <Link to={trends.captures ? `/app/observations?${filter.query}` : '/app/questions'}>
+                {trends.captures ? 'Review saved answers' : 'Review monitoring prompts'}
+              </Link>
+            </Button>
+          )}
+        </div>
+      )}
+      <div className="mt-auto flex flex-wrap items-center gap-2 border-t pt-3">
+        {selected.length > 0 && (
+          <p className={`min-w-0 flex-1 basis-36 ${small}`}>
+            <span className="font-medium text-foreground">
+              {hits} of {selected.length} daily {selected.length === 1 ? 'sample' : 'samples'}
+            </span>
+            {selected.length === 1 && <span className="block">More checks needed for a trend</span>}
+          </p>
+        )}
+        {selected.length > 0 && (
           <WorkspaceModal
             title="Inspect daily sample evidence"
             trigger={
               <Button variant="outline" size="sm">
-                Inspect daily sample evidence
+                Daily samples
               </Button>
             }
             wide
           >
-            <p className={`mt-2 break-all ${small}`}>Frozen cohort: {activeSeries}</p>
-            <ul className="mt-2 space-y-2">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <span className={small}>
+                {selected.length} eligible daily {selected.length === 1 ? 'sample' : 'samples'} in
+                this series
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  downloadTrendReport({
+                    samples: selected,
+                    label: metricLabels[metric],
+                    days: filter.days,
+                    asOf: trends.asOf,
+                    engineFor,
+                  });
+                }}
+              >
+                <Download className="size-4" aria-hidden="true" /> Export CSV
+              </Button>
+            </div>
+            <ul className="space-y-2">
               {selected.map((sample) => (
                 <li key={`${sample.cohort}-${sample.day}`} className={small}>
                   {sample.day} · {sample.value ? 'Present' : 'Absent'} ·{' '}
                   <Link
                     className="text-primary underline"
                     to={`/app/observations/${encodeURIComponent(sample.observationId)}`}
+                    state={{ returnTo: location.pathname + location.search }}
                   >
                     Original daily answer
                   </Link>
@@ -1108,192 +1513,365 @@ function TrendChart({
               ))}
             </ul>
           </WorkspaceModal>
-        </>
-      ) : (
-        <Empty>
-          No eligible daily samples for this metric. Captures with missing, uncertain or incomplete
-          classification remain available in Answers.
-        </Empty>
-      )}
-      <WorkspaceModal
-        title="Measurement details"
-        trigger={
-          <Button variant="outline" size="sm">
-            Measurement details
-          </Button>
-        }
-        wide
-      >
-        <p className={`mt-3 ${small}`}>
-          {trends.method} Measurement {trends.version}. Scope: {trends.captures} captures,{' '}
-          {trends.classifiedCaptures} usable complete classifications. Different prompt versions,
-          configuration or reported models start separate cohorts; they are not joined as a
-          comparable series. Pins are annotated only when their affected frozen scope is identified
-          on this loaded cohort.
-        </p>
-      </WorkspaceModal>
-      <ActionPins actions={actions} filter={filter} onPins={collectPins} />
+        )}
+        <ActionPins
+          comparisons={comparisons}
+          loading={actionReports.some((report) => !report)}
+          error={actionReports.find((report) => report?.error)?.error ?? null}
+        />
+      </div>
+      {scopedActions.map((action) => (
+        <ComparisonReader key={comparisonKey(action)} action={action} onRead={saveReport} />
+      ))}
     </section>
   );
 }
-function ActionPins({
-  actions,
-  filter,
-  onPins,
+interface ComparisonReport {
+  data: GeoPinMeasurement[] | null;
+  error: Error | null;
+}
+
+const comparisonKey = (action: GeoAction) => `${action.id}:${String(action.revision)}`;
+const comparisonEndpoint = (action: GeoAction) =>
+  `/geo/actions/${encodeURIComponent(action.id)}/measurements`;
+
+function ComparisonReader({
+  action,
+  onRead,
 }: {
-  actions: GeoAction[];
-  filter: ReturnType<typeof useEvidenceFilter>;
-  onPins?: (pins: GeoPinMeasurement[]) => void;
+  action: GeoAction;
+  onRead: (key: string, report: ComparisonReport) => void;
 }) {
-  const relevant = actions.filter((action) =>
-    action.scopes.some(
-      (scope) =>
-        (!filter.engine || scope.context.engine === filter.engine) &&
-        (!filter.promptId || scope.context.promptId === filter.promptId),
-    ),
-  );
+  const { data, error, loading } = useResource<GeoPinMeasurement[]>(comparisonEndpoint(action));
+  const key = comparisonKey(action);
+  useEffect(() => {
+    if (!loading) onRead(key, { data, error });
+  }, [data, error, loading, key, onRead]);
+  return null;
+}
+
+function Disclosure({
+  label,
+  children,
+  className,
+}: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <details className="space-y-3 border-t pt-3">
-      <summary className="cursor-pointer text-sm font-medium">
-        <MapPin className="mr-2 inline size-4" aria-hidden="true" />
-        Action pins & comparisons
+    <details className={className}>
+      <summary className="group flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 rounded-md px-2 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring sm:min-h-8 [&::-webkit-details-marker]:hidden">
+        {label}
+        <ChevronDown
+          className="size-3.5 transition-transform group-open:rotate-180"
+          aria-hidden="true"
+        />
       </summary>
-      <p className={small}>
-        Completion time and reported implementation time are distinct. Changes after a pin show
-        correlation, not causality or financial ROI.
-      </p>
-      {relevant.length ? (
-        relevant.map((action) => (
-          <PinMeasurements
-            key={`${action.id}-${String(action.revision)}`}
-            action={action}
-            days={Number(filter.days)}
-            filter={filter}
-            onPins={onPins}
-          />
-        ))
-      ) : (
-        <Empty>No actions affect this selected prompt and engine scope.</Empty>
-      )}
+      <div className={`mt-2 space-y-2 rounded-md bg-muted/60 p-3 ${small}`}>{children}</div>
     </details>
   );
 }
-function PinMeasurements({
-  action,
-  days,
-  filter,
-  onPins,
+
+function ActionPins({
+  comparisons,
+  loading,
+  error,
 }: {
-  action: GeoAction;
-  days: number;
-  filter?: { engine?: string; promptId: string };
-  onPins?: (pins: GeoPinMeasurement[]) => void;
+  comparisons: { action: GeoAction; pin: GeoPinMeasurement }[];
+  loading: boolean;
+  error: Error | null;
 }) {
-  const [viewedAt] = useState(() => Date.now());
-  const measurements = useResource<GeoPinMeasurement[]>(
-    `/geo/actions/${encodeURIComponent(action.id)}/measurements`,
-  );
-  const relevant =
-    measurements.data?.filter(
-      (pin) =>
-        Date.parse(pin.recordedAt) >= viewedAt - days * 86400000 &&
-        pin.cohorts.some(
-          ({ scope }) =>
-            (!filter?.engine || scope.context.engine === filter.engine) &&
-            (!filter?.promptId || scope.context.promptId === filter.promptId),
-        ),
-    ) ?? [];
-  useEffect(() => {
-    if (measurements.data)
-      onPins?.(
-        measurements.data.filter(
-          (pin) =>
-            Date.parse(pin.recordedAt) >= viewedAt - days * 86400000 &&
-            pin.cohorts.some(
-              ({ scope }) =>
-                (!filter?.engine || scope.context.engine === filter.engine) &&
-                (!filter?.promptId || scope.context.promptId === filter.promptId),
-            ),
-        ),
-      );
-  }, [measurements.data, days, onPins, viewedAt, filter?.engine, filter?.promptId]);
   return (
-    <div className="space-y-2">
-      <ErrorNotice error={measurements.error} />
-      {measurements.loading && (
+    <WorkspaceModal
+      title="Action pins & comparisons"
+      trigger={
+        <Button variant="outline" size="sm">
+          <MapPin className="size-4" aria-hidden="true" />
+          View comparisons
+        </Button>
+      }
+      contentClassName="sm:max-w-[680px]"
+    >
+      <div className="space-y-3">
+        <ErrorNotice error={error} />
+        {loading && (
+          <p role="status" className={small}>
+            Loading comparisons…
+          </p>
+        )}
+        {!loading && !error && comparisons.length === 0 && (
+          <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
+            <p className="text-sm text-muted-foreground">No completed actions in this period.</p>
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/app/playbook">Open Playbook</Link>
+            </Button>
+          </div>
+        )}
+        {[...comparisons]
+          .sort((a, b) => b.pin.recordedAt.localeCompare(a.pin.recordedAt))
+          .map(({ action, pin }) => (
+            <ComparisonCard key={pin.eventId} action={action} pin={pin} />
+          ))}
+      </div>
+    </WorkspaceModal>
+  );
+}
+
+const rate = new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 1 });
+const change = new Intl.NumberFormat('en', { signDisplay: 'exceptZero', maximumFractionDigits: 1 });
+const comparisonDate = (date: string) => axisDate.format(new Date(date));
+
+function ComparisonCard({ action, pin }: { action: GeoAction; pin: GeoPinMeasurement }) {
+  const { pathname, search } = useLocation();
+  const waiting =
+    !pin.windowComplete && pin.metrics.every(({ afterSamples }) => afterSamples === 0);
+  const observationIds = Array.from(
+    new Set(pin.metrics.flatMap((metric) => metric.observationIds)),
+  );
+  return (
+    <article className="min-w-0 rounded-lg border bg-card">
+      <div className="flex flex-wrap items-start justify-between gap-2 px-3 py-3 sm:px-4">
+        <div className="min-w-0">
+          <h3 className="break-words text-sm font-semibold">
+            <Link
+              className="rounded-sm hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+              to={`/app/playbook/${encodeURIComponent(action.id)}`}
+            >
+              {action.title}
+            </Link>
+          </h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {comparisonDate(pin.beforeWindow.from)}–{comparisonDate(pin.afterWindow.to)} UTC
+          </p>
+        </div>
+        {(waiting || !pin.windowComplete) && (
+          <Badge variant="secondary">
+            {waiting ? 'Waiting for follow-up' : 'Follow-up in progress'}
+          </Badge>
+        )}
+      </div>
+      <table aria-label="Visibility before and after" className="w-full border-y text-xs">
+        <thead>
+          <tr>
+            <th scope="col" className="px-2 py-2 text-left sm:px-4">
+              Metric
+            </th>
+            <th scope="col" className="px-2 py-2 text-right">
+              Before
+            </th>
+            <th scope="col" className="px-2 py-2 text-right">
+              After
+            </th>
+            <th scope="col" className="px-2 py-2 text-right sm:px-4">
+              Change
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {pin.metrics.map((metric) => {
+            const { before, after, outcome, limitedData } = metric;
+            const delta =
+              before === null || after === null || outcome === 'inconclusive' || limitedData
+                ? null
+                : (after - before) * 100;
+            const color =
+              delta === null || delta === 0
+                ? 'text-muted-foreground'
+                : delta > 0
+                  ? 'text-emerald-700'
+                  : 'text-destructive';
+            return (
+              <tr key={metric.metric}>
+                <th scope="row" className="px-2 py-2 text-left font-medium sm:px-4">
+                  {metricLabels[metric.metric]}
+                </th>
+                <td className="px-2 py-2 text-right tabular-nums">
+                  {before === null ? '—' : rate.format(before)}
+                </td>
+                <td className="px-2 py-2 text-right tabular-nums">
+                  {after === null ? '—' : rate.format(after)}
+                </td>
+                <td className={`px-2 py-2 text-right tabular-nums sm:px-4 ${color}`}>
+                  {delta !== null
+                    ? `${change.format(delta)} pp`
+                    : waiting
+                      ? '—'
+                      : limitedData
+                        ? 'Limited data'
+                        : 'Inconclusive'}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <Disclosure label="View evidence" className="px-2 py-1.5 sm:px-3">
+        <p className="whitespace-pre-wrap break-words text-sm text-foreground">
+          {pin.changeDescription}
+        </p>
+        {pin.changeUrl && <SafeSource url={pin.changeUrl}>Implemented change</SafeSource>}
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+          <dt>Work completed</dt>
+          <dd>{time(pin.implementedAt)}</dd>
+          <dt>Recorded</dt>
+          <dd>{time(pin.recordedAt)}</dd>
+          <dt>Before window</dt>
+          <dd>
+            {time(pin.beforeWindow.from)} – {time(pin.beforeWindow.to)}
+          </dd>
+          <dt>After window</dt>
+          <dd>
+            {time(pin.afterWindow.from)} – {time(pin.afterWindow.to)}
+          </dd>
+        </dl>
+        <ul className="space-y-1">
+          {pin.metrics.map((metric) => (
+            <li key={metric.metric}>
+              {metricLabels[metric.metric]} · {metric.beforeSamples} before · {metric.afterSamples}{' '}
+              after
+              {!metric.scopeComplete && ' · incomplete scope'}
+            </li>
+          ))}
+        </ul>
+        <p>Differences show correlation across saved answers.</p>
+        {pin.limitations.map((note) => (
+          <p key={note}>{note}</p>
+        ))}
+        {observationIds.length > 0 && (
+          <ul className="flex flex-wrap gap-x-3 gap-y-2">
+            {observationIds.map((id, index) => (
+              <li key={id}>
+                <Link
+                  className="font-medium text-primary underline"
+                  to={`/app/observations/${encodeURIComponent(id)}`}
+                  state={{ returnTo: pathname + search }}
+                >
+                  Original answer {index + 1}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Disclosure>
+    </article>
+  );
+}
+
+function PinMeasurements({ action }: { action: GeoAction }) {
+  const { data, error, loading } = useResource<GeoPinMeasurement[]>(comparisonEndpoint(action));
+  return (
+    <div className="space-y-3">
+      <ErrorNotice error={error} />
+      {loading && (
         <p role="status" className={small}>
-          Loading completed work…
+          Loading comparisons…
         </p>
       )}
-      {measurements.data && !relevant.length && (
-        <p className={small}>{action.title}: no completed work recorded in this period.</p>
-      )}
-      {relevant.map((pin) => (
-        <div key={pin.eventId} className="space-y-2 rounded-lg border p-3">
-          <Link
-            className="text-sm font-medium text-primary underline"
-            to={`/app/playbook/${encodeURIComponent(action.id)}`}
-          >
-            {action.title}
-          </Link>
-          <p className={small}>
-            {actionCategories[action.category]} · recorded {time(pin.recordedAt)} · work completed{' '}
-            {time(pin.implementedAt)}
-          </p>
-          <p className="whitespace-pre-wrap break-words text-sm">{pin.changeDescription}</p>
-          {pin.changeUrl && <SafeSource url={pin.changeUrl}>Implemented change</SafeSource>}
-          <p className={small}>
-            Before: {time(pin.beforeWindow.from)} — {time(pin.beforeWindow.to)}
-            <br />
-            After: {time(pin.afterWindow.from)} — {time(pin.afterWindow.to)} ·{' '}
-            {pin.windowComplete ? 'Follow-up period finished' : 'Follow-up period in progress'}
-          </p>
-          {pin.metrics.map((metric) => (
-            <p key={metric.metric} className={small}>
-              {metricLabels[metric.metric]}:{' '}
-              <strong className="text-foreground">{words(metric.outcome)}</strong> ·{' '}
-              {metric.before === null ? 'Unknown' : `${String(Math.round(metric.before * 100))}%`} (
-              {metric.beforeSamples} samples) →{' '}
-              {metric.after === null ? 'Unknown' : `${String(Math.round(metric.after * 100))}%`} (
-              {metric.afterSamples} samples) ·{' '}
-              {metric.scopeComplete ? 'Full comparison' : 'Incomplete comparison'}
-              {metric.limitedData && ' · limited data'}
-            </p>
-          ))}
-          <p className={small}>
-            These results compare saved answers. They do not prove your work caused a change or
-            increased revenue.
-          </p>
-          <details>
-            <summary className="cursor-pointer text-xs">
-              Comparison details & supporting answers
-            </summary>
-            {pin.limitations.map((note) => (
-              <p key={note} className={`mt-2 ${small}`}>
-                {note}
-              </p>
-            ))}
-            <ul className="mt-2 space-y-1">
-              {Array.from(new Set(pin.metrics.flatMap((metric) => metric.observationIds))).map(
-                (id) => (
-                  <li key={id}>
-                    <Link
-                      className="break-all text-xs text-primary underline"
-                      to={`/app/observations/${encodeURIComponent(id)}`}
-                    >
-                      Original observation {id}
-                    </Link>
-                  </li>
-                ),
-              )}
-            </ul>
-          </details>
-        </div>
+      {data?.length === 0 && <p className={small}>No completed work recorded.</p>}
+      {data?.map((pin) => (
+        <ComparisonCard key={pin.eventId} action={action} pin={pin} />
       ))}
     </div>
   );
 }
-export function GeoOverview() {
+
+function EnginePerformance({
+  trends,
+  engine,
+  configuredEngines,
+}: {
+  trends: ReturnType<typeof useResource<GeoTrends>>;
+  engine?: GeoEngine | null;
+  configuredEngines: GeoEngine[];
+}) {
+  const reports = new Map(trends.data?.engineMentions?.map((report) => [report.engine, report]));
+  const visibleEngines = engine
+    ? [engine]
+    : [...new Set([...configuredEngines, ...reports.keys()])];
+  const percentage = new Intl.NumberFormat(undefined, {
+    style: 'percent',
+    maximumFractionDigits: 1,
+  });
+  return (
+    <section className={`${box} flex flex-col gap-4`} aria-labelledby="engine-performance-title">
+      <div>
+        <h2 id="engine-performance-title">Performance by engine</h2>
+        <p className={`mt-1 ${small}`}>Brand mentions in eligible answers</p>
+      </div>
+      {trends.loading ? (
+        <p role="status" className={small}>
+          Loading engine performance…
+        </p>
+      ) : !visibleEngines.length ? (
+        <p className={small}>{trends.error ? 'Engine data unavailable' : 'No engine data yet'}</p>
+      ) : (
+        <>
+          <ul className="flex flex-1 flex-col divide-y">
+            {visibleEngines.map((key) => {
+              const report = trends.error ? undefined : reports.get(key);
+              const rate = report?.samples ? report.mentions / report.samples : null;
+              return (
+                <li
+                  key={key}
+                  className="flex flex-1 flex-col justify-center gap-2 py-2 first:pt-0 last:pb-0"
+                >
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <EngineIcon engine={key} tile />
+                      {geoSurfaces[key].label}
+                    </span>
+                    <span
+                      className="flex shrink-0 items-baseline gap-2 font-medium tabular-nums"
+                      title={
+                        report
+                          ? `${String(report.mentions)} of ${String(report.samples)} eligible samples`
+                          : 'No eligible samples'
+                      }
+                    >
+                      {report && report.samples > 0 && (
+                        <span aria-hidden className="text-xs font-normal text-muted-foreground">
+                          {report.mentions}/{report.samples}
+                        </span>
+                      )}
+                      {rate === null ? '—' : percentage.format(rate)}
+                      {report && (
+                        <span className="sr-only">
+                          {' '}
+                          ({report.mentions} of {report.samples} eligible samples)
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  {rate !== null && report && (
+                    <div
+                      className="ml-10 h-1 overflow-hidden rounded-full bg-muted"
+                      aria-hidden="true"
+                    >
+                      <div
+                        className="h-full bg-primary"
+                        style={{ width: `${String(rate * 100)}%` }}
+                      />
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {trends.error && <p className={small}>Engine data unavailable</p>}
+          {!trends.error && !reports.size && <p className={small}>No eligible samples yet</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+export function GeoOverview({
+  monitoringSettings,
+}: {
+  monitoringSettings: ReturnType<typeof useResource<GeoSettings>>;
+}) {
+  const configuredEngines = monitoringSettings.data?.engines ?? [];
   const { data } = useOutletContext<WorkspaceContext>();
   const filter = useEvidenceFilter();
   const observations = useResource<GeoObservationPage>(`/geo/observations?${filter.query}`, true);
@@ -1332,200 +1910,307 @@ export function GeoOverview() {
     ? analyses.data?.find((analysis) => analysis.observationId === proof.id)
     : undefined;
   const latestCapture = observations.data?.observations[0]?.capturedAt;
+  useGuideMilestone(latestCapture ? 3 : null);
+  const mentions = (trends.data?.engineMentions ?? []).reduce(
+    (total, engine) => ({
+      mentions: total.mentions + engine.mentions,
+      samples: total.samples + engine.samples,
+    }),
+    { mentions: 0, samples: 0 },
+  );
+  const evidenceError = observations.error ?? trends.error ?? actions.error ?? analyses.error;
   if (!data.project) return <Navigate to="/app/onboarding" replace />;
+  function refreshEvidence() {
+    void observations.reload();
+    void trends.reload();
+    void actions.reload();
+    void analyses.reload();
+  }
   return (
-    <section className="space-y-5">
+    <section className="space-y-3">
       <GeoMonitor
+        compact
         heading={
-          <div className="min-w-0 flex-1 basis-96">
-            <h1 className="text-2xl font-semibold tracking-tight">Visibility & action overview</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Your AI visibility, the evidence behind it, and what to improve next.
-            </p>
-          </div>
-        }
-        onComplete={() => {
-          void observations.reload();
-          void trends.reload();
-          void actions.reload();
-          void analyses.reload();
-        }}
-      >
-        <div className="space-y-3">
-          <EvidenceFilters filter={filter} />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <ScopeLabel filter={filter} />
+          <div className="flex min-w-0 items-center gap-1">
+            <WorkspaceHeading title="Overview" />
             <Button
               variant="ghost"
-              size="sm"
-              className="h-7 px-1 text-xs text-muted-foreground"
-              onClick={() => {
-                void observations.reload();
-                void trends.reload();
-                void actions.reload();
-                void analyses.reload();
-              }}
+              size="icon"
+              aria-label="Refresh saved evidence"
+              title="Refresh saved evidence"
+              className="text-muted-foreground"
+              onClick={refreshEvidence}
             >
-              <RefreshCw className="size-3" aria-hidden="true" />
-              Refresh saved evidence
+              <RefreshCw className="size-4" aria-hidden="true" />
             </Button>
           </div>
-        </div>
-        {[observations.error, trends.error, actions.error, analyses.error].map((error, index) => (
-          <ErrorNotice key={index} error={error} />
-        ))}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Monitoring summary">
-          {[
+        }
+        headerActions={<EvidenceFilters filter={filter} />}
+        onComplete={refreshEvidence}
+        monitoringSettings={monitoringSettings}
+        checkingWorkspace={observations.loading && !filter.engine && !filter.promptId}
+        emptyWorkspace={
+          observations.data?.observations.length === 0 &&
+          !evidenceError &&
+          !filter.engine &&
+          !filter.promptId
+        }
+        dataError={evidenceError}
+        retryData={refreshEvidence}
+      >
+        <div
+          className="workspace-metrics grid grid-cols-2 lg:grid-cols-4"
+          aria-label="Monitoring summary"
+        >
+          {(
             [
-              'Saved observations',
-              String(trends.data?.captures ?? '—'),
-              `Selected ${filter.days}-day scope`,
-            ],
-            [
-              'Classification coverage',
-              trends.data
-                ? `${String(trends.data.classifiedCaptures)} / ${String(trends.data.captures)}`
-                : '—',
-              'Complete classifications / captures',
-            ],
-            [
-              'Work to review',
-              actions.data ? String(jobs.length) : '—',
-              actions.data
-                ? `${String(jobs.filter((a) => a.category === 'owned').length)} website · ${String(jobs.filter((a) => a.category === 'earned').length)} external`
-                : 'Waiting for saved work',
-            ],
-            [
-              'Evidence freshness',
-              latestCapture
-                ? relativeTime(latestCapture)
-                : observations.data
-                  ? 'No saved answer'
+              [
+                'Brand mentions',
+                mentions.samples
+                  ? `${String(mentions.mentions)} / ${String(mentions.samples)}`
                   : '—',
-              'Latest capture in the selected scope',
-            ],
-          ].map(([label, value, note]) => (
-            <div key={label} className="min-w-0 rounded-xl border bg-card p-4">
-              <p className={small}>{label}</p>
-              <p className="mt-2 break-words text-2xl font-medium tabular-nums">
-                {label === 'Evidence freshness' && latestCapture ? (
+                'Eligible daily samples',
+              ],
+              [
+                'Saved observations',
+                String(trends.data?.captures ?? '—'),
+                trends.data ? `${String(trends.data.classifiedCaptures)} classified` : undefined,
+              ],
+              ['Work to review', actions.data ? String(jobs.length) : '—', 'Open playbook tasks'],
+              [
+                'Evidence freshness',
+                latestCapture ? relativeTime(latestCapture) : '—',
+                latestCapture ? time(latestCapture) : undefined,
+              ],
+            ] as const
+          ).map(([label, value, description]) => (
+            <WorkspaceMetric
+              key={label}
+              label={label}
+              compact
+              accent={label === 'Brand mentions'}
+              description={description}
+              value={
+                label === 'Evidence freshness' && latestCapture ? (
                   <time
                     dateTime={latestCapture}
                     title={time(latestCapture)}
                     aria-label={time(latestCapture)}
                   >
-                    {value}
+                    <span className="sm:hidden">{relativeTime(latestCapture, true)}</span>
+                    <span className="hidden sm:inline">{value}</span>
                   </time>
                 ) : (
                   value
-                )}
-              </p>
-              <p className={`mt-2 ${small}`}>{note}</p>
-            </div>
+                )
+              }
+            />
           ))}
         </div>
-      </GeoMonitor>
-      {trends.loading ? (
-        <p role="status">Loading daily cohort trends…</p>
-      ) : (
-        trends.data && (
-          <TrendChart
-            key={filter.query}
-            trends={trends.data}
-            actions={actions.data ?? []}
-            observations={observations.data?.observations ?? []}
-            filter={filter}
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
+          {trends.loading ? (
+            <section className={chartPanel} aria-label="Visibility over time">
+              <h2>Visibility over time</h2>
+              <div className={chartPlaceholder}>
+                <p role="status" className={small}>
+                  Loading daily samples…
+                </p>
+              </div>
+            </section>
+          ) : trends.data ? (
+            <TrendChart
+              key={filter.query}
+              trends={trends.data}
+              actions={actions.data ?? []}
+              observations={observations.data?.observations ?? []}
+              filter={filter}
+            />
+          ) : (
+            <section className={chartPanel} aria-label="Visibility over time">
+              <h2>Visibility over time</h2>
+              <div className={chartPlaceholder}>
+                <p className={small}>Trends are unavailable.</p>
+                <Button variant="link" size="sm" onClick={() => void trends.reload()}>
+                  Retry
+                </Button>
+              </div>
+            </section>
+          )}
+          <EnginePerformance
+            trends={trends}
+            engine={filter.engine}
+            configuredEngines={configuredEngines}
           />
-        )
-      )}
-      <div className="grid items-start gap-5 xl:grid-cols-[1fr_1.15fr]">
-        <section className={`${box} space-y-4`}>
-          <div className="flex justify-between gap-3">
-            <h2 className="font-semibold">Priority work</h2>
-            <Link to="/app/playbook" className="text-xs text-primary">
-              Full playbook →
-            </Link>
-          </div>
-          {actions.loading ? (
-            <p role="status">Loading work…</p>
-          ) : actions.error ? (
-            <Empty>Work is unavailable. Refresh saved evidence to try again.</Empty>
-          ) : !jobs.length ? (
-            <Empty>
-              No proposed work in this scope. Review captured evidence and analysis; unavailable or
-              uncertain classification does not imply an optimisation task.
-            </Empty>
-          ) : (
-            jobs.slice(0, 5).map((action) => <ActionCard key={action.id} action={action} />)
-          )}
-          <h3 className="border-t pt-4 text-sm font-medium">Inspect a saved answer</h3>
-          {observations.loading ? (
-            <p role="status">Loading original observations…</p>
-          ) : observations.error ? (
-            <Empty>Saved answers are unavailable. Refresh saved evidence to try again.</Empty>
-          ) : !observations.data?.observations.length ? (
-            <Empty>
-              No saved AI answers in this scope. Configure monitoring and capture your first
-              baseline.
-            </Empty>
-          ) : (
-            observations.data.observations.slice(0, 6).map((observation) => (
-              <button
-                key={observation.id}
-                type="button"
-                aria-pressed={proof?.id === observation.id}
-                className={`w-full rounded-lg border p-3 text-left text-sm ${proof?.id === observation.id ? 'border-primary/40 bg-primary/5' : 'hover:bg-muted/30'}`}
-                onClick={() => {
-                  setSelected(observation.id);
-                }}
-              >
-                <span className="block font-medium">{observation.context.promptText}</span>
-                <span className={`mt-1 block ${small}`}>
-                  {geoSurfaces[observation.engine].label} · {time(observation.capturedAt)} ·{' '}
-                  {words(observation.capture.quality)}
-                </span>
-              </button>
-            ))
-          )}
+        </div>
+        {proof && (
           <Link
-            to={`/app/observations?${filter.query}`}
-            className="inline-block text-xs text-primary underline"
+            className="workspace-answer-link"
+            to={`/app/observations/${encodeURIComponent(proof.id)}`}
+            state={{ returnTo: `/app/overview?${filter.query}` }}
           >
-            All answers & prompt × engine matrix
+            <EngineIcon engine={proof.engine} tile />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs text-muted-foreground">
+                {selected && proof.id === selected ? 'Selected answer' : 'Latest capture'} ·{' '}
+                {geoSurfaces[proof.engine].label}
+              </p>
+              <p className="truncate text-sm font-medium">{proof.context.promptText}</p>
+              {proof.capture.answerText && (
+                <p className="truncate text-sm text-muted-foreground">{proof.capture.answerText}</p>
+              )}
+            </div>
+            <span className="hidden text-sm font-medium text-primary sm:block">Inspect result</span>
+            <ArrowRight className="size-4 shrink-0 text-primary" aria-hidden />
           </Link>
+        )}
+        <section
+          className="min-w-0 overflow-hidden rounded-lg border bg-card"
+          aria-labelledby="priority-work-title"
+        >
+          <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3.5 sm:px-[18px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 id="priority-work-title">Priority work</h2>
+              {actions.data && !actions.error && (
+                <Badge variant="secondary" className="rounded-sm">
+                  {jobs.length} {jobs.length === 1 ? 'task' : 'tasks'}
+                </Badge>
+              )}
+            </div>
+            <Link to="/app/playbook" className="text-xs font-medium text-primary hover:underline">
+              Full playbook ↗
+            </Link>
+          </header>
+          <table
+            className="overview-priority-table w-full table-fixed text-left text-sm"
+            aria-labelledby="priority-work-title"
+          >
+            <thead className="border-t">
+              <tr>
+                <th scope="col" className="w-[42%] px-4 py-2.5">
+                  Finding
+                </th>
+                <th scope="col" className="w-[28%] px-4 py-2.5">
+                  Evidence
+                </th>
+                <th scope="col" className="w-[14%] px-4 py-2.5">
+                  Priority
+                </th>
+                <th scope="col" className="w-[16%] px-4 py-2.5">
+                  Action
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {actions.loading || actions.error || !jobs.length ? (
+                <tr>
+                  <td colSpan={4} className="p-4">
+                    {actions.loading ? (
+                      <p role="status">Loading work…</p>
+                    ) : actions.error ? (
+                      <Empty>Work is unavailable. Refresh saved evidence to try again.</Empty>
+                    ) : (
+                      <Empty>No proposed work in this scope.</Empty>
+                    )}
+                  </td>
+                </tr>
+              ) : (
+                jobs.slice(0, 5).map((action) => (
+                  <tr key={action.id} className="border-t align-top">
+                    <th scope="row" className="break-words px-4 py-2.5 font-medium">
+                      {action.title}
+                      <span className={`mt-0.5 block font-normal ${small}`}>
+                        {actionCopy[action.templateId]?.deliverable ?? action.deliverable}
+                      </span>
+                    </th>
+                    <td data-label="Evidence" className="break-words px-4 py-2.5">
+                      {action.evidenceCount} evidence{' '}
+                      {action.evidenceCount === 1 ? 'item' : 'items'}
+                    </td>
+                    <td data-label="Priority" className="px-4 py-2.5">
+                      <Badge
+                        variant={action.priority === 1 ? 'warning' : 'secondary'}
+                        className="rounded-sm"
+                        title={action.priorityReason}
+                      >
+                        {action.priority === 1 ? 'High' : action.priority === 2 ? 'Medium' : 'Low'}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <Link
+                        className="text-xs font-medium text-primary hover:underline"
+                        to={`/app/playbook/${encodeURIComponent(action.id)}`}
+                      >
+                        View task <span aria-hidden="true">↗</span>
+                      </Link>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </section>
-        <div className="space-y-4">
-          {proof ? (
-            <>
+        <div
+          className={`grid items-start gap-4 ${proof ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]' : ''}`}
+        >
+          <section className={`${box} space-y-4`}>
+            <h2>Inspect a saved answer</h2>
+            {observations.loading ? (
+              <p role="status">Loading original observations…</p>
+            ) : observations.error ? (
+              <Empty>Saved answers are unavailable. Refresh saved evidence to try again.</Empty>
+            ) : !observations.data?.observations.length ? (
+              <Empty>No saved answers in this period.</Empty>
+            ) : (
+              observations.data.observations.slice(0, 6).map((observation) => (
+                <button
+                  key={observation.id}
+                  type="button"
+                  aria-pressed={proof?.id === observation.id}
+                  className={`w-full rounded-lg border p-3 text-left text-sm ${proof?.id === observation.id ? 'border-primary/40 bg-primary/5' : 'hover:bg-muted/30'}`}
+                  onClick={() => {
+                    setSelected(observation.id);
+                  }}
+                >
+                  <span className="block font-medium">{observation.context.promptText}</span>
+                  <span className={`mt-1 flex flex-wrap items-center gap-x-1.5 ${small}`}>
+                    <EngineIcon engine={observation.engine} className="size-4" />
+                    {geoSurfaces[observation.engine].label} · {time(observation.capturedAt)} ·{' '}
+                    {words(observation.capture.quality)}
+                  </span>
+                </button>
+              ))
+            )}
+            <Link
+              to={`/app/observations?${filter.query}`}
+              className="inline-block text-xs text-primary underline"
+            >
+              All answers
+            </Link>
+          </section>
+          {proof && (
+            <div className="space-y-4">
               <ObservationProof key={proof.id} observation={proof} />
               <div className={`${box} space-y-2`}>
-                <h3 className="text-sm font-medium">Classification · needs review</h3>
+                <h3 className="text-sm font-medium">Answer analysis</h3>
                 <p className={small}>
                   {classification?.state === 'completed'
-                    ? `${words(classification.classification.brandPresence)} · ${words(classification.classification.brandStance)} · ${classification.classification.model} · ${classification.classification.scope} scope`
-                    : classification
-                      ? `${classification.state}${classification.failureCode ? ` · ${classification.failureCode}` : ''}. Original capture retained.`
-                      : 'Classification pending or unavailable. Original capture retained.'}
+                    ? `${analysisLabels[classification.classification.brandPresence]}${classification.classification.scope === 'partial' ? ' · Partial analysis' : ''}`
+                    : analyses.error || classification?.state === 'failed'
+                      ? 'Analysis unavailable'
+                      : 'Analysis pending'}
                 </p>
                 <Link
                   className="text-xs text-primary underline"
                   to={`/app/observations/${encodeURIComponent(proof.id)}`}
+                  state={{ returnTo: `/app/overview?${filter.query}` }}
                 >
-                  Inspect decision probabilities & diagnoses
+                  View analysis
                 </Link>
               </div>
-            </>
-          ) : (
-            <section className={`${box} space-y-3`}>
-              <h2 className="font-semibold">Original answer evidence</h2>
-              <Empty>
-                No original answer in the selected scope. A capture failure is not evidence that
-                your brand is absent.
-              </Empty>
-            </section>
+            </div>
           )}
         </div>
-      </div>
+      </GeoMonitor>
     </section>
   );
 }
@@ -1536,19 +2221,52 @@ export function GeoTrendsPage() {
   const actions = useResource<GeoAction[]>('/geo/actions');
   return (
     <section className="space-y-3">
-      <WorkspaceHeading title="Trends" />
+      <WorkspaceHeading
+        title="Trends"
+        description="Track AI visibility across comparable daily answers."
+      />
+      <MonitoringNavigation />
       <EvidenceFilters filter={filter} />
       <ScopeLabel filter={filter} />
       <ErrorNotice error={trends.error ?? observations.error ?? actions.error} />
       {trends.loading ? (
         <p role="status">Loading trends…</p>
       ) : trends.data ? (
-        <TrendChart
-          trends={trends.data}
-          observations={observations.data?.observations ?? []}
-          actions={actions.data ?? []}
-          filter={filter}
-        />
+        <>
+          <div className="workspace-metrics grid grid-cols-3">
+            <WorkspaceMetric
+              compact
+              label="Saved observations"
+              value={trends.data.captures}
+              description="Captures in the selected period"
+            />
+            <WorkspaceMetric
+              compact
+              label="Usable classifications"
+              value={trends.data.classifiedCaptures}
+              description="Complete classifications in this scope"
+            />
+            <WorkspaceMetric
+              compact
+              label="Daily mention samples"
+              value={trends.data.samples.filter((sample) => sample.metric === 'mention').length}
+              description="Eligible prompt, engine and day combinations"
+            />
+          </div>
+          <div
+            className={`grid gap-4 ${(trends.data.engineMentions?.length ?? 0) > 1 ? 'lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]' : ''}`}
+          >
+            <TrendChart
+              trends={trends.data}
+              observations={observations.data?.observations ?? []}
+              actions={actions.data ?? []}
+              filter={filter}
+            />
+            {(trends.data.engineMentions?.length ?? 0) > 1 && (
+              <EnginePerformance trends={trends} configuredEngines={[]} />
+            )}
+          </div>
+        </>
       ) : (
         <p className={small}>Trends are unavailable. Refresh to try again.</p>
       )}
@@ -1562,10 +2280,44 @@ export function GeoObservations() {
     `/geo/observations?${filter.query}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
   );
   const nextCursor = observations.data?.nextCursor;
+  const previewId = filter.params.get('observation');
+  const search = filter.params.get('q') ?? '';
+  const query = search.trim().toLowerCase();
+  const loaded = observations.data?.observations ?? [];
+  useGuideMilestone(loaded.length ? 3 : null);
+  const answers = loaded.filter(({ context }) => context.promptText.toLowerCase().includes(query));
+  const preview = answers.find((observation) => observation.id === previewId) ?? answers[0];
+  const returnTo = `/app/observations${filter.params.size ? `?${filter.params}` : ''}`;
   return (
     <section className="space-y-3">
-      <WorkspaceHeading title="Answers" />
+      <WorkspaceHeading
+        title="Answers"
+        description="Review saved AI answers, their sources and capture quality."
+      />
+      <MonitoringNavigation />
       <EvidenceFilters filter={filter} />
+      <label className="relative block w-full max-w-sm">
+        <span className="sr-only">Search prompts on this page</span>
+        <Search
+          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Input
+          type="search"
+          className="bg-card pl-9"
+          placeholder="Search prompts on this page…"
+          value={search}
+          maxLength={500}
+          onChange={(event) => {
+            const next = new URLSearchParams(filter.params);
+            const value = event.target.value;
+            if (value) next.set('q', value);
+            else next.delete('q');
+            next.delete('observation');
+            filter.setParams(next, { replace: true });
+          }}
+        />
+      </label>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <ScopeLabel filter={filter} />
         <Link className="text-xs text-primary underline" to="/app/questions">
@@ -1577,86 +2329,148 @@ export function GeoObservations() {
         <p role="status">Loading saved AI answers…</p>
       ) : observations.data ? (
         <>
-          {!observations.data.observations.length ? (
-            <Empty>No saved answers in this period and scope.</Empty>
+          {!answers.length ? (
+            <Empty>
+              {loaded.length
+                ? 'No prompts match on this page.'
+                : 'No saved answers in this period and scope.'}
+            </Empty>
           ) : (
-            <div className="overflow-hidden rounded-xl border bg-card">
-              <table className="answers-table w-full table-fixed text-left text-sm">
-                <caption className="sr-only">Saved answers in the selected scope</caption>
-                <thead className="bg-muted/40">
-                  <tr>
-                    <th scope="col" className="w-[34%] px-3 py-2">
-                      Answer
-                    </th>
-                    <th scope="col" className="w-[25%] px-3 py-2">
-                      Prompt
-                    </th>
-                    <th scope="col" className="w-[18%] px-3 py-2">
-                      Engine
-                    </th>
-                    <th scope="col" className="w-[12%] px-3 py-2">
-                      Capture
-                    </th>
-                    <th scope="col" className="w-[11%] px-3 py-2">
-                      Captured
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {observations.data.observations.map((observation) => (
-                    <tr key={observation.id} className="border-t align-top hover:bg-muted/10">
-                      <td className="px-3 py-2">
-                        <div className="answer-preview line-clamp-2 break-words text-sm">
-                          {observation.capture.answerText ? (
-                            <AnswerMarkdown text={observation.capture.answerText} preview />
-                          ) : observation.capture.quality === 'no_feature' ? (
-                            'No AI answer was returned.'
-                          ) : (
-                            'Answer text unavailable.'
-                          )}
-                        </div>
-                        <Link
-                          className="mt-1 inline-block text-xs font-medium text-primary hover:underline"
-                          to={`/app/observations/${encodeURIComponent(observation.id)}?${filter.params}`}
-                          state={{ returnTo: `/app/observations?${filter.params}` }}
-                        >
-                          View answer →
-                        </Link>
-                        <div>
-                          <AnswerSources observation={observation} />
-                        </div>
-                      </td>
-                      <th
-                        scope="row"
-                        data-label="Prompt"
-                        className="break-words px-3 py-2 text-sm font-normal"
-                      >
-                        {observation.context.promptText}
+            <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+              <div className="min-w-0 overflow-hidden rounded-lg border bg-card">
+                <table className="answers-table w-full table-fixed text-left text-sm">
+                  <caption className="sr-only">Saved answers in the selected scope</caption>
+                  <thead className="bg-muted/40">
+                    <tr>
+                      <th scope="col" className="w-[34%] px-3 py-2">
+                        Answer
                       </th>
-                      <td className="px-3 py-2" data-label="Engine">
-                        <span className="flex items-center gap-2 text-xs">
-                          <EngineIcon engine={observation.engine} />
-                          {geoSurfaces[observation.engine].label}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2" data-label="Capture">
-                        <CaptureBadge quality={observation.capture.quality} />
-                      </td>
-                      <td className="px-3 py-2 text-xs text-muted-foreground" data-label="Captured">
-                        <time dateTime={observation.capturedAt}>
-                          {time(observation.capturedAt)}
-                        </time>
-                      </td>
+                      <th scope="col" className="w-[25%] px-3 py-2">
+                        Prompt
+                      </th>
+                      <th scope="col" className="w-[18%] px-3 py-2">
+                        Engine
+                      </th>
+                      <th scope="col" className="w-[12%] px-3 py-2">
+                        Capture
+                      </th>
+                      <th scope="col" className="w-[11%] px-3 py-2">
+                        Captured
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {answers.map((observation) => (
+                      <tr
+                        key={observation.id}
+                        className={`border-t align-top ${preview?.id === observation.id ? 'xl:bg-primary/5' : ''}`}
+                      >
+                        <td className="px-3 py-2">
+                          <div className="answer-preview line-clamp-2 break-words text-sm">
+                            {observation.capture.answerText ? (
+                              <AnswerMarkdown text={observation.capture.answerText} preview />
+                            ) : observation.capture.quality === 'no_feature' ? (
+                              'No AI answer was returned.'
+                            ) : (
+                              'Answer text unavailable.'
+                            )}
+                          </div>
+                          <Link
+                            className="mt-1 inline-block text-xs font-medium text-primary hover:underline"
+                            to={`/app/observations/${encodeURIComponent(observation.id)}?${filter.params}`}
+                            state={{ returnTo }}
+                          >
+                            View answer →
+                          </Link>
+                          <button
+                            type="button"
+                            className="mt-1 hidden rounded px-1 py-0.5 text-xs text-muted-foreground hover:bg-muted aria-pressed:font-semibold aria-pressed:text-foreground xl:block"
+                            onClick={() => {
+                              const next = new URLSearchParams(filter.params);
+                              next.set('observation', observation.id);
+                              filter.setParams(next, { replace: true });
+                            }}
+                            aria-pressed={preview?.id === observation.id}
+                            aria-controls="saved-answer-preview"
+                          >
+                            {preview?.id === observation.id ? 'Preview selected' : 'Preview'}
+                          </button>
+                          <div>
+                            <AnswerSources observation={observation} />
+                          </div>
+                        </td>
+                        <th
+                          scope="row"
+                          data-label="Prompt"
+                          className="break-words px-3 py-2 text-sm font-normal"
+                        >
+                          {observation.context.promptText}
+                        </th>
+                        <td className="px-3 py-2" data-label="Engine">
+                          <span className="flex items-center gap-2 text-xs">
+                            <EngineIcon engine={observation.engine} />
+                            {geoSurfaces[observation.engine].label}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2" data-label="Capture">
+                          <CaptureBadge quality={observation.capture.quality} />
+                        </td>
+                        <td
+                          className="px-3 py-2 text-xs text-muted-foreground"
+                          data-label="Captured"
+                        >
+                          <time dateTime={observation.capturedAt}>
+                            {time(observation.capturedAt)}
+                          </time>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {preview && (
+                <aside
+                  id="saved-answer-preview"
+                  className={`${box} hidden space-y-4 xl:block`}
+                  aria-labelledby="saved-answer-preview-title"
+                >
+                  <header className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 id="saved-answer-preview-title">Answer evidence</h2>
+                      <p className={`mt-1 break-words ${small}`}>{preview.context.promptText}</p>
+                    </div>
+                    <CaptureBadge quality={preview.capture.quality} />
+                  </header>
+                  <p className={`flex items-center gap-2 ${small}`}>
+                    <EngineIcon engine={preview.engine} />
+                    {geoSurfaces[preview.engine].label} · {time(preview.capturedAt)}
+                  </p>
+                  {preview.capture.answerText ? (
+                    <blockquote
+                      className="max-h-72 overflow-auto rounded-md border bg-background p-3"
+                      tabIndex={0}
+                    >
+                      <AnswerMarkdown text={preview.capture.answerText} preview />
+                    </blockquote>
+                  ) : (
+                    <Empty>Answer text unavailable.</Empty>
+                  )}
+                  <Link
+                    className="text-xs font-medium text-primary hover:underline"
+                    to={`/app/observations/${encodeURIComponent(preview.id)}?${filter.params}`}
+                    state={{ returnTo }}
+                  >
+                    Open full evidence ↗
+                  </Link>
+                </aside>
+              )}
             </div>
           )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className={small}>
-              {observations.data.observations.length}{' '}
-              {observations.data.observations.length === 1 ? 'answer' : 'answers'} on this page
+              {query
+                ? `${String(answers.length)} of ${String(loaded.length)} answers on this page`
+                : `${String(loaded.length)} ${loaded.length === 1 ? 'answer' : 'answers'} on this page`}
             </span>
             <div className="flex gap-2">
               {cursor && (
@@ -1987,11 +2801,12 @@ function AnalysisCard({ analysis, returnTo }: { analysis: GeoAnalysis; returnTo?
 }
 export function GeoObservationDetail() {
   const location = useLocation();
-  const returnTo = answerReturnTo(location.state);
   const [params] = useSearchParams();
+  const parent = answerParent(location.state, params);
   const { observationId = '' } = useParams();
   const path = `/geo/observations/${encodeURIComponent(observationId)}`;
   const observation = useResource<GeoObservation>(path);
+  useGuideMilestone(observation.data ? 4 : null);
   const analyses = useResource<GeoAnalysis[]>(`${path}/analyses`, analysisPending);
   const actions = useResource<GeoAction[]>('/geo/actions');
   const checks = useResource<GeoPageCheck[]>(`${path}/page-checks`, true);
@@ -2026,21 +2841,9 @@ export function GeoObservationDetail() {
     ) ?? [];
   return (
     <section className="space-y-5">
-      <WorkspaceHeading
-        title="Answer details"
-        description="Start with the original answer, then review the diagnosis and supporting checks."
-      >
-        <Link
-          className="text-sm text-primary underline"
-          to={returnTo ?? `/app/observations?${answerQuery(params)}`}
-        >
-          {returnTo?.startsWith('/app/sources')
-            ? 'Back to Sources'
-            : returnTo?.startsWith('/app/competitors')
-              ? 'Back to Competitors'
-              : returnTo?.startsWith('/app/diagnoses')
-                ? 'Back to Diagnoses'
-                : 'Back to Answers'}
+      <WorkspaceHeading title="Answer details">
+        <Link className="text-sm text-primary underline" to={parent.to}>
+          Back to {parent.label}
         </Link>
       </WorkspaceHeading>
       <nav
@@ -2068,7 +2871,7 @@ export function GeoObservationDetail() {
       )}
       <section id="decision-analysis" className={`${box} scroll-mt-20 space-y-3`}>
         <h2 className="font-semibold">Analyze this answer</h2>
-        <ErrorNotice error={mutation.error ?? capabilities.error ?? analyses.error} />
+        <ErrorNotice error={capabilities.error ?? analyses.error} />
         <Button
           variant="outline"
           disabled={
@@ -2082,7 +2885,8 @@ export function GeoObservationDetail() {
             void mutation.run(async () => {
               await api(`${path}/analyses`, { requestId: crypto.randomUUID() });
               await analyses.reload();
-            })
+              notify('info', 'Answer analysis requested');
+            }, 'Could not request analysis')
           }
         >
           {latest ? 'Reanalyse stored answer' : 'Analyse stored answer'}
@@ -2175,7 +2979,8 @@ export function GeoObservationDetail() {
               });
               await checks.reload();
               await analyses.reload();
-            })
+              notify('success', 'Page check saved');
+            }, 'Could not check page')
           }
         >
           Check owned page
@@ -2287,7 +3092,10 @@ export function GeoDiagnoses() {
   const cell = 'min-w-0 break-words px-3 py-2';
   return (
     <section className="space-y-3">
-      <WorkspaceHeading title="Diagnoses">
+      <WorkspaceHeading
+        title="Diagnoses"
+        description="Review possible issues and the saved evidence behind each finding."
+      >
         <div className="flex items-center gap-2">
           <Button asChild variant="outline" size="sm">
             <Link to="/app/playbook">
@@ -2447,141 +3255,175 @@ export function GeoDiagnoses() {
             : []),
         ]}
       />
-      <div className="overflow-hidden rounded-b-xl border bg-card">
-        {analyses.loading ? (
-          <p role="status" className="p-4 text-sm">
-            Loading saved diagnoses…
-          </p>
-        ) : analyses.error || !analyses.data ? (
-          <div className="space-y-2 p-4 text-sm">
-            <p role="alert">
-              Saved diagnoses are unavailable. Refresh saved diagnoses to try again.
+      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="min-w-0 overflow-hidden rounded-lg border bg-card">
+          {analyses.loading ? (
+            <p role="status" className="p-4 text-sm">
+              Loading saved diagnoses…
             </p>
-            <Link className="text-primary underline" to="/app/observations">
-              View saved answers
-            </Link>
-          </div>
-        ) : !analyses.data.length ? (
-          <div className="p-4">
-            <Empty>
-              No analysis recorded yet.{' '}
+          ) : analyses.error || !analyses.data ? (
+            <div className="space-y-2 p-4 text-sm">
+              <p role="alert">
+                Saved diagnoses are unavailable. Refresh saved diagnoses to try again.
+              </p>
               <Link className="text-primary underline" to="/app/observations">
                 View saved answers
-              </Link>{' '}
-              to review or analyze an answer.
-            </Empty>
-          </div>
-        ) : !rows.length ? (
-          <p className="p-5 text-sm text-muted-foreground">No diagnoses match these filters.</p>
-        ) : (
-          <table className="diagnoses-table w-full table-fixed text-left text-sm">
-            <caption className="sr-only">
-              Findings and analysis statuses in loaded saved analyses
-            </caption>
-            <thead className="bg-muted/40">
-              <tr>
-                <th scope="col" className={`${cell} w-[32%]`}>
-                  Finding
-                </th>
-                <th scope="col" className={`${cell} w-[15%]`}>
-                  Status
-                </th>
-                <th scope="col" className={`${cell} w-[23%]`}>
-                  Next step
-                </th>
-                <th scope="col" className={`${cell} w-[14%]`}>
-                  Requested
-                </th>
-                <th scope="col" className={`${cell} w-[16%]`}>
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.slice(start, start + 25).map((row) => {
-                const Icon =
-                  row.finding?.type === 'retrieval_problem'
-                    ? Globe
-                    : row.finding?.type === 'recommendation_fit_problem'
-                      ? Target
-                      : FileSearch;
-                return (
-                  <Fragment key={row.key}>
-                    <tr className="border-t align-top hover:bg-muted/10">
-                      <th scope="row" className={`${cell} font-normal`}>
-                        <div className="flex items-start gap-2">
-                          <Icon
-                            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                            aria-hidden="true"
-                          />
-                          <div className="min-w-0">
-                            <span className="font-medium">{row.title}</span>
-                            {row.finding && (
-                              <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                                {findingReasons[row.finding.reasonCode] ??
-                                  'Review the original answer and supporting sources to assess this finding.'}
-                              </p>
-                            )}
+              </Link>
+            </div>
+          ) : !analyses.data.length ? (
+            <div className="p-4">
+              <Empty>
+                No analysis recorded yet.{' '}
+                <Link className="text-primary underline" to="/app/observations">
+                  View saved answers
+                </Link>{' '}
+                to review or analyze an answer.
+              </Empty>
+            </div>
+          ) : !rows.length ? (
+            <p className="p-5 text-sm text-muted-foreground">No diagnoses match these filters.</p>
+          ) : (
+            <table className="diagnoses-table w-full table-fixed text-left text-sm">
+              <caption className="sr-only">
+                Findings and analysis statuses in loaded saved analyses
+              </caption>
+              <thead className="bg-muted/40">
+                <tr>
+                  <th scope="col" className={`${cell} w-[32%]`}>
+                    Finding
+                  </th>
+                  <th scope="col" className={`${cell} w-[15%]`}>
+                    Status
+                  </th>
+                  <th scope="col" className={`${cell} w-[23%]`}>
+                    Next step
+                  </th>
+                  <th scope="col" className={`${cell} w-[14%]`}>
+                    Requested
+                  </th>
+                  <th scope="col" className={`${cell} w-[16%]`}>
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.slice(start, start + 25).map((row) => {
+                  const Icon =
+                    row.finding?.type === 'retrieval_problem'
+                      ? Globe
+                      : row.finding?.type === 'recommendation_fit_problem'
+                        ? Target
+                        : FileSearch;
+                  return (
+                    <Fragment key={row.key}>
+                      <tr className="border-t align-top hover:bg-muted/10">
+                        <th scope="row" className={`${cell} font-normal`}>
+                          <div className="flex items-start gap-2">
+                            <Icon
+                              className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                            <div className="min-w-0">
+                              <span className="font-medium">{row.title}</span>
+                              {row.finding && (
+                                <p className="mt-1 line-clamp-1 text-xs text-muted-foreground sm:line-clamp-2">
+                                  {findingReasons[row.finding.reasonCode] ??
+                                    'Review the original answer and supporting sources to assess this finding.'}
+                                </p>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      </th>
-                      <td className={cell} data-label="Status">
-                        <Badge
-                          variant={row.status === 'failed' ? 'warning' : 'outline'}
-                          className="max-w-full whitespace-normal text-left"
-                        >
-                          {statusLabels[row.status]}
-                        </Badge>
-                        {row.analysis.classification?.scope === 'partial' && (
-                          <span className="mt-1 block text-xs text-amber-800">
-                            Partial analysis
-                          </span>
-                        )}
-                      </td>
-                      <td className={cell} data-label="Next step">
-                        {row.nextStep}
-                      </td>
-                      <td
-                        className={`${cell} text-xs text-muted-foreground`}
-                        data-label="Requested"
-                      >
-                        <time dateTime={row.analysis.createdAt}>
-                          {time(row.analysis.createdAt)}
-                        </time>
-                      </td>
-                      <td className={cell}>
-                        <div className="flex flex-wrap items-center gap-x-3">
-                          <WorkspaceModal
-                            title="Finding details"
-                            wide
-                            trigger={
-                              <Button size="sm" variant="ghost" className="px-0 text-xs">
-                                Details
-                              </Button>
+                        </th>
+                        <td className={cell} data-label="Status">
+                          <Badge
+                            variant={
+                              row.status === 'supported'
+                                ? 'success'
+                                : row.status === 'failed' || row.status === 'suspected'
+                                  ? 'warning'
+                                  : 'secondary'
                             }
-                            open={expanded === row.key}
-                            onOpenChange={(open) => {
-                              setExpanded(open ? row.key : null);
-                            }}
+                            className="max-w-full whitespace-normal text-left"
                           >
-                            <AnalysisCard analysis={row.analysis} returnTo={returnTo} />
-                          </WorkspaceModal>
-                          <Link
-                            className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-primary hover:underline"
-                            to={`/app/observations/${encodeURIComponent(row.analysis.observationId)}`}
-                            state={{ returnTo }}
-                          >
-                            View answer
-                            <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
-                          </Link>
-                        </div>
-                      </td>
-                    </tr>
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
+                            {statusLabels[row.status]}
+                          </Badge>
+                          {row.analysis.classification?.scope === 'partial' && (
+                            <span className="mt-1 block text-xs text-amber-800">
+                              Partial analysis
+                            </span>
+                          )}
+                        </td>
+                        <td className={cell} data-label="Next step">
+                          {row.nextStep}
+                        </td>
+                        <td
+                          className={`${cell} text-xs text-muted-foreground`}
+                          data-label="Requested"
+                        >
+                          <time dateTime={row.analysis.createdAt}>
+                            {time(row.analysis.createdAt)}
+                          </time>
+                        </td>
+                        <td className={cell}>
+                          <div className="flex flex-wrap items-center gap-x-3">
+                            <WorkspaceModal
+                              title="Finding details"
+                              wide
+                              trigger={
+                                <Button size="sm" variant="ghost" className="px-0 text-xs">
+                                  Details
+                                </Button>
+                              }
+                              open={expanded === row.key}
+                              onOpenChange={(open) => {
+                                setExpanded(open ? row.key : null);
+                              }}
+                            >
+                              <AnalysisCard analysis={row.analysis} returnTo={returnTo} />
+                            </WorkspaceModal>
+                            <Link
+                              className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-primary hover:underline"
+                              to={`/app/observations/${encodeURIComponent(row.analysis.observationId)}`}
+                              state={{ returnTo }}
+                            >
+                              View answer
+                              <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
+                            </Link>
+                          </div>
+                        </td>
+                      </tr>
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+        {analyses.data && !analyses.error && rows.length > 0 && (
+          <aside className={`${box} space-y-4`} aria-label="Diagnosis evidence overview">
+            <h2>Evidence in this view</h2>
+            <dl className="divide-y text-sm">
+              {[
+                [
+                  'Findings with supporting evidence',
+                  rows.filter((row) => row.status === 'supported').length,
+                ],
+                [
+                  'Possible issues to review',
+                  rows.filter((row) => row.status === 'suspected').length,
+                ],
+                ['Saved analyses', analyses.data.length],
+              ].map(([label, value]) => (
+                <div key={label} className="flex justify-between gap-3 py-2 first:pt-0 last:pb-0">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="font-medium tabular-nums">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className={`rounded-md bg-muted p-3 ${small}`}>
+              Open a finding’s details to review its supporting evidence and the next check.
+            </p>
+          </aside>
         )}
       </div>
       {!analyses.loading && !analyses.error && analyses.data && (
@@ -2642,13 +3484,23 @@ function ActionCard({ action }: { action: GeoAction }) {
   return (
     <Link
       to={`/app/playbook/${encodeURIComponent(action.id)}`}
-      className="block min-w-0 space-y-3 rounded-xl border bg-card p-5 shadow-sm transition-colors hover:border-primary/40"
+      className="block min-w-0 space-y-2 rounded-lg border bg-card p-4 transition-colors hover:border-primary/40"
     >
       <div className="flex flex-wrap gap-2">
         <Badge variant={action.category === 'owned' ? 'secondary' : 'outline'}>
           {actionCategories[action.category]}
         </Badge>
-        <Badge variant="outline">{actionStatuses[action.status]}</Badge>
+        <Badge
+          variant={
+            action.status === 'completed'
+              ? 'success'
+              : action.status === 'in_progress'
+                ? 'default'
+                : 'outline'
+          }
+        >
+          {actionStatuses[action.status]}
+        </Badge>
       </div>
       <h3 className="text-sm font-semibold">{action.title}</h3>
       <p className={small}>{copy?.deliverable ?? action.deliverable}</p>
@@ -2669,11 +3521,37 @@ export function GeoPlaybook() {
     ) ?? [];
   const owned = visible.filter((action) => action.category === 'owned').length;
   return (
-    <section className="space-y-5">
+    <section className="space-y-4">
       <WorkspaceHeading
         title="Action Playbook"
-        description="Choose a task, record your work and compare follow-up answers. Results need your review; improvements are not guaranteed."
+        description="Choose a task, record your work and compare follow-up answers."
       />
+      {actions.data && !actions.error && (
+        <div className="workspace-metrics grid grid-cols-3">
+          <WorkspaceMetric
+            compact
+            label="Open tasks"
+            value={
+              actions.data.filter(
+                (action) => action.status !== 'completed' && action.status !== 'dismissed',
+              ).length
+            }
+            description="Suggested, planned and in-progress work"
+          />
+          <WorkspaceMetric
+            compact
+            label="Work in progress"
+            value={actions.data.filter((action) => action.status === 'in_progress').length}
+            description="Tasks with work underway"
+          />
+          <WorkspaceMetric
+            compact
+            label="Completed tasks"
+            value={actions.data.filter((action) => action.status === 'completed').length}
+            description="Work recorded as completed"
+          />
+        </div>
+      )}
       <div className="min-w-0">
         <ChoiceButtons
           label="Action status"
@@ -2701,10 +3579,23 @@ export function GeoPlaybook() {
           Tasks are unavailable right now. Try refreshing this page.
         </p>
       ) : visible.length ? (
-        <div className="grid gap-3 lg:grid-cols-2">
-          {visible.map((action) => (
-            <ActionCard key={action.id} action={action} />
-          ))}
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2.5fr)_minmax(0,1fr)]">
+          <div className="grid gap-2">
+            {visible.map((action) => (
+              <ActionCard key={action.id} action={action} />
+            ))}
+          </div>
+          <aside className={`${box} space-y-3`} aria-label="Playbook guidance">
+            <h2>How to use the playbook</h2>
+            <ol className="list-decimal space-y-2 ps-4 text-sm text-muted-foreground">
+              <li>Review the saved evidence in the task brief.</li>
+              <li>Record the changes you made and when they went live.</li>
+              <li>Compare follow-up answers with your baseline.</li>
+            </ol>
+            <p className={`rounded-md bg-muted p-3 ${small}`}>
+              Results need your review. Improvements are not guaranteed.
+            </p>
+          </aside>
         </div>
       ) : (
         <Empty>
@@ -2746,6 +3637,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
       'PATCH',
     );
     await detail.reload();
+    if (values.status) notify('success', 'Task updated');
   }
   const promptIds = action
     ? Array.from(new Set(action.scopes.map((scope) => scope.context.promptId)))
@@ -2757,13 +3649,13 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
     <section className="space-y-5">
       <WorkspaceHeading
         title="Action brief"
-        description="Review the supporting answers, work through the checklist and record what you changed. Then compare new answers using matching questions and settings."
+        description="Review the evidence, record your work, and compare follow-up answers."
       >
         <Link className="text-sm text-primary underline" to="/app/playbook">
           All work
         </Link>
       </WorkspaceHeading>
-      <ErrorNotice error={detail.error ?? mutation.error} />
+      <ErrorNotice error={detail.error} />
       {detail.loading ? (
         <p role="status">Loading task and supporting answers…</p>
       ) : (
@@ -2784,6 +3676,38 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                   <p className="break-words text-sm">Website: {action.targetDomain}</p>
                 )
               )}
+              <div className="flex flex-wrap gap-2">
+                {['proposed', 'dismissed'].includes(action.status) && (
+                  <Button
+                    disabled={mutation.busy}
+                    onClick={() =>
+                      void mutation.run(
+                        () => patch({ status: 'accepted' }),
+                        'Could not update task',
+                      )
+                    }
+                  >
+                    Accept action
+                  </Button>
+                )}
+                {action.category === 'owned' && detail.data && (
+                  <GeoFollowUpDialog key={action.id} detail={detail.data} />
+                )}
+                {action.status !== 'completed' && action.status !== 'dismissed' && (
+                  <Button
+                    variant="outline"
+                    disabled={mutation.busy}
+                    onClick={() =>
+                      void mutation.run(
+                        () => patch({ status: 'dismissed', notes: notes ?? action.notes }),
+                        'Could not update task',
+                      )
+                    }
+                  >
+                    Dismiss action
+                  </Button>
+                )}
+              </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <h3 className="text-sm font-medium">What to produce</h3>
@@ -2819,32 +3743,6 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                   </ol>
                 </div>
               </details>
-              <div className="flex flex-wrap gap-2">
-                {['proposed', 'dismissed'].includes(action.status) && (
-                  <Button
-                    disabled={mutation.busy}
-                    onClick={() => void mutation.run(() => patch({ status: 'accepted' }))}
-                  >
-                    Accept action
-                  </Button>
-                )}
-                {action.category === 'owned' && detail.data && (
-                  <GeoFollowUpDialog key={action.id} detail={detail.data} />
-                )}
-                {action.status !== 'completed' && action.status !== 'dismissed' && (
-                  <Button
-                    variant="outline"
-                    disabled={mutation.busy}
-                    onClick={() =>
-                      void mutation.run(() =>
-                        patch({ status: 'dismissed', notes: notes ?? action.notes }),
-                      )
-                    }
-                  >
-                    Dismiss action
-                  </Button>
-                )}
-              </div>
               <fieldset
                 disabled={
                   mutation.busy || action.status === 'completed' || action.status === 'dismissed'
@@ -2862,7 +3760,10 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                         const checkedIds = event.target.checked
                           ? [...action.checkedIds, step.id]
                           : action.checkedIds.filter((id) => id !== step.id);
-                        void mutation.run(() => patch({ checkedIds, status: 'in_progress' }));
+                        void mutation.run(
+                          () => patch({ checkedIds, status: 'in_progress' }),
+                          'Could not update checklist',
+                        );
                       }}
                     />
                     <span>{copy?.checklist[step.id] ?? step.text}</span>
@@ -2918,6 +3819,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                         await patch({ notes: notes ?? action.notes });
                         setNotes(null);
                         setEditor(null);
+                        notify('success', 'Notes saved');
                       });
                     }}
                   >
@@ -2995,6 +3897,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                   <Link
                     className="mt-2 inline-block text-xs text-primary underline"
                     to={`/app/observations/${encodeURIComponent(evidence.observationId)}`}
+                    state={{ returnTo: `/app/playbook/${encodeURIComponent(action.id)}` }}
                   >
                     View original answer and sources
                   </Link>
@@ -3011,7 +3914,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                       );
                       setExtraEvidence((previous) => [...previous, ...next.evidence]);
                       setEvidenceCursor(next.nextEvidenceCursor ?? '');
-                    })
+                    }, 'Could not load supporting evidence')
                   }
                 >
                   More supporting evidence
@@ -3052,6 +3955,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                       setImplementedAt('');
                       await detail.reload();
                       setEditor(null);
+                      notify('success', 'Work recorded');
                     });
                   }}
                 >
@@ -3132,6 +4036,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                       setReopenReason('');
                       await detail.reload();
                       setEditor(null);
+                      notify('success', 'Task reopened');
                     });
                   }}
                 >
@@ -3179,7 +4084,6 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
               <PinMeasurements
                 key={`${action.id}-${String(action.revision)}-${String(measurementRevision)}`}
                 action={action}
-                days={36500}
               />
             </section>
             <section className={`${box} space-y-3`}>
@@ -3224,6 +4128,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
   );
 }
 export function GeoCompetitors() {
+  const { data } = useOutletContext<WorkspaceContext>();
   const filter = useEvidenceFilter();
   const cursor = filter.params.get('cursor');
   const search = filter.params.get('q') ?? '';
@@ -3256,6 +4161,18 @@ export function GeoCompetitors() {
       .toLowerCase()
       .includes(search.trim().toLowerCase()),
   );
+  const completeComparisons = comparisons.filter(
+    ({ classification }) =>
+      classification.scope === 'complete' && classification.answerQuality === 'usable',
+  );
+  const decidedBrand = completeComparisons.filter(
+    ({ classification }) =>
+      classification.brandPresence === 'present' || classification.brandPresence === 'absent',
+  );
+  const brandMentions = decidedBrand.filter(
+    ({ classification }) => classification.brandPresence === 'present',
+  );
+  const configuredCompetitors = data.project?.competitors ?? [];
   const stanceLabels: Record<string, string> = {
     recommended: 'Recommended',
     conditional_recommendation: 'Recommended with conditions',
@@ -3274,7 +4191,7 @@ export function GeoCompetitors() {
   const field = 'h-10 min-w-0 max-w-full rounded-lg border bg-card px-2 text-sm';
   const cell = 'min-w-0 break-words px-3 py-2';
   return (
-    <section className="space-y-3">
+    <section className="space-y-2">
       <WorkspaceHeading title="Competitors">
         <div className="flex items-center gap-2">
           <Button asChild variant="outline" size="sm">
@@ -3292,51 +4209,79 @@ export function GeoCompetitors() {
             >
               Compare your brand and competitors within each saved answer. AI analysis needs review;
               a mention is not a recommendation. Comparisons use the brand context saved with each
-              answer and do not establish rankings, market share or displacement.
+              answer. The brand mention rate uses complete comparisons with a clear brand result.
             </PopoverContent>
           </Popover>
         </div>
       </WorkspaceHeading>
-      <div className="monitoring-toolbar flex flex-wrap items-center gap-2 rounded-t-xl border border-b-0 bg-card p-3">
-        <label className="relative min-w-0 flex-1 basis-48">
-          <Search
-            className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <span className="sr-only">Search comparisons</span>
-          <input
-            className={`${field} w-full pl-9`}
-            placeholder="Search loaded prompts or competitors…"
-            value={search}
-            maxLength={500}
-            onChange={(event) => {
-              update('q', event.target.value, true);
-            }}
-          />
-        </label>
-        <EvidenceFilters filter={filter} />
-        <ControlTooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Refresh saved comparisons"
-              disabled={loading || refreshing}
-              onClick={() => {
-                setRefreshing(true);
-                void Promise.all([observations.reload(), analyses.reload()]).finally(() => {
-                  setRefreshing(false);
-                });
+      {!loading && !unavailable && (
+        <>
+          <div className="workspace-metrics grid grid-cols-2 xl:grid-cols-4">
+            <WorkspaceMetric compact label="Answers compared" value={comparisons.length} />
+            <WorkspaceMetric
+              compact
+              label="Complete comparisons"
+              value={completeComparisons.length}
+            />
+            <WorkspaceMetric
+              compact
+              label="Brand mentions"
+              value={
+                decidedBrand.length
+                  ? `${String(brandMentions.length)} / ${String(decidedBrand.length)}`
+                  : '—'
+              }
+            />
+            <WorkspaceMetric
+              compact
+              label="Tracked competitors"
+              value={configuredCompetitors.length}
+            />
+          </div>
+        </>
+      )}
+      <div className="monitoring-toolbar flex flex-wrap items-center gap-2 rounded-t-xl border border-b-0 bg-card px-3 py-2">
+        <div className="flex min-w-0 flex-1 basis-full items-center gap-2 md:basis-48">
+          <label className="relative min-w-0 flex-1 basis-48">
+            <Search
+              className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span className="sr-only">Search comparisons</span>
+            <input
+              className={`${field} w-full pl-9`}
+              placeholder="Search comparisons…"
+              value={search}
+              maxLength={500}
+              onChange={(event) => {
+                update('q', event.target.value, true);
               }}
-            >
-              <RefreshCw
-                className={`size-4 ${refreshing ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Refresh saved comparisons</TooltipContent>
-        </ControlTooltip>
+            />
+          </label>
+          <ControlTooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Refresh saved comparisons"
+                disabled={loading || refreshing}
+                onClick={() => {
+                  setRefreshing(true);
+                  void Promise.all([observations.reload(), analyses.reload()]).finally(() => {
+                    setRefreshing(false);
+                  });
+                }}
+              >
+                <RefreshCw
+                  className={`size-4 ${refreshing ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Refresh saved comparisons</TooltipContent>
+          </ControlTooltip>
+        </div>
+        <EvidenceFilters filter={filter} />
       </div>
       <div className="overflow-hidden rounded-b-xl border bg-card">
         {loading ? (
@@ -3399,22 +4344,38 @@ export function GeoCompetitors() {
                     {observation.context.promptText}
                   </th>
                   <td className={cell} data-label="Your brand">
-                    <span className="mb-1 block font-medium">{observation.context.brand.name}</span>
-                    <Badge variant="outline" className="max-w-full whitespace-normal text-left">
-                      {classification.brandStance === 'not_applicable'
-                        ? analysisLabels[classification.brandPresence]
-                        : stanceLabels[classification.brandStance]}
-                    </Badge>
+                    <div className="flex min-w-0 items-start gap-2">
+                      <BrandAvatar
+                        name={observation.context.brand.name}
+                        domain={observation.context.brand.domain}
+                      />
+                      <div className="min-w-0">
+                        <span className="mb-1 block font-medium">
+                          {observation.context.brand.name}
+                        </span>
+                        <Badge variant="outline" className="max-w-full whitespace-normal text-left">
+                          {classification.brandStance === 'not_applicable'
+                            ? analysisLabels[classification.brandPresence]
+                            : stanceLabels[classification.brandStance]}
+                        </Badge>
+                      </div>
+                    </div>
                   </td>
                   <td className={cell} data-label="Competitors">
                     {observation.context.competitors.length ? (
                       <ul className="space-y-2">
                         {observation.context.competitors.map((competitor) => (
-                          <li key={competitor.id} className="min-w-0">
-                            <span className="line-clamp-2 font-medium" title={competitor.name}>
-                              {competitor.name}
-                            </span>
-                            <span className="mt-0.5 block text-xs text-muted-foreground">
+                          <li
+                            key={competitor.id}
+                            className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-0.5"
+                          >
+                            <BrandAvatar name={competitor.name} domain={competitor.domain} />
+                            <div className="min-w-0 flex-1">
+                              <span className="break-words font-medium" title={competitor.name}>
+                                {competitor.name}
+                              </span>
+                            </div>
+                            <span className="mt-0.5 block w-full pl-8 text-xs text-muted-foreground sm:w-auto sm:pl-0">
                               {stanceLabels[
                                 classification.competitors.find((row) => row.id === competitor.id)
                                   ?.stance ?? 'unknown'
@@ -3530,51 +4491,156 @@ export function GeoCompetitors() {
           </div>
         </footer>
       )}
+      {!loading && !unavailable && (
+        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+          <section className={`${box} space-y-3`}>
+            <h2>Brand mentions by engine</h2>
+            {decidedBrand.length ? (
+              <ul className="space-y-3">
+                {engines.map((engine) => {
+                  const count = decidedBrand.filter(
+                    ({ observation }) => observation.engine === engine,
+                  ).length;
+                  if (!count) return null;
+                  const mentions = brandMentions.filter(
+                    ({ observation }) => observation.engine === engine,
+                  ).length;
+                  return (
+                    <li key={engine} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-sm">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <EngineIcon engine={engine} tile />
+                          {geoSurfaces[engine].label}
+                        </span>
+                        <span className={small}>
+                          {mentions} of {count}
+                        </span>
+                      </div>
+                      <div className="h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                        <div
+                          className="h-full bg-primary"
+                          style={{ width: `${String((100 * mentions) / count)}%` }}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className={small}>
+                No complete comparisons with clear brand presence on this page.
+              </p>
+            )}
+          </section>
+          <section className={`${box} space-y-3`}>
+            <h2>Configured competitors</h2>
+            {configuredCompetitors.length ? (
+              <ul className="divide-y text-sm">
+                {configuredCompetitors.map((competitor) => (
+                  <li
+                    key={competitor.id}
+                    className="flex min-w-0 items-center gap-3 py-2 first:pt-0 last:pb-0"
+                  >
+                    <BrandAvatar name={competitor.name} domain={competitor.canonicalDomain} />
+                    <span className="min-w-0">
+                      <span className="block break-words font-medium">{competitor.name}</span>
+                      {competitor.canonicalDomain && (
+                        <span className={`block break-words ${small}`}>
+                          {competitor.canonicalDomain}
+                        </span>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={small}>No competitors configured.</p>
+            )}
+          </section>
+        </div>
+      )}
     </section>
   );
 }
 export function GeoBilling() {
-  const { data } = useOutletContext<WorkspaceContext>();
+  const { data, reload } = useOutletContext<WorkspaceContext>();
   const billing = useResource<Billing>('/api/billing/status');
   const [params] = useSearchParams();
-  const mutation = useMutation();
+  const pending = useRef(false);
+  const [operation, setOperation] = useState<'portal' | BillingSelection | null>(null);
+  const selection = billingSelection(params);
+  const planQuery = selection ? `?${new URLSearchParams(selection).toString()}` : '';
   const allowance = useResource<GeoAllowance>(data.project ? '/geo/allowance' : null);
   const supportRequired = supportReasons.has(allowance.data?.reason ?? '');
+  const canChoosePlan =
+    Boolean(data.project) &&
+    billing.data?.plansEnabled === true &&
+    billing.data.checkoutOptions?.some((option) => option.available) === true;
+  const canManage = billing.data?.portalAvailable === true && !fixtureMode().requested;
+  const checkoutReturned = params.get('checkout') === 'complete';
+  async function openBilling(action: 'portal' | BillingSelection) {
+    if (pending.current) return;
+    pending.current = true;
+    setOperation(action);
+    const portal = action === 'portal';
+    try {
+      const result = await api<{ url: string }>(
+        portal ? '/api/billing/portal' : '/api/billing/checkout',
+        portal ? {} : action,
+      );
+      const url = new URL(result.url);
+      if (url.protocol !== 'https:') throw new Error('Invalid billing URL.');
+      window.location.assign(url.href);
+    } catch (reason) {
+      const code = reason instanceof ApiError ? reason.code : '';
+      if (code === 'ALREADY_SUBSCRIBED' || code === 'INTEGRATION_DISABLED') {
+        void billing.reload();
+      }
+      const title = portal ? 'Could not open the billing portal' : 'Checkout unavailable';
+      notify(
+        'error',
+        title,
+        code === 'ALREADY_SUBSCRIBED'
+          ? 'Manage your existing subscription in Billing.'
+          : code === 'INTEGRATION_DISABLED'
+            ? 'Billing is currently unavailable. Contact support for help.'
+            : `We couldn’t open ${portal ? 'the billing portal' : 'checkout'}. Please try again in a moment.`,
+      );
+    } finally {
+      pending.current = false;
+      setOperation(null);
+    }
+  }
+  const manage = canManage && (
+    <Button
+      variant={canChoosePlan ? 'outline' : 'default'}
+      disabled={operation !== null}
+      aria-busy={operation === 'portal' || undefined}
+      onClick={() => void openBilling('portal')}
+    >
+      {operation === 'portal' ? 'Opening billing portal…' : 'Manage subscription'}
+    </Button>
+  );
   return (
     <section className="space-y-5">
       <WorkspaceHeading
         title="Billing & usage"
         description="Your subscription, monitoring usage and available checks."
       >
-        {data.project ? (
-          <Button asChild variant="outline" size="sm">
-            <Link to="/app/settings#subscription">Manage subscription</Link>
+        {canChoosePlan ? (
+          <Button asChild>
+            <a href="#plans">View plans</a>
           </Button>
         ) : (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!billing.data?.portalAvailable || mutation.busy || fixtureMode().requested}
-            onClick={() => {
-              void mutation.run(async () => {
-                const result = await api<{ url: string }>('/api/billing/portal', {});
-                const url = new URL(result.url);
-                if (url.protocol !== 'https:') throw new Error('Invalid billing URL.');
-                window.location.assign(url.href);
-              });
-            }}
-          >
-            Manage subscription
-          </Button>
+          manage
         )}
       </WorkspaceHeading>
-      <ErrorNotice error={billing.error ?? allowance.error ?? mutation.error} />
-      <div className="grid items-start gap-5 lg:grid-cols-[1fr_1.5fr]">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
         <section className={box} aria-label="Current subscription">
           <p className={small}>Current subscription</p>
           {billing.loading ? (
             <p role="status" className="mt-3 text-sm">
-              Loading subscription…
+              {checkoutReturned ? 'Checking payment status…' : 'Loading subscription…'}
             </p>
           ) : billing.data ? (
             <>
@@ -3583,11 +4649,11 @@ export function GeoBilling() {
                   ? words(billing.data.subscription.status)
                   : 'No subscription'}
               </h2>
-              <p className="mt-2 text-sm text-muted-foreground">
-                {billing.data.subscription
-                  ? subscriptionLabel(billing.data.plan)
-                  : 'Review subscription options in Settings. Saved answers remain available.'}
-              </p>
+              {billing.data.subscription && (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {subscriptionLabel(billing.data.plan)}
+                </p>
+              )}
               {billing.data.subscription?.endsAt && (
                 <p className="mt-3 text-sm">
                   Current period ends {time(billing.data.subscription.endsAt)}.
@@ -3598,98 +4664,165 @@ export function GeoBilling() {
               )}
             </>
           ) : (
-            <p className="mt-3 text-sm text-muted-foreground">Subscription status unavailable.</p>
+            <p role="alert" className="mt-3 text-sm">
+              Subscription status unavailable.
+            </p>
+          )}
+          {checkoutReturned && !billing.loading && billing.data && (
+            <p role="status" className="mt-3 text-sm text-muted-foreground">
+              {data.canScan && billing.data.plan
+                ? data.project
+                  ? 'Payment confirmed. Review monitoring access in Usage.'
+                  : 'Payment confirmed. Complete project setup to start monitoring.'
+                : 'Monitoring access is not active yet. Refresh to check payment status.'}
+            </p>
+          )}
+          {(checkoutReturned || billing.error) && !billing.loading && (
+            <Button
+              className="mt-3"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void billing.reload();
+                void allowance.reload();
+                void reload();
+              }}
+            >
+              {checkoutReturned ? 'Refresh payment status' : 'Retry subscription status'}
+            </Button>
           )}
         </section>
-        <section className={box} aria-label="Monitoring usage">
-          <h2 className="font-semibold">Monitoring usage</h2>
-          {!data.project ? (
-            <p className="mt-4 text-sm text-muted-foreground">
-              Complete project setup to see monitoring usage.
+        {canManage && (
+          <section className={`${box} space-y-2`} aria-labelledby="billing-portal-title">
+            <h2 id="billing-portal-title">Payment &amp; invoices</h2>
+            <p className="text-sm text-muted-foreground">
+              Manage payment details and download invoices from your billing portal.
             </p>
-          ) : allowance.loading ? (
-            <p role="status" className="mt-4 text-sm">
-              Loading monitoring usage…
-            </p>
-          ) : allowance.data ? (
-            <>
-              <dl className="mt-4 grid gap-5 sm:grid-cols-2">
-                <div>
-                  <dt className={small}>Monitoring attempts today</dt>
-                  <dd className="mt-2 text-2xl font-semibold tabular-nums">
-                    {allowance.data.today}{' '}
-                    <span className="text-base font-normal text-muted-foreground">
-                      / {allowance.data.limits.projectDaily}
-                    </span>
-                  </dd>
-                </div>
-                <div>
-                  <dt className={small}>Monitoring attempts this month</dt>
-                  <dd className="mt-2 text-2xl font-semibold tabular-nums">
-                    {allowance.data.month}{' '}
-                    <span className="text-base font-normal text-muted-foreground">
-                      / {allowance.data.limits.projectMonthly}
-                    </span>
-                  </dd>
-                </div>
-              </dl>
-              <p className={`mt-4 ${small}`}>
-                Daily and calendar-month limits reset at midnight UTC.
+            {canChoosePlan && manage}
+          </section>
+        )}
+        {data.project && (
+          <section className={box} aria-label="Monitoring usage">
+            <h2 className="font-semibold">Monitoring usage</h2>
+            {allowance.loading ? (
+              <p role="status" className="mt-4 text-sm">
+                Loading monitoring usage…
               </p>
-              <WorkspaceModal
-                title="Usage details"
-                trigger={
-                  <Button variant="outline" size="sm">
-                    Usage details
-                  </Button>
-                }
-              >
-                <p className={`mt-2 ${small}`}>
-                  One check is one prompt on one engine. Manual and scheduled checks share your
-                  daily allowance. Requests that were sent or have an uncertain result still count;
-                  a failure before dispatch releases its reservation. Reading saved evidence does
-                  not use checks.
+            ) : allowance.data ? (
+              <>
+                <dl className="mt-4 grid gap-5 sm:grid-cols-2">
+                  <div>
+                    <dt className={small}>Monitoring attempts today</dt>
+                    <dd className="mt-2 text-2xl font-semibold tabular-nums">
+                      {allowance.data.today}{' '}
+                      <span className="text-base font-normal text-muted-foreground">
+                        / {allowance.data.limits.projectDaily}
+                      </span>
+                    </dd>
+                    {allowance.data.limits.projectDaily > 0 && (
+                      <div
+                        aria-hidden="true"
+                        className="mt-2 h-1 overflow-hidden rounded-full bg-muted"
+                      >
+                        <div
+                          className="h-full rounded-full bg-primary"
+                          style={{
+                            width: `${String(Math.min(100, (100 * allowance.data.today) / allowance.data.limits.projectDaily))}%`,
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <dt className={small}>Monitoring attempts this month</dt>
+                    <dd className="mt-2 text-2xl font-semibold tabular-nums">
+                      {allowance.data.month}{' '}
+                      <span className="text-base font-normal text-muted-foreground">
+                        / {allowance.data.limits.projectMonthly}
+                      </span>
+                    </dd>
+                    {allowance.data.limits.projectMonthly > 0 && (
+                      <div
+                        aria-hidden="true"
+                        className="mt-2 h-1 overflow-hidden rounded-full bg-muted"
+                      >
+                        <div
+                          className="h-full rounded-full bg-primary"
+                          style={{
+                            width: `${String(Math.min(100, (100 * allowance.data.month) / allowance.data.limits.projectMonthly))}%`,
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </dl>
+                <p className={`mt-4 ${small}`}>
+                  Daily and calendar-month limits reset at midnight UTC.
                 </p>
-              </WorkspaceModal>
-              <div className="mt-4 rounded-lg border bg-muted/30 p-3 text-sm" role="status">
-                {allowance.data.enabled
-                  ? 'Manual checks are available within your monitoring limits.'
-                  : allowanceReason(allowance.data.reason)}
-                {supportRequired && (
-                  <FeedbackButton className="mt-2 block font-medium text-primary underline">
-                    Contact support about monitoring
-                  </FeedbackButton>
+                <WorkspaceModal
+                  title="Usage details"
+                  trigger={
+                    <Button variant="outline" size="sm">
+                      Usage details
+                    </Button>
+                  }
+                >
+                  <p className={`mt-2 ${small}`}>
+                    One check is one prompt on one engine. Manual and scheduled checks share your
+                    daily allowance. Requests that were sent or have an uncertain result still
+                    count; a failure before dispatch releases its reservation. Reading saved
+                    evidence does not use checks.
+                  </p>
+                </WorkspaceModal>
+                {!allowance.data.enabled && (
+                  <div className="mt-4 text-sm" role="status">
+                    {allowanceReason(allowance.data.reason)}
+                    {supportRequired && (
+                      <FeedbackButton className="mt-2 block font-medium text-primary underline">
+                        Contact support about monitoring
+                      </FeedbackButton>
+                    )}
+                  </div>
                 )}
+              </>
+            ) : (
+              <div className="mt-3 space-y-2 text-sm">
+                <p role="status">Monitoring usage unavailable.</p>
+                <Button variant="outline" size="sm" onClick={() => void allowance.reload()}>
+                  Retry monitoring usage
+                </Button>
               </div>
-            </>
-          ) : (
-            <p className="mt-4 text-sm text-muted-foreground">Monitoring usage unavailable.</p>
-          )}
-        </section>
+            )}
+          </section>
+        )}
       </div>
       {billing.data?.availabilityMessage && (
         <p role="status" className={small}>
           {billing.data.availabilityMessage}
         </p>
       )}
-      {!billing.loading &&
+      {!data.project && selection && (
+        <Button asChild>
+          <Link to={`/app/onboarding${planQuery}`}>Complete project setup</Link>
+        </Button>
+      )}
+      {data.project &&
+        !billing.loading &&
         !billing.error &&
         billing.data &&
         (!billing.data.subscription ||
           billing.data.checkoutOptions?.some((option) => option.available)) && (
-          <PricingPlans
-            initialInterval={billingSelection(params)?.interval}
-            billing={billing.data}
-            busy={mutation.busy}
-            onCheckout={(selection) => {
-              void mutation.run(async () => {
-                const result = await api<{ url: string }>('/api/billing/checkout', selection);
-                const url = new URL(result.url);
-                if (url.protocol !== 'https:') throw new Error('Invalid billing URL.');
-                window.location.assign(url.href);
-              });
-            }}
-          />
+          <div id="plans" className="scroll-mt-20">
+            <PricingPlans
+              key={planQuery}
+              initialInterval={selection?.interval}
+              selectedPlan={selection}
+              pendingSelection={operation === 'portal' ? null : operation}
+              billing={billing.data}
+              busy={operation !== null}
+              onCheckout={(plan) => void openBilling(plan)}
+            />
+          </div>
         )}
       {billing.data?.plan?.id === 'legacy_perplexity' && (
         <details className={`${box} space-y-3`} aria-label="Perplexity plan usage">
@@ -3706,286 +4839,303 @@ export function GeoBilling() {
             {time(data.usage.monthlyResetAt)} (UTC boundaries).
           </p>
           <Button asChild variant="outline" size="sm">
-            <Link to="/app/settings#subscription">Review plan & account</Link>
+            <Link to="/app/settings#account">Account settings</Link>
           </Button>
         </details>
       )}
     </section>
   );
 }
-export function GeoSettingsPanel({ onReady }: { onReady: (ready: boolean) => void }) {
-  const formId = useId();
+export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
   const { data: workspace } = useOutletContext<WorkspaceContext>();
   const settings = useResource<GeoSettings>('/geo/settings');
   const capabilities = useResource<GeoCapabilities>('/geo/capabilities');
-  useEffect(() => {
-    onReady(!settings.loading && !capabilities.loading);
-  }, [settings.loading, capabilities.loading, onReady]);
   const mutation = useMutation();
   const [draft, setDraft] = useState<GeoSettingsInput | null>(null);
-  const [saved, setSaved] = useState(false);
-  const [open, setOpen] = useState(false);
-  const value = draft ?? (settings.data?.engines ? settings.data : null);
-  const selectedUnavailable =
-    value?.engines.filter((engine) => !capabilities.data?.engines[engine]?.available) ?? [];
-  return (
-    <section id="monitoring" className={`${box} scroll-mt-20 space-y-4`}>
-      <h2 className="text-lg font-medium">Monitoring configuration</h2>
-      <p className="text-sm text-muted-foreground">
-        Choose your engines, market and schedule. Availability and allowance are checked separately.
-      </p>
-      <ErrorNotice error={settings.error ?? capabilities.error ?? mutation.error} />
-      {settings.loading || capabilities.loading ? (
-        <p role="status">Loading engine availability…</p>
-      ) : (
-        value && (
-          <>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 space-y-1 text-sm">
-                <p>
-                  {settings.data?.engines.map((engine) => geoSurfaces[engine].label).join(' / ')}
-                </p>
-                <p className={small}>
-                  {settings.data?.dailyEnabled
-                    ? 'Daily monitoring enabled'
-                    : 'Daily monitoring disabled'}{' '}
-                  / {settings.data?.languageCode} / {settings.data?.device}
-                </p>
-              </div>
-              <WorkspaceModal
-                title="Edit monitoring configuration"
-                trigger={
-                  <Button variant="outline" size="sm">
-                    Edit monitoring
-                  </Button>
-                }
-                wide
-                open={open}
-                onOpenChange={(value) => {
-                  if (mutation.busy) return;
-                  if (value) setDraft(null);
-                  setOpen(value);
-                }}
-                footer={
-                  <Button
-                    type="submit"
-                    form={formId}
-                    disabled={
-                      mutation.busy ||
-                      !value.engines.length ||
-                      value.engines.length > 4 ||
-                      (value.dailyEnabled && selectedUnavailable.length > 0) ||
-                      !capabilities.data
-                    }
+  const stored = settings.data;
+  useGuideMilestone(stored?.configured ? 2 : null);
+  const [firstSetupSaved, setFirstSetupSaved] = useState(false);
+  const value = draft ?? stored;
+
+  if (settings.loading || capabilities.loading || !value || !stored) {
+    return (
+      <section id={summary ? undefined : 'monitoring'} className={`${box} space-y-3`}>
+        <h2 className="font-semibold">{summary ? 'Monitoring' : 'Monitoring configuration'}</h2>
+        <ErrorNotice error={settings.error ?? capabilities.error} />
+        {(settings.loading || capabilities.loading) && (
+          <p role="status" className={small}>
+            Loading monitoring settings…
+          </p>
+        )}
+      </section>
+    );
+  }
+
+  if (summary) {
+    return (
+      <div className="min-w-0 space-y-4">
+        <section className={`${box} space-y-3`}>
+          <h2 className="font-semibold">Monitoring schedule</h2>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span>{stored.dailyEnabled ? 'Daily monitoring' : 'Manual checks'}</span>
+            <Badge variant={stored.dailyEnabled ? 'success' : 'secondary'}>
+              {stored.dailyEnabled ? 'Enabled' : 'Daily checks off'}
+            </Badge>
+          </div>
+          <Button variant="outline" size="sm" asChild>
+            <Link to={{ hash: '#monitoring' }} preventScrollReset>
+              Configure monitoring
+            </Link>
+          </Button>
+        </section>
+        <section className={`${box} space-y-3`}>
+          <h2 className="font-semibold">AI engines</h2>
+          <ErrorNotice error={capabilities.error} />
+          {stored.engines.length ? (
+            <ul className="divide-y">
+              {stored.engines.map((engine) => {
+                const available = capabilities.data?.engines[engine]?.available;
+                return (
+                  <li
+                    key={engine}
+                    className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
                   >
-                    {mutation.busy ? 'Saving…' : 'Save monitoring settings'}
-                  </Button>
-                }
-              >
-                <ErrorNotice error={mutation.error} />
-                <form
-                  id={formId}
-                  className="space-y-4"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void mutation.run(async () => {
-                      await api(
-                        '/geo/settings',
-                        {
-                          engines: value.engines,
-                          dailyEnabled: value.dailyEnabled,
-                          languageCode: value.languageCode,
-                          locationCode: value.locationCode,
-                          device: value.device,
-                        },
-                        'PUT',
-                      );
-                      setDraft(null);
-                      setSaved(true);
-                      await settings.reload();
-                      setOpen(false);
-                    });
-                  }}
-                >
-                  <fieldset className="space-y-3">
-                    <legend className="mb-2 text-sm font-medium">Selected AI answer engines</legend>
-                    <p className={small}>{value.engines.length} of 4 engine slots selected.</p>
-                    <div className="grid gap-3 md:grid-cols-2">
-                      {engines
-                        .filter(
-                          (engine) =>
-                            engine !== 'claude_web_search' ||
-                            capabilities.data?.engines[engine]?.enabled === true,
-                        )
-                        .map((engine) => {
-                          const capability = capabilities.data?.engines[engine];
-                          return (
-                            <label
-                              key={engine}
-                              className={`flex items-start gap-3 rounded-lg border p-4 ${value.engines.includes(engine) ? 'border-primary/30 bg-primary/5' : ''}`}
-                            >
-                              <input
-                                type="checkbox"
-                                className="mt-1 size-4 shrink-0 accent-primary"
-                                aria-label={geoSurfaces[engine].label}
-                                checked={value.engines.includes(engine)}
-                                disabled={
-                                  !value.engines.includes(engine) &&
-                                  (!capability?.available ||
-                                    value.engines.length >= 4 ||
-                                    Boolean(
-                                      workspace.plan && !workspace.plan.engines.includes(engine),
-                                    ))
-                                }
-                                onChange={(event) => {
-                                  setSaved(false);
-                                  setDraft({
-                                    ...value,
-                                    engines: event.target.checked
-                                      ? [...value.engines, engine]
-                                      : value.engines.filter((item) => item !== engine),
-                                  });
-                                }}
-                              />
-                              <span className="min-w-0">
-                                <span className="block text-sm font-medium">
-                                  {geoSurfaces[engine].label}
-                                </span>
-                                <span className={`block ${small}`}>
-                                  {capability?.available
-                                    ? workspace.plan && !workspace.plan.engines.includes(engine)
-                                      ? 'Outside your current plan'
-                                      : 'Available for monitoring'
-                                    : 'Currently unavailable'}
-                                </span>
-                              </span>
-                            </label>
-                          );
-                        })}
-                    </div>
-                  </fieldset>
-                  <p className={small}>
-                    Unavailable engines cannot be newly selected. Choose another engine or contact
-                    support; saved answers remain available.
-                  </p>
-                  <details className="text-sm">
-                    <summary className="cursor-pointer font-medium">
-                      How engine monitoring works
-                    </summary>
-                    <p className={`mt-2 ${small}`}>
-                      Answers are captured through each engine's API and may differ from its
-                      consumer app. Prompts are sent without hidden brand or competitor hints. Model
-                      and capture details remain available with each saved answer.
-                    </p>
-                  </details>
-                  {selectedUnavailable.length > 0 && (
-                    <Empty>
-                      Selected but unavailable:{' '}
-                      {selectedUnavailable.map((engine) => geoSurfaces[engine].label).join(', ')}.
-                      Remove unavailable engines before enabling daily checks, or save with daily
-                      monitoring disabled; historical captures stay unchanged.
-                    </Empty>
-                  )}
-                  <label className="flex items-start gap-3 rounded-lg border bg-muted/20 p-4 text-sm">
-                    <input
-                      type="checkbox"
-                      className="mt-1 size-4 shrink-0 accent-primary"
-                      checked={value.dailyEnabled}
-                      onChange={(event) => {
-                        setSaved(false);
-                        setDraft({ ...value, dailyEnabled: event.target.checked });
-                      }}
-                    />
-                    <span>
-                      Enable daily monitoring
-                      <span className={`mt-1 block ${small}`}>
-                        Runs daily within your monitoring access and usage limits. Manual checks
-                        remain available independently.
-                      </span>
+                    <span className="flex min-w-0 items-center gap-2 text-sm">
+                      <EngineIcon engine={engine} />
+                      {geoSurfaces[engine].label}
                     </span>
-                  </label>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <ChoiceList
-                      label="Language"
-                      value={value.languageCode}
-                      onChange={(languageCode) => {
-                        setSaved(false);
-                        setDraft({ ...value, languageCode });
-                      }}
-                      options={[
-                        { value: 'en', label: 'English (en)' },
-                        ...(value.languageCode === 'en'
-                          ? []
-                          : [
-                              {
-                                value: value.languageCode,
-                                label: `Saved language (${value.languageCode})`,
-                              },
-                            ]),
-                      ]}
-                    />
-                    <ChoiceList
-                      label="Market"
-                      value={String(value.locationCode)}
-                      onChange={(locationCode) => {
-                        setSaved(false);
-                        setDraft({ ...value, locationCode: Number(locationCode) });
-                      }}
-                      options={[
-                        { value: '2840', label: 'United States (US)' },
-                        ...(value.locationCode === 2840
-                          ? []
-                          : [
-                              {
-                                value: String(value.locationCode),
-                                label: `Saved market (${String(value.locationCode)})`,
-                              },
-                            ]),
-                      ]}
-                    />
-                    <ChoiceList
-                      label="Device"
-                      value={value.device}
-                      onChange={(device) => {
-                        setSaved(false);
-                        setDraft({ ...value, device: device as 'desktop' | 'mobile' });
-                      }}
-                      options={[
-                        { value: 'desktop', label: 'Desktop' },
-                        { value: 'mobile', label: 'Mobile' },
-                      ]}
-                    />
-                  </div>
-                  <p className={small}>
-                    Language, market and device apply only to engines that support them. Changes
-                    start a new comparison baseline.
-                  </p>
-                  {saved && (
-                    <p role="status" className="text-sm">
-                      Monitoring configuration saved.
-                    </p>
-                  )}
-                </form>
-              </WorkspaceModal>
+                    <Badge variant={available ? 'success' : 'secondary'}>
+                      {available ? 'Active' : capabilities.error ? 'Unknown' : 'Unavailable'}
+                    </Badge>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className={small}>Choose at least one engine.</p>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  const plan = workspace.plan;
+  const unavailable = value.engines.filter(
+    (engine) => !capabilities.data?.engines[engine]?.available,
+  );
+  const outsidePlan =
+    !workspace.internalTestAccess &&
+    value.engines.some((engine) => Boolean(plan && !plan.engines.includes(engine)));
+  const canSave = Boolean(draft) || !stored.configured;
+  const blocked =
+    !capabilities.data ||
+    outsidePlan ||
+    value.engines.length === 0 ||
+    value.engines.length > 4 ||
+    (value.dailyEnabled && unavailable.length > 0);
+  const change = (updates: Partial<GeoSettingsInput>) => {
+    setDraft({ ...value, ...updates });
+  };
+
+  return (
+    <section id="monitoring" className={`${box} scroll-mt-20`}>
+      <form
+        aria-label="Monitoring configuration"
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (blocked || !canSave || mutation.busy) return;
+          void mutation.run(async () => {
+            await api(
+              '/geo/settings',
+              {
+                engines: value.engines,
+                dailyEnabled: value.dailyEnabled,
+                languageCode: value.languageCode,
+                locationCode: value.locationCode,
+                device: value.device,
+              },
+              'PUT',
+            );
+            await settings.reload();
+            if (!stored.configured) setFirstSetupSaved(true);
+            setDraft(null);
+            notify('success', 'Monitoring settings saved');
+          });
+        }}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h2 className="text-base font-semibold">Monitoring configuration</h2>
+        </div>
+        <ErrorNotice error={settings.error ?? capabilities.error} />
+        <fieldset disabled={mutation.busy || !capabilities.data} className="min-w-0 space-y-4">
+          <legend className="sr-only">Monitoring preferences</legend>
+          <label className="flex items-start gap-3 rounded-md border bg-muted/35 p-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4 shrink-0 accent-primary"
+              checked={value.dailyEnabled}
+              onChange={(event) => {
+                change({ dailyEnabled: event.target.checked });
+              }}
+            />
+            <span>
+              <span className="block font-medium">Enable daily monitoring</span>
+              <span className={small}>Runs daily within your monitoring allowance.</span>
+            </span>
+          </label>
+          <fieldset className="min-w-0 space-y-2">
+            <legend className="text-sm font-semibold">AI answer engines</legend>
+            <p className={small}>{value.engines.length} of 4 engine slots selected.</p>
+            <div className="grid gap-2 md:grid-cols-2">
+              {engines
+                .filter(
+                  (engine) =>
+                    engine !== 'claude_web_search' ||
+                    capabilities.data?.engines[engine]?.enabled === true ||
+                    stored.engines.includes(engine),
+                )
+                .map((engine) => {
+                  const capability = capabilities.data?.engines[engine];
+                  const checked = value.engines.includes(engine);
+                  const outsidePlan = Boolean(plan && !plan.engines.includes(engine));
+                  return (
+                    <label
+                      key={engine}
+                      className={`flex min-w-0 items-start gap-2.5 rounded-md border p-3 ${checked ? 'border-primary/30 bg-primary/5' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 size-4 shrink-0 accent-primary"
+                        aria-label={geoSurfaces[engine].label}
+                        checked={checked}
+                        disabled={
+                          !checked &&
+                          (!capability?.available || value.engines.length >= 4 || outsidePlan)
+                        }
+                        onChange={(event) => {
+                          change({
+                            engines: event.target.checked
+                              ? [...value.engines, engine]
+                              : value.engines.filter((item) => item !== engine),
+                          });
+                        }}
+                      />
+                      <EngineIcon engine={engine} className="size-4" />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium">
+                          {geoSurfaces[engine].label}
+                        </span>
+                        <span className={`block ${small}`}>
+                          {capability?.available
+                            ? outsidePlan
+                              ? 'Outside your current plan'
+                              : 'Available for monitoring'
+                            : 'Currently unavailable'}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
             </div>
-            {saved && (
-              <p role="status" className="text-sm">
-                Monitoring configuration saved.
+            {unavailable.length > 0 && (
+              <p className="rounded-md border bg-muted/35 p-3 text-sm">
+                Selected but unavailable:{' '}
+                {unavailable.map((engine) => geoSurfaces[engine].label).join(', ')}. Remove these
+                engines or turn off daily monitoring to save.
               </p>
             )}
-          </>
-        )
-      )}
-      <p className={small}>
-        {capabilities.loading
-          ? 'Checking answer analysis availability…'
-          : capabilities.data?.classifier.available
-            ? 'Answer analysis is available. Review suggested findings against the original answer.'
-            : 'Answer analysis is currently unavailable. Saved answers remain readable.'}
-      </p>
-      <Link className="text-xs text-primary underline" to="/app/billing">
-        Review monitoring usage
-      </Link>
+          </fieldset>
+          <div className="grid gap-4 border-t pt-4 md:grid-cols-3">
+            <ChoiceList
+              label="Language"
+              value={value.languageCode}
+              onChange={(languageCode) => {
+                change({ languageCode });
+              }}
+              options={[
+                { value: 'en', label: 'English (en)' },
+                ...(stored.languageCode === 'en'
+                  ? []
+                  : [
+                      {
+                        value: stored.languageCode,
+                        label: `Saved language (${stored.languageCode})`,
+                      },
+                    ]),
+              ]}
+            />
+            <ChoiceList
+              label="Market"
+              value={String(value.locationCode)}
+              onChange={(location) => {
+                change({ locationCode: Number(location) });
+              }}
+              options={[
+                { value: '2840', label: 'United States (US)' },
+                ...(stored.locationCode === 2840
+                  ? []
+                  : [
+                      {
+                        value: String(stored.locationCode),
+                        label: `Saved market (${String(stored.locationCode)})`,
+                      },
+                    ]),
+              ]}
+            />
+            <ChoiceList
+              label="Device"
+              value={value.device}
+              onChange={(device) => {
+                change({ device: device === 'mobile' ? 'mobile' : 'desktop' });
+              }}
+              options={[
+                { value: 'desktop', label: 'Desktop' },
+                { value: 'mobile', label: 'Mobile' },
+              ]}
+            />
+          </div>
+          <p className={small}>
+            Language, market and device apply to supported engines. Changes start a new baseline.
+          </p>
+        </fieldset>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-3 text-xs">
+          <Link className="font-medium text-primary hover:underline" to="/app/billing">
+            Review monitoring usage
+          </Link>
+          {capabilities.data?.classifier.available === false && (
+            <span className="text-muted-foreground">Answer analysis is currently unavailable.</span>
+          )}
+        </div>
+        {outsidePlan && (
+          <p className={small}>Remove engines outside your plan to save your settings.</p>
+        )}
+        <ErrorNotice error={mutation.error} />
+        <div className="workspace-form-actions sticky bottom-0 z-10 flex flex-wrap justify-end gap-2 border-t bg-card py-3">
+          {firstSetupSaved && stored.configured && !draft && (
+            <Button asChild variant="outline" className="mr-auto">
+              <Link to="/app/overview">
+                Continue to Overview <ArrowRight className="size-4" aria-hidden />
+              </Link>
+            </Button>
+          )}
+          {draft && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={mutation.busy}
+              onClick={() => {
+                setDraft(null);
+              }}
+            >
+              Cancel
+            </Button>
+          )}
+          <Button type="submit" disabled={blocked || !canSave || mutation.busy}>
+            {mutation.busy ? 'Saving…' : 'Save monitoring settings'}
+          </Button>
+        </div>
+      </form>
     </section>
   );
 }

@@ -1,14 +1,33 @@
 import { belongsToDomain } from './geo-classification';
-import { geoHash, geoSurfaces } from '../shared/geo';
+import { geoHash, geoSurfaces, type GeoEngine } from '../shared/geo';
 import { utcDate } from './normalization';
 import {
   geoMeasurementVersion,
   geoMetrics,
   type GeoDailySample,
+  type GeoEngineMentions,
   type GeoMetric,
   type GeoMetricObservation,
   type GeoOutcome,
 } from '../shared/geo-measurement';
+
+export function mentionsByEngine(
+  observations: GeoMetricObservation[],
+  samples: GeoDailySample[],
+): GeoEngineMentions[] {
+  const engines = new Map(observations.map(({ id, context }) => [id, context.engine]));
+  const counts = new Map<GeoEngine, GeoEngineMentions>();
+  for (const sample of samples) {
+    if (sample.metric !== 'mention') continue;
+    const engine = engines.get(sample.observationId);
+    if (!engine) continue;
+    const count = counts.get(engine) ?? { engine, mentions: 0, samples: 0 };
+    count.mentions += sample.value;
+    count.samples++;
+    counts.set(engine, count);
+  }
+  return Array.from(counts.values());
+}
 
 export function metricValues(row: GeoMetricObservation): Record<GeoMetric, 0 | 1 | null> {
   const result: Record<GeoMetric, 0 | 1 | null> = {

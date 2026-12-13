@@ -1,5 +1,16 @@
 import { geoEngineSchema } from '../../shared/geo';
 
+const answerOrigins = {
+  '/app/overview': 'Overview',
+  '/app/observations': 'Answers',
+  '/app/trends': 'Trends',
+  '/app/sources': 'Sources',
+  '/app/competitors': 'Competitors',
+  '/app/diagnoses': 'Diagnoses',
+} as const;
+
+const actionOrigin = /^\/app\/playbook\/[a-z0-9_-]{1,100}$/iu;
+
 export function answerQuery(params: URLSearchParams) {
   const query = new URLSearchParams();
   const days = params.get('days');
@@ -26,12 +37,25 @@ export function answerReturnTo(state: unknown): string | null {
   try {
     const url = new URL(target, 'https://workspace.local');
     return url.origin === 'https://workspace.local' &&
-      ['/app/sources', '/app/observations', '/app/competitors', '/app/diagnoses'].includes(
-        url.pathname,
-      )
+      (Object.hasOwn(answerOrigins, url.pathname) || actionOrigin.test(url.pathname))
       ? url.pathname + url.search
       : null;
   } catch {
     return null;
   }
+}
+
+export function answerParent(state: unknown, params: URLSearchParams) {
+  const returnTo = answerReturnTo(state);
+  if (returnTo) {
+    const path = new URL(returnTo, 'https://workspace.local').pathname;
+    return {
+      to: returnTo,
+      label: actionOrigin.test(path)
+        ? 'Action brief'
+        : answerOrigins[path as keyof typeof answerOrigins],
+    };
+  }
+  const query = answerQuery(params);
+  return { label: 'Answers', to: `/app/observations${query ? `?${query}` : ''}` };
 }

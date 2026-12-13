@@ -242,15 +242,15 @@ test('refresh related work reads new tasks and excludes unrelated observation sc
   expect(writes).toEqual([]);
 });
 
-test('the subscription shortcut reveals its controls after client navigation', async ({ page }) => {
+test('billing offers plan options without a subscription and keeps the page canonical', async ({
+  page,
+}) => {
   await page.goto('/app/billing?fixture=1');
-  await page.getByRole('link', { name: 'Manage subscription', exact: true }).click();
-  await expect(
-    page.getByRole('heading', { name: 'Monitoring and billing', exact: true }),
-  ).toBeInViewport();
-  await expect(
-    page.getByRole('button', { name: 'Refresh payment status', exact: true }),
-  ).toBeInViewport();
+  await expect(page.getByRole('region', { name: 'Monitoring plans' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Manage subscription', exact: true })).toHaveCount(0);
+  await page.goto('/app/settings#subscription');
+  await page.getByRole('link', { name: 'View plans & usage', exact: true }).click();
+  await expect(page).toHaveURL('/app/billing');
 });
 
 for (const quality of ['partial', 'no_feature'] as const) {

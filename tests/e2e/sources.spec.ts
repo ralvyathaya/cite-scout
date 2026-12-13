@@ -87,7 +87,7 @@ async function filter(page: Page, name: string, value: string) {
     .getByRole('group', { name, exact: true })
     .locator(`input[value="${value}"]`)
     .check();
-  await controls.getByRole('button', { name: 'Apply', exact: true }).click();
+  await controls.getByRole('button', { name: 'Apply filters', exact: true }).click();
   await expect(controls).not.toBeVisible();
 }
 
@@ -179,9 +179,9 @@ test('source evidence reads five at a time, caches previews, and restores the ex
   await page.getByRole('link', { name: 'Buyer prompt for source-answer-1', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Answer details', exact: true })).toBeVisible();
   const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb', exact: true });
-  await expect(breadcrumb.getByRole('link', { name: 'Answers', exact: true })).toHaveAttribute(
+  await expect(breadcrumb.getByRole('link', { name: 'Sources', exact: true })).toHaveAttribute(
     'href',
-    '/app/observations?days=14',
+    '/app/sources?days=14&q=Video',
   );
   await expect(breadcrumb.getByText('Answer details', { exact: true })).toHaveAttribute(
     'aria-current',
@@ -358,7 +358,7 @@ test('source filter drafts only apply on confirmation and reset preserves search
     .getByRole('group', { name: 'Ownership', exact: true })
     .getByRole('radio', { name: 'Competitor', exact: true })
     .check();
-  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Apply filters', exact: true }).click();
   await expect(page).toHaveURL(/owner=competitor_owned/);
   expect(new URL(page.url()).searchParams.get('page')).toBeNull();
   await expect(
@@ -367,7 +367,7 @@ test('source filter drafts only apply on confirmation and reset preserves search
   await page.getByRole('button', { name: 'Filters', exact: true }).click();
   await dialog.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(page).toHaveURL(/owner=competitor_owned/);
-  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Apply filters', exact: true }).click();
   const query = new URL(page.url()).searchParams;
   expect(query.get('owner')).toBeNull();
   expect(query.get('view')).toBe('domains');

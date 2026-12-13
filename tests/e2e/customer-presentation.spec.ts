@@ -328,7 +328,7 @@ test('workspace and public pages keep consistent local fonts, including portals'
   await page.goto('/app/settings');
   const heading = page.getByRole('heading', { name: 'Settings', exact: true });
   await expect(heading).toHaveCSS('font-family', /Switzer/);
-  await expect(heading).toHaveCSS('font-weight', '500');
+  await expect(heading).toHaveCSS('font-weight', '650');
   expect(
     await page.evaluate(async () => {
       const faces = await Promise.all([
@@ -342,17 +342,25 @@ test('workspace and public pages keep consistent local fonts, including portals'
   ).toBe(true);
   const editBrand = page.getByRole('button', { name: 'Edit brand and competitors', exact: true });
   await editBrand.click();
-  const dialog = page.getByRole('dialog', { name: 'Brand and competitors', exact: true });
-  await expect(dialog).toHaveCSS('font-family', /Switzer/);
-  await expect(dialog.getByRole('heading')).toHaveCSS('font-family', /Switzer/);
+  const form = page.getByRole('form', { name: 'Brand configuration', exact: true });
+  await expect(form).toHaveCSS('font-family', /Switzer/);
+  await form.getByLabel('Company name', { exact: true }).fill('Unsaved company');
+  await page
+    .getByRole('region', { name: 'Workspace identity' })
+    .getByRole('button', { name: 'Cancel' })
+    .click();
+  await expect(form).toBeHidden();
+  await expect(editBrand).toBeFocused();
+  await page.getByRole('button', { name: 'Help & feedback', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Help & feedback', exact: true })).toHaveCSS(
+    'font-family',
+    /Switzer/,
+  );
   await expect(page.locator('[data-slot="dialog-overlay"]')).toHaveCSS(
     'background-color',
     /^(?:rgba\(0, 0, 0, 0\.5\)|oklab\(0 0 0 \/ 0\.5\))$/,
   );
-  await dialog.getByLabel('Company name', { exact: true }).fill('Unsaved company');
   await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-  await expect(editBrand).toBeFocused();
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-family', /Newsreader/);
   await page.goto('/login');

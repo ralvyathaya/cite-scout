@@ -5,6 +5,33 @@ import type { GeoRun, GeoObservation, GeoObservationPage } from '../../src/share
 import type { GeoAnalysis } from '../../src/shared/geo-analysis';
 import type { GeoCapabilities } from '../../src/client/pages/v2/GeoWorkspace';
 
+test('supporting answers return to the originating action', async ({ page }) => {
+  await page.goto('/app/playbook/fixture-action-1?fixture=1');
+  await page.getByText('Supporting answers', { exact: true }).click();
+  await page.getByRole('link', { name: 'View original answer and sources' }).first().click();
+  const back = page.getByRole('link', { name: 'Back to Action brief' });
+  await expect(back).toHaveAttribute('href', '/app/playbook/fixture-action-1');
+  await back.click();
+  await expect(page.getByRole('heading', { name: 'Action brief' })).toBeVisible();
+});
+
+test('daily samples export the selected visibility evidence', async ({ page }) => {
+  await page.goto('/app/trends?fixture=1&days=14');
+  await page.getByRole('button', { name: 'Daily samples', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Inspect daily sample evidence' });
+  const answers = await dialog.getByRole('link', { name: 'Original daily answer' }).all();
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export CSV' }).click();
+  const file = await (await download).path();
+  expect(file).toBeTruthy();
+  if (!file) throw new Error('Visibility sample report is unavailable');
+  const csv = await readFile(file, 'utf8');
+  expect(csv).toContain('"Period (days)","Sample date (UTC)","Engine"');
+  const lines = csv.trim().split('\r\n');
+  expect(lines).toHaveLength(answers.length + 1);
+  for (const answer of answers) expect(csv).toContain(String(await answer.getAttribute('href')));
+});
+
 test('saved Markdown answers and adjacent evidence segments stay readable and inert', async ({
   page,
 }, testInfo) => {
@@ -143,6 +170,7 @@ test('local fixture workspace completes the evidence-action loop without any API
       .getByText(
         'Synthetic update: published a clearer buyer comparison with verified product facts.',
       )
+      .filter({ visible: true })
       .first(),
   ).toBeVisible();
   if ((page.viewportSize()?.width ?? 1440) < 1024) {
@@ -152,8 +180,20 @@ test('local fixture workspace completes the evidence-action loop without any API
   await page.getByRole('link', { name: 'Overview', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('.recharts-reference-line-line')).toHaveCount(1);
-  await page.getByText('Action pins & comparisons', { exact: true }).click();
-  await page.locator('a[href="/app/playbook/fixture-action-1"]').first().click();
+  const comparisons = page.getByRole('button', { name: 'View comparisons', exact: true });
+  await comparisons.click();
+  const comparisonDialog = page.getByRole('dialog', { name: 'Action pins & comparisons' });
+  await expect(comparisonDialog).toBeVisible();
+  const table = comparisonDialog.getByRole('table', { name: 'Visibility before and after' });
+  await expect(table.getByRole('columnheader', { name: 'Change' })).toBeVisible();
+  const changeDescription = comparisonDialog.getByText('Synthetic update:', { exact: false });
+  await expect(changeDescription).toBeHidden();
+  await comparisonDialog.getByText('View evidence', { exact: true }).click();
+  await expect(changeDescription).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(comparisons).toBeFocused();
+  await comparisons.click();
+  await comparisonDialog.locator('a[href="/app/playbook/fixture-action-1"]').first().click();
   await page.getByRole('button', { name: 'Monitor Prompts', exact: true }).click();
   await expect(page.getByText(/observations saved/).first()).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('geo-action-pin.png'), fullPage: true });
@@ -166,6 +206,7 @@ test('local fixture workspace completes the evidence-action loop without any API
   await expect(
     page
       .getByText('Synthetic follow-up: verify the updated comparison evidence.', { exact: false })
+      .filter({ visible: true })
       .first(),
   ).toBeVisible();
   await expect(
@@ -174,6 +215,7 @@ test('local fixture workspace completes the evidence-action loop without any API
         'Synthetic update: published a clearer buyer comparison with verified product facts.',
         { exact: false },
       )
+      .filter({ visible: true })
       .first(),
   ).toBeVisible();
   expect(requests).toEqual([]);
@@ -183,7 +225,7 @@ test('GEO pages retain usable layout at mobile and tablet widths', async ({ page
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/app/overview?fixture=1');
     for (const [path, title] of [
-      ['overview', 'Visibility & action overview'],
+      ['overview', 'Overview'],
       ['questions', 'Prompts'],
       ['observations', 'Answers'],
       ['trends', 'Trends'],
@@ -266,6 +308,7 @@ test('GEO quota and partial run retain original evidence when classification fai
   await monitor.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByText('6 of 8 observations saved · running')).toBeVisible();
+  await page.getByText('Check details', { exact: true }).click();
   await expect(page.getByText('provider_unavailable', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'View full answer & provenance' }).first().click();
   await expect(page.getByRole('heading', { name: 'Answer details', exact: true })).toBeVisible();
@@ -325,17 +368,16 @@ test('monitoring setup offers five engines with at most four selected and readab
   });
   await page.goto('/app/overview?fixture=1');
   await expect(page.getByRole('button', { name: 'Monitor Prompts', exact: true })).toBeEnabled();
-  await page.getByText('Monitoring details', { exact: true }).click();
+  await page.getByRole('button', { name: 'Monitoring details', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Monitoring details', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Configure engines', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Configure engines', exact: true }).click();
-  await page.getByRole('button', { name: 'Edit monitoring', exact: true }).click();
-  const settingsDialog = page.getByRole('dialog', {
-    name: 'Edit monitoring configuration',
+  const settingsForm = page.getByRole('form', {
+    name: 'Monitoring configuration',
     exact: true,
   });
   await expect(
-    settingsDialog.getByRole('button', { name: 'Save monitoring settings', exact: true }),
+    settingsForm.getByRole('button', { name: 'Save monitoring settings', exact: true }),
   ).toBeInViewport();
   await expect(
     page.getByRole('checkbox', { name: 'OpenAI Web Search API', exact: true }),
@@ -359,9 +401,7 @@ test('monitoring setup offers five engines with at most four selected and readab
   ).toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Enable daily monitoring' })).not.toBeChecked();
   await page.getByRole('button', { name: 'Save monitoring settings', exact: true }).click();
-  await expect(
-    page.getByRole('status').filter({ hasText: 'Monitoring configuration saved.' }),
-  ).toBeVisible();
+  await expect(page.getByText('Monitoring settings saved', { exact: true })).toBeVisible();
   expect(requests).toEqual([]);
 });
 
@@ -391,9 +431,8 @@ test('engine availability explains customer options without internal setup detai
     }
     await route.fulfill({ json: { data } });
   });
-  await page.goto('/app/settings');
+  await page.goto('/app/settings#monitoring');
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Edit monitoring', exact: true }).click();
   const google = page
     .locator('label')
     .filter({ has: page.getByRole('checkbox', { name: 'Google AI Overview', exact: true }) });
@@ -404,9 +443,7 @@ test('engine availability explains customer options without internal setup detai
   await expect(openai).toContainText('Currently unavailable');
   await expect(openai).not.toContainText('OPENAI_API_KEY');
   await expect(openai).not.toContainText('gpt-6-luna');
-  await expect(
-    page.getByText('Choose another engine or contact support;', { exact: false }),
-  ).toBeVisible();
+  await expect(page.getByRole('combobox')).toHaveCount(0);
 });
 
 test('billing keeps internal accounting out of customer UI while explaining blocked monitoring', async ({

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Check } from 'lucide-react';
+import { Check, LoaderCircle } from 'lucide-react';
 import { publicPlans, type BillingInterval, type BillingSelection } from '@/shared/plans';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
@@ -10,11 +10,15 @@ export function PricingPlans({
   initialInterval = 'month',
   billing,
   busy = false,
+  pendingSelection,
+  selectedPlan,
   onCheckout,
 }: {
   initialInterval?: BillingInterval;
   billing?: PlanBillingStatus;
   busy?: boolean;
+  pendingSelection?: BillingSelection | null;
+  selectedPlan?: BillingSelection | null;
   onCheckout?: (selection: BillingSelection) => void;
 }) {
   const [interval, setInterval] = useState(initialInterval);
@@ -32,6 +36,7 @@ export function PricingPlans({
               size="sm"
               variant={interval === value ? 'secondary' : 'ghost'}
               aria-pressed={interval === value}
+              disabled={busy}
               onClick={() => {
                 setInterval(value);
               }}
@@ -44,6 +49,9 @@ export function PricingPlans({
       </div>
       <div className="grid items-stretch gap-4 md:grid-cols-3">
         {publicPlans.map((plan) => {
+          const selected = selectedPlan?.planId === plan.id && selectedPlan.interval === interval;
+          const pending =
+            pendingSelection?.planId === plan.id && pendingSelection.interval === interval;
           const available =
             billing?.plansEnabled === true &&
             billing.checkoutOptions?.some(
@@ -54,11 +62,16 @@ export function PricingPlans({
             <article
               key={plan.id}
               aria-label={`${plan.name} plan`}
-              className="flex min-w-0 flex-col rounded-xl border bg-card p-5 shadow-sm sm:p-6"
+              className={`flex min-w-0 flex-col rounded-xl border bg-card p-5 shadow-sm sm:p-6 ${selected ? 'border-primary ring-1 ring-primary/20' : ''}`}
             >
               <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xl font-semibold">{plan.name}</h2>
-                {plan.id === 'growth' && <Badge variant="secondary">Recommended</Badge>}
+                {selected ? (
+                  <Badge variant="secondary">Your selection</Badge>
+                ) : (
+                  !selectedPlan &&
+                  plan.id === 'growth' && <Badge variant="secondary">Recommended</Badge>
+                )}
               </div>
               <p className="mt-5 flex flex-wrap items-baseline gap-1.5">
                 <strong className="text-4xl font-semibold tabular-nums">
@@ -95,13 +108,17 @@ export function PricingPlans({
               {onCheckout ? (
                 <Button
                   className="mt-auto w-full"
-                  variant={plan.id === 'growth' ? 'default' : 'outline'}
+                  variant={
+                    selected || (!selectedPlan && plan.id === 'growth') ? 'default' : 'outline'
+                  }
                   disabled={busy || !available}
+                  aria-busy={pending || undefined}
                   onClick={() => {
                     onCheckout({ planId: plan.id, interval });
                   }}
                 >
-                  {busy ? 'Opening checkout…' : `Choose ${plan.name}`}
+                  {pending && <LoaderCircle className="animate-spin" aria-hidden="true" />}
+                  {pending ? 'Opening checkout…' : `Choose ${plan.name}`}
                 </Button>
               ) : (
                 <Button
@@ -128,7 +145,7 @@ export function PricingPlans({
           One check = one prompt on one engine. Manual and scheduled checks share the daily
           allowance; no rollover. Prices exclude applicable taxes.
         </p>
-        {!billing?.plansEnabled && (
+        {!onCheckout && !billing?.plansEnabled && (
           <p role="status" className="text-xs">
             New plans are being prepared. Setup does not purchase a subscription or start
             monitoring.
