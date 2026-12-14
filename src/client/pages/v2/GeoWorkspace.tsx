@@ -3680,11 +3680,14 @@ export function GeoPlaybook() {
     if (actionId || list.loading || !returnFocus.current) return;
     const frame = requestAnimationFrame(() => {
       const saved = returnFocus.current;
+      returnFocus.current = null;
       if (!saved) return;
+      const active = document.activeElement;
+      // A user can move focus before the closing dialog releases the workspace.
+      if (active && active !== document.body && active !== document.getElementById('main')) return;
       const target = rows.current.get(saved.id) ?? heading.current;
       target?.focus({ preventScroll: true });
       window.scrollTo({ top: saved.scroll, behavior: 'instant' });
-      returnFocus.current = null;
     });
     return () => {
       cancelAnimationFrame(frame);

@@ -177,13 +177,17 @@ test('local fixture workspace completes the evidence-action loop without any API
       .filter({ visible: true })
       .first(),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Close action brief', exact: true }).click();
+  const actionBrief = page.getByRole('dialog', { name: 'Action brief', exact: true });
+  await actionBrief.getByRole('button', { name: 'Close action brief', exact: true }).click();
+  await expect(actionBrief).toBeHidden();
   if ((page.viewportSize()?.width ?? 1440) < 1024) {
-    await page.getByRole('button', { name: 'Open navigation', exact: true }).focus();
-    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).press('Enter');
+    const navigation = page.getByRole('dialog', { name: 'Workspace navigation', exact: true });
+    await expect(navigation).toBeVisible();
+    await navigation.getByRole('link', { name: 'Overview', exact: true }).press('Enter');
+  } else {
+    await page.getByRole('link', { name: 'Overview', exact: true }).press('Enter');
   }
-  await page.getByRole('link', { name: 'Overview', exact: true }).focus();
-  await page.keyboard.press('Enter');
   await expect(page.locator('.recharts-reference-line-line')).toHaveCount(1);
   const comparisons = page.getByRole('button', { name: 'View comparisons', exact: true });
   await comparisons.click();
