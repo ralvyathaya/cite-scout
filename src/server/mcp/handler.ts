@@ -17,8 +17,6 @@ import { verifyMcpToken, type VerifiedToken } from './tokens';
 
 type McpEnv = CloudflareBindings & {
   MCP_ENABLED?: string;
-  /** Optional comma-separated extra allowed Origin values (browser clients). */
-  MCP_ALLOWED_ORIGINS?: string;
   /** Optional comma-separated extra allowed Host values (custom domains behind a proxy). */
   MCP_ALLOWED_HOSTS?: string;
 };
@@ -101,10 +99,11 @@ function unauthorized(error?: 'invalid_token') {
   );
 }
 
-function originAllowed(request: Request, env: McpEnv, url: URL): boolean {
+function originAllowed(request: Request, url: URL): boolean {
   const origin = request.headers.get('Origin');
   if (origin === null) return true; // Non-browser clients (coding agents) send no Origin.
-  return origin === url.origin || list(env.MCP_ALLOWED_ORIGINS).includes(origin);
+  // Browsers are not supported (no CORS, no OPTIONS), so only our own origin passes; this blocks DNS-rebinding style calls.
+  return origin === url.origin;
 }
 
 function hostAllowed(request: Request, env: McpEnv, url: URL): boolean {
@@ -316,7 +315,7 @@ export async function handleMcpRequest(
     return new Response(null, { status: 405, headers: { Allow: 'POST', ...SECURITY_HEADERS } });
 
   const url = new URL(request.url);
-  if (!hostAllowed(request, mcpEnv, url) || !originAllowed(request, mcpEnv, url))
+  if (!hostAllowed(request, mcpEnv, url) || !originAllowed(request, url))
     return rpcError(null, -32000, 'Forbidden origin or host.', 403);
 
   const bearer = /^Bearer\s+(\S+)$/i.exec(request.headers.get('Authorization') ?? '')?.[1];
@@ -344,7 +343,8 @@ export async function handleMcpRequest(
   const declared = Number(request.headers.get('Content-Length') ?? 0);
   if (declared > MAX_REQUEST_BYTES) return rpcError(null, -32600, 'Request too large.', 413);
   const body = await request.text();
-  if (body.length > MAX_REQUEST_BYTES) return rpcError(null, -32600, 'Request too large.', 413);
+  if (new TextEncoder().encode(body).byteLength > MAX_REQUEST_BYTES)
+    return rpcError(null, -32600, 'Request too large.', 413);
   let payload: unknown;
   try {
     payload = JSON.parse(body);

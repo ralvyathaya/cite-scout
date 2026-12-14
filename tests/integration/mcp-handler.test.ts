@@ -189,15 +189,29 @@ describe('mcp handler: auth', () => {
     );
     expect(same.status).toBe(200);
     expect((await send(rpc('ping', undefined, a.token))).status).toBe(200);
-    const allowed = geoBindings({ MCP_ENABLED: 'true', MCP_ALLOWED_ORIGINS: 'https://ok.example' });
+    // There is no allow-list for other origins: browsers are not supported.
+    const other = geoBindings({ MCP_ENABLED: 'true' });
     expect(
       (
         await send(
           rpc('ping', undefined, a.token, { headers: { Origin: 'https://ok.example' } }),
-          allowed,
+          other,
         )
       ).status,
-    ).toBe(200);
+    ).toBe(403);
+  });
+
+  it('counts the request body in bytes, not characters', async () => {
+    const a = await owner();
+    // 40,000 two-byte characters is 80,000 bytes: over the 64 KB cap although under 64K characters.
+    const body = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'ping',
+      params: { x: 'é'.repeat(40_000) },
+    });
+    const res = await send(rpc('ping', undefined, a.token, { body }));
+    expect(res.status).toBe(413);
   });
 
   it('rejects a wrong Host header', async () => {
