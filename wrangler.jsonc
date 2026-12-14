@@ -6,7 +6,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"],
+    "run_worker_first": ["/api/*", "/mcp"],
     "binding": "ASSETS",
   },
   // The D1 database keeps its original name; only the Worker was renamed.
@@ -28,6 +28,7 @@
     "traces": { "enabled": true, "head_sampling_rate": 0.05 },
   },
   "vars": {
+    "MCP_ENABLED": "false",
     "BILLING_PLANS_ENABLED": "false",
     "BILLING_PLAN_VARIANTS": "{}",
     "APP_URL": "http://localhost:5173",
