@@ -35,8 +35,16 @@ export const MAX_REQUEST_BYTES = 64 * 1024;
 /** Cap on one tool result: the structured JSON plus the short text summary together stay under it. */
 export const MAX_STRUCTURED_BYTES = 24_000;
 export const TOKEN_CALLS_PER_MINUTE = 60;
-// Shares the user's geo read bucket (geo-routes.ts uses 120 reads per minute) so two doors cannot double the rate.
-export const USER_READS_PER_MINUTE = 120;
+// MCP has its own per-user bucket, apart from the dashboard's geo:<user>:read, so a looping token cannot lock the owner out of the dashboard.
+export const USER_CALLS_PER_MINUTE = 60;
+// Tools that read up to 2,000 observation rows each. Own per-user bucket (simpler than a result cache).
+export const HEAVY_TOOLS: ReadonlySet<string> = new Set([
+  'citescout_get_visibility',
+  'citescout_list_competitors',
+  'citescout_list_citations',
+  'citescout_get_progress',
+]);
+export const HEAVY_CALLS_PER_MINUTE = 10;
 export const READ_AUDIT_SAMPLE = 10;
 const SERVER_INFO = { name: 'citescout', title: 'CiteScout', version: '1.0.0' };
 
@@ -254,8 +262,16 @@ async function callTool(
       'UPGRADE_REQUIRED',
       'CiteScout MCP access needs an active paid plan. Ask the user to upgrade or fix their subscription in CiteScout, then try again.',
     );
-  if (!(await consumeRateLimit(env.DB, `geo:${token.userId}:read`, USER_READS_PER_MINUTE, 60)))
+  if (!(await consumeRateLimit(env.DB, `mcp:user:${token.userId}`, USER_CALLS_PER_MINUTE, 60)))
     return fail('RATE_LIMITED', 'Too many requests for this account. Try again in a minute.');
+  if (
+    HEAVY_TOOLS.has(tool.name) &&
+    !(await consumeRateLimit(env.DB, `mcp:heavy:${token.userId}`, HEAVY_CALLS_PER_MINUTE, 60))
+  )
+    return fail(
+      'RATE_LIMITED',
+      `This tool is limited to ${String(HEAVY_CALLS_PER_MINUTE)} calls per minute. Try again in a minute.`,
+    );
 
   try {
     const result = await tool.run(

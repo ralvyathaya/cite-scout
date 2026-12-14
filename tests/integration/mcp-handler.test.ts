@@ -321,7 +321,10 @@ describe('mcp handler: tools', () => {
     expect(noDiff?.content).toBe(content);
     expect(noDiff?.diff).toBeUndefined();
     expect(noDiff?.responseTruncated).toBe(true);
-    const nested = { ok: true, a: { b: { rows: Array.from({ length: 3000 }, (_, i) => ({ i, pad: 'x'.repeat(40) })) } } };
+    const nested = {
+      ok: true,
+      a: { b: { rows: Array.from({ length: 3000 }, (_, i) => ({ i, pad: 'x'.repeat(40) })) } },
+    };
     const cut = capStructured(nested, 24_000);
     expect(JSON.stringify(cut).length).toBeLessThanOrEqual(24_000);
     // A string that alone exceeds the cap is an error, not a silent cut.
@@ -344,10 +347,12 @@ describe('mcp handler: limits and audit', () => {
     });
   });
 
-  it('shares the user geo read bucket', async () => {
+  it('uses its own user bucket, not the dashboard geo bucket', async () => {
     const a = await owner();
     for (let i = 0; i < 120; i += 1)
       await consumeRateLimit(env.DB, `geo:${a.userId}:read`, 120, 60);
+    expect((await call(a.token, 'citescout_whoami')).body.result.isError).toBeUndefined();
+    for (let i = 0; i < 60; i += 1) await consumeRateLimit(env.DB, `mcp:user:${a.userId}`, 60, 60);
     const { body } = await call(a.token, 'citescout_whoami');
     expect(body.result.isError).toBe(true);
     expect(body.result.content[0].text).toContain('RATE_LIMITED');
