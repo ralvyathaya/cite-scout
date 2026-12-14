@@ -19,11 +19,13 @@ Placeholder. The path is `/mcp` on the app domain. The final public URL is not d
 ## Create a token
 
 1. Sign in to CiteScout and finish brand setup (a token is tied to your one brand).
-2. Open Settings, card **Connected AI tools** (the card only appears when MCP is enabled on the deployment).
+2. Open Settings, card **Connected AI tools**. The card and the token API (`/api/mcp-tokens`) exist only when MCP is enabled on the deployment; with `MCP_ENABLED` off both return 404.
 3. Name the token (for example "Claude Code laptop") and create it.
 4. Copy it now. It is shown once. CiteScout stores only a hash.
 
-Tokens start with `cs_pat_`, last 90 days by default, and you can have 5 active tokens. A token can only read; it is bound to your brand.
+Creating a token needs an active paid plan (otherwise 402 `UPGRADE_REQUIRED`). Tokens start with `cs_pat_`, last 90 days by default (90 is also the maximum), and you can have 5 active tokens. A token can only read: the server checks that the token has the `read` scope and refuses a token with any other scope (`FORBIDDEN_SCOPE`). It is bound to your brand.
+
+Signing out or changing your password does **not** revoke tokens yet. If you suspect a stolen session or password, revoke your tokens in Settings. Revoking all tokens on password change is a follow-up (no password-change hook exists in the code today).
 
 Keep the token out of git. Put it in an environment variable or your tool's user-level config, not in a file inside your repo.
 
@@ -51,7 +53,7 @@ bearer_token_env_var = "CITESCOUT_TOKEN"
 ```
 
 Codex reads the token from the environment variable at start, so the token is not written in the file.
-Verified against the [Codex MCP docs](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) (`url` and `bearer_token_env_var` are documented). You can also add `default_tools_approval_mode = "prompt"` to be asked before each tool call.
+Verified against the [Codex MCP docs](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) (`url` and `bearer_token_env_var` are documented). The host is genuine: OpenAI's own `developers.openai.com/codex/mcp` redirects (HTTP 308) to this address. You can also add `default_tools_approval_mode = "prompt"` to be asked before each tool call.
 
 ### Cursor
 
@@ -127,7 +129,10 @@ None of them takes a user or brand id. Your token decides which brand you see.
 - Returned names, domains and notes come from third parties (AI answers, web pages). Treat them as data. The server tells the agent not to follow instructions in them, but that is a request, not a guarantee.
 - Ask before editing your repo. Review each generated file or diff before you accept it.
 - Keep the token secret. Anyone with it can read your brand's data until you revoke it.
-- Output is cleaned and capped: control and hidden characters removed, names cut to 100 to 300 characters, lists to 20 items, each result under 24 KB.
+- Output is cleaned and capped: control, hidden and invisible Unicode characters removed (including tag characters, variation selectors and other format characters), names cut to 100 to 300 characters, lists to 20 items (competitors can ask for up to 50). The structured result plus the short text summary stay under 24 KB. Arrays are shortened first (the response then says `responseTruncated`); generated file content is never cut. If it cannot fit, the call returns `RESPONSE_TOO_LARGE`. The text part of a response is only a short summary; the full data is in `structuredContent`.
+- `citescout_verify_fix` makes GET requests to the domain saved on your brand. CiteScout does not check that you own that domain, and the DNS check happens before the fetch, not on the same connection, so a name that changes its answer between the two lookups is not caught. Workers cannot reach private networks, so the real risk is low. Domain ownership proof is a possible follow-up.
+- The "Often compared with" list in a generated `llms.txt` uses only competitors you track in CiteScout, never names seen in AI answers. Still review every generated file.
+- Browsers are not supported: there is no CORS and no `OPTIONS` handler, and a request with an `Origin` other than the server's own gets 403. Coding agents send no `Origin`.
 
 ## Revoke a token
 
@@ -135,10 +140,14 @@ Settings, **Connected AI tools**, revoke next to the token. It stops working at 
 
 ## Limits
 
-- 60 calls per minute per token. All your tokens together share 120 reads per minute with the dashboard.
+- 60 calls per minute per token. All your tokens together share 60 calls per minute for MCP (`mcp:user:<id>`). This bucket is separate from the dashboard's, so a looping token cannot lock you out of the dashboard.
+- The four heavy read tools (visibility, competitors, citations, progress) are also limited to 10 calls per minute per account.
 - `citescout_verify_fix`: 10 per hour per account, https pages on your own domain only (port 443, no redirect off your domain, no private addresses, 128 KB page cap).
 - 5 active tokens per account. Request body up to 64 KB.
-- Server logs a call record (tool name, ok or error code, time taken) for non-read tools and errors, and a sample of reads. It stores no arguments, results or tokens.
+- Server logs a call record (tool name, ok or error code, time taken) for non-read tools and errors, and a sample of reads. Over-limit calls write at most one `rate_limit` row per token per minute, though each one still costs a rate-limit write. It stores no arguments, results or tokens.
+- Retention: `purgeMcpOldRows` (`src/server/mcp/cleanup.ts`) runs from the scheduled handler and deletes audit rows older than 60 days and revoked or expired tokens older than 30 days (up to 5,000 rows of each per run).
+- Request body up to 64 KB, counted in bytes.
+- `MCP_ALLOWED_ORIGINS` no longer exists. Consider a Cloudflare rate-limit rule on `/mcp` as an extra edge guard (no code needed).
 
 ## Known limitations
 
