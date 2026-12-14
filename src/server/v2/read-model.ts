@@ -35,6 +35,7 @@ export const questionView = (q: typeof prompts.$inferSelect): V2Question => ({
   archivedAt: iso(q.archivedAt),
   updatedAt: q.updatedAt.toISOString(),
   replacesQuestionId: q.replacesQuestionId,
+  marketRowId: q.marketId,
 });
 export async function ownedProject(env: CloudflareBindings, userId: string) {
   return drizzle(env.DB).select().from(projects).where(eq(projects.userId, userId)).get();

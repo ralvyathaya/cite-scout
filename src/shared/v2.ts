@@ -8,6 +8,8 @@ export interface V2Question {
   archivedAt: string | null;
   updatedAt: string;
   replacesQuestionId: string | null;
+  /** project_markets row id the prompt belongs to; null for prompts made before markets. */
+  marketRowId?: string | null;
 }
 export interface V2Project {
   id: string;

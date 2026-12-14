@@ -28,6 +28,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/too
 import { EngineIcon } from '../../components/EngineIcon';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
 import { api, useResource } from './api';
+import { marketTag, promptMarketId, type ProjectMarketsPayload } from './project-markets';
 import { GeoMonitor } from './GeoWorkspace';
 import { WorkspaceHeading } from './WorkspaceHeading';
 import { MonitoringNavigation } from './MonitoringNavigation';
@@ -131,6 +132,12 @@ export function PromptWorkspace({
     ? filterValue
     : 'Active';
   const groupFilter = params.get('group') ?? 'all';
+  const marketFilter = params.get('market') ?? 'all';
+  const projectMarkets = useResource<ProjectMarketsPayload>('/project/markets');
+  const marketList = projectMarkets.data?.markets ?? [];
+  const primaryMarket = marketList.find((m) => m.isPrimary)?.marketId ?? marketList[0]?.marketId;
+  const [addMarket, setAddMarket] = useState('');
+  const [suggesting, setSuggesting] = useState(false);
   const groupBy = params.get('groupBy') === 'group' ? 'group' : 'none';
   function updateFilters(values: Record<string, string>, replace = false) {
     const next = new URLSearchParams(params);
@@ -139,6 +146,7 @@ export function PromptWorkspace({
         !value ||
         (key === 'status' && value === 'Active') ||
         (key === 'group' && value === 'all') ||
+        (key === 'market' && value === 'all') ||
         (key === 'groupBy' && value === 'none')
       )
         next.delete(key);
@@ -176,6 +184,8 @@ export function PromptWorkspace({
     (prompt) =>
       (filter === 'All' || status(prompt) === filter) &&
       prompt.text.toLowerCase().includes(search.trim().toLowerCase()) &&
+      (marketFilter === 'all' ||
+        (promptMarketId(prompt.marketRowId, marketList) ?? primaryMarket) === marketFilter) &&
       (groupFilter === 'all' ||
         (groupFilter === 'ungrouped'
           ? !groups.data?.some((group) => group.promptIds.includes(prompt.id))
@@ -236,6 +246,33 @@ export function PromptWorkspace({
     setManageOpen(false);
     setGroupOpen(true);
   }
+  const chosenMarket = addMarket || primaryMarket || '';
+  /** One AI prompt idea in the chosen market's language. Fills the text box; the user still saves it. */
+  async function suggestPrompt() {
+    const domain = data.project?.canonicalDomain;
+    const [country, language] = chosenMarket.split('-');
+    if (!domain || !country || !language || suggesting) return;
+    setSuggesting(true);
+    setError(null);
+    try {
+      const result = await api<{ prompt: { text: string } }>('/onboarding/prompts/regenerate', {
+        website: domain,
+        requestId: crypto.randomUUID(),
+        market: { country, language },
+        avoid: prompts
+          .filter(
+            (p) => (promptMarketId(p.marketRowId, marketList) ?? primaryMarket) === chosenMarket,
+          )
+          .map((p) => p.text)
+          .slice(0, 30),
+      });
+      setText(result.prompt.text);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason : new Error('Could not suggest a prompt.'));
+    } finally {
+      setSuggesting(false);
+    }
+  }
   const actions = (
     <div className="flex flex-wrap gap-2">
       <Dialog
@@ -271,13 +308,32 @@ export function PromptWorkspace({
             onSubmit={(event) => {
               event.preventDefault();
               void mutate(async () => {
-                await api('/questions', { text });
+                await api('/questions', chosenMarket ? { text, marketId: chosenMarket } : { text });
                 setText('');
                 setPromptOpen(false);
               });
             }}
           >
             <div className="min-h-0 space-y-4 overflow-y-auto p-5">
+              {marketList.length > 0 && (
+                <label className="block space-y-2 text-sm">
+                  Market
+                  <select
+                    className="h-10 w-full rounded-md border bg-background px-2 text-sm"
+                    value={chosenMarket}
+                    onChange={(event) => {
+                      setAddMarket(event.target.value);
+                    }}
+                  >
+                    {marketList.map((m) => (
+                      <option key={m.id} value={m.marketId}>
+                        {marketTag(m.marketId)}
+                        {m.isPrimary ? ' (main)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="block space-y-2 text-sm">
                 Prompt
                 <Textarea
@@ -296,7 +352,17 @@ export function PromptWorkspace({
                 </p>
               )}
             </div>
-            <footer className="flex shrink-0 justify-end border-t px-5 py-4">
+            <footer className="flex shrink-0 justify-end gap-2 border-t px-5 py-4">
+              {marketList.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy || suggesting}
+                  onClick={() => void suggestPrompt()}
+                >
+                  {suggesting ? 'Thinking.' : 'Suggest a prompt'}
+                </Button>
+              )}
               <Button disabled={busy}>Save prompt</Button>
             </footer>
           </form>
@@ -489,6 +555,23 @@ export function PromptWorkspace({
             label: value,
           }))}
         />
+        {marketList.length > 1 && (
+          <select
+            aria-label="Filter by market"
+            className="h-10 rounded-md border bg-background px-2 text-sm"
+            value={marketFilter}
+            onChange={(event) => {
+              updateFilters({ market: event.target.value });
+            }}
+          >
+            <option value="all">All markets</option>
+            {marketList.map((m) => (
+              <option key={m.id} value={m.marketId}>
+                {marketTag(m.marketId)}
+              </option>
+            ))}
+          </select>
+        )}
         {showGroups && (
           <WorkspaceModal
             title="Prompt filters"
@@ -739,6 +822,13 @@ export function PromptWorkspace({
                       >
                         {prompt.text}
                       </Link>
+                      {marketList.length > 0 && (
+                        <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                          {marketTag(
+                            promptMarketId(prompt.marketRowId, marketList) ?? primaryMarket,
+                          )}
+                        </span>
+                      )}
                     </th>
                     {showGroups && (
                       <td className="px-3 py-2" data-label="Groups">

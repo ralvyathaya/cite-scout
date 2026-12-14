@@ -247,4 +247,30 @@ describe('project markets', () => {
       expect((await old.create()).status).toBe(201);
     });
   });
+
+  it('adds a prompt to a chosen market and rejects a market outside the project', async () => {
+    const { call, create } = await account('21');
+    expect(
+      (
+        await create([
+          { country: 'DE', language: 'de' },
+          { country: 'FR', language: 'fr' },
+        ])
+      ).status,
+    ).toBe(201);
+    const { markets } = (await call('GET', '/project/markets')).json.data;
+    const fr = markets.find((m: any) => m.marketId === 'FR-fr');
+    const added = await call('POST', '/questions', {
+      text: 'Quel outil de planification choisir pour une petite equipe?',
+      marketId: 'FR-fr',
+    });
+    expect(added.status).toBe(201);
+    const project = (await call('GET', '/project')).json.data.project;
+    expect(project.questions.find((q: any) => q.id === added.json.data.id).marketRowId).toBe(fr.id);
+    const outside = await call('POST', '/questions', {
+      text: 'Which scheduling tools work in Japan for teams?',
+      marketId: 'JP-ja',
+    });
+    expect(outside.json.error.code).toBe('PROMPT_MARKET_INVALID');
+  });
 });

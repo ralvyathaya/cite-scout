@@ -24,6 +24,7 @@ import {
   resolveMarkets,
   resolveProjectPrompts,
 } from './geo-store';
+import { marketId, parseMarketId } from '../../shared/markets';
 import { projectPromptSchema } from '../../shared/onboarding';
 import { planLimitSql } from '../scan-policy';
 import {
@@ -497,9 +498,31 @@ v2Routes.get('/questions', async (c) =>
   c.json({ data: await questionRows(c.env, c.get('userId')) }),
 );
 v2Routes.post('/questions', async (c) => {
-  const input = parsed(z.object({ text: questionText }), await readJson(c.req.raw));
+  const input = parsed(
+    z.object({
+      text: questionText,
+      marketId: z
+        .string()
+        .regex(/^[A-Za-z]{2}-[A-Za-z]{2}$/)
+        .optional(),
+    }),
+    await readJson(c.req.raw),
+  );
   if (!(await paidAccess(c.env, c.get('userId')))) throw new Error('PAID_ACCESS_REQUIRED');
   const m = await mutation(c.env, c.get('userId'));
+  // Optional market ("DE-de"): must be one of the project's active markets.
+  const market = parseMarketId(input.marketId ?? '');
+  const marketCode = market ? marketId(market.country, market.language) : '';
+  if (
+    input.marketId &&
+    !(await sql(
+      c.env,
+      `SELECT id FROM project_markets WHERE project_id=? AND country||'-'||language=? AND enabled=1`,
+      m.project.id,
+      marketCode,
+    ).first())
+  )
+    throw new Error('PROMPT_MARKET_INVALID');
   const limit = await activePromptLimit(c.env, c.get('userId'));
   const existing = await sql(
     c.env,
@@ -517,14 +540,16 @@ v2Routes.post('/questions', async (c) => {
     m.claim,
     sql(
       c.env,
-      `INSERT INTO prompts(id,project_id,text,normalized_text,enabled,created_at,updated_at)
-    SELECT ?,?,?,?,1,?,? WHERE ${m.guard} AND (SELECT count(*) FROM prompts WHERE project_id=? AND enabled=1 AND archived_at IS NULL)<min(?,(SELECT ${planLimitSql(c.env, 'promptLimit', true)} FROM projects p WHERE p.id='${m.project.id}'))`,
+      `INSERT INTO prompts(id,project_id,text,normalized_text,enabled,created_at,updated_at,market_id,source)
+    SELECT ?,?,?,?,1,?,?,(SELECT id FROM project_markets WHERE project_id=? AND country||'-'||language=? AND enabled=1),'user' WHERE ${m.guard} AND (SELECT count(*) FROM prompts WHERE project_id=? AND enabled=1 AND archived_at IS NULL)<min(?,(SELECT ${planLimitSql(c.env, 'promptLimit', true)} FROM projects p WHERE p.id='${m.project.id}'))`,
       id,
       m.project.id,
       input.text,
       normalizeText(input.text),
       m.now,
       m.now,
+      m.project.id,
+      marketCode,
       m.project.id,
       limit,
     ),
