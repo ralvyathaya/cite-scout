@@ -241,7 +241,8 @@ describe('mcp handler: tools', () => {
     });
     await syncGeoActions(env, a.userId, latest);
     for (const tool of MCP_TOOLS) {
-      const { res, body } = await call(a.token, tool.name);
+      const needsType = tool.name === 'citescout_get_fix' || tool.name === 'citescout_verify_fix';
+      const { res, body } = await call(a.token, tool.name, needsType ? { type: 'llms_txt' } : {});
       expect(res.status).toBe(200);
       expect(body.result.isError).toBeUndefined();
       expect(tool.outputSchema.safeParse(body.result.structuredContent).success).toBe(true);
@@ -294,7 +295,7 @@ describe('mcp handler: tools', () => {
     }
     const { body } = await call(a.token, 'citescout_whoami', { userId: b.userId });
     expect(body.result.isError).toBe(true);
-    const unknown = await call(a.token, 'citescout_get_fix', { fixId: 'x' });
+    const unknown = await call(a.token, 'citescout_start_scan', { fixId: 'x' });
     expect(unknown.body.error.code).toBe(-32602);
   });
 

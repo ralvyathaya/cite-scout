@@ -17,7 +17,7 @@ export default defineConfig(async () => {
           ],
           test: {
             name: 'integration',
-            include: ['tests/integration/**/*.test.ts'],
+            include: ['tests/integration/**/*.test.ts', 'tests/mcp/**/*.test.ts'],
             setupFiles: ['./tests/integration/setup.ts'],
             testTimeout: 20_000,
           },
