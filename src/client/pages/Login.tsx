@@ -3,12 +3,11 @@ import { MailCheck } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 import { billingSelectionQuery } from '@/client/lib/billing-selection';
 import { GoogleColorIcon } from '@/client/components/brand-icons';
-import { BrandLogo } from '@/client/components/BrandLogo';
+import { AuthShell } from '@/client/components/AuthShell';
 import { Button } from '@/client/components/ui/button';
 import { Input } from '@/client/components/ui/input';
 import { Label } from '@/client/components/ui/label';
 import { usePageTitle } from '@/client/use-page-title';
-import './login.css';
 
 interface LoginResponse {
   data?: { accepted: boolean; message: string };
@@ -183,103 +182,95 @@ export function Login() {
   const sent = status === 'sent';
   const sending = status === 'sending';
   return (
-    <main id="main" className="auth-page">
-      <aside className="auth-art" aria-hidden="true">
-        <p>See your brand through your buyers’ questions.</p>
-      </aside>
-      <section className="auth-panel" aria-labelledby="auth-title">
-        <div className="auth-inner">
-          <Link to="/" className="inline-flex" aria-label="CiteScout home">
-            <BrandLogo />
-          </Link>
-          <h1 id="auth-title">{signup ? 'Create your account' : 'Sign in to CiteScout'}</h1>
-          <p className="auth-intro">
-            {signup
-              ? 'Set up your workspace with Google or a secure email link.'
-              : 'Continue with Google or a secure email link.'}
-          </p>
+    <AuthShell
+      title={signup ? 'Create your account' : 'Sign in to CiteScout'}
+      intro={
+        signup
+          ? 'Set up your workspace with Google or a secure email link.'
+          : 'Continue with Google or a secure email link.'
+      }
+      footer={
+        <p className="auth-legal">
+          Email links are single-use and expire after 10 minutes. By continuing, you agree to our{' '}
+          <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy Policy</Link>.
+        </p>
+      }
+    >
+      <Button
+        type="button"
+        variant="outline"
+        disabled={googleLoading || sending}
+        aria-busy={googleLoading}
+        onClick={() => {
+          void handleGoogleSignIn();
+        }}
+      >
+        <GoogleColorIcon className="size-5" />
+        {googleLoading ? 'Connecting to Google…' : 'Continue with Google'}
+      </Button>
 
-          <Button
-            type="button"
-            variant="outline"
-            disabled={googleLoading || sending}
-            aria-busy={googleLoading}
-            onClick={() => {
-              void handleGoogleSignIn();
+      <div className="auth-divider">or</div>
+      <form
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+      >
+        <div className="auth-email">
+          <Label htmlFor="email">Work email</Label>
+          <Input
+            id="email"
+            type="email"
+            required
+            autoComplete="email"
+            autoCapitalize="none"
+            readOnly={sending || sent}
+            value={email}
+            placeholder="you@company.com"
+            onChange={(event) => {
+              setEmail(event.target.value);
             }}
-          >
-            <GoogleColorIcon className="size-5" />
-            {googleLoading ? 'Connecting to Google…' : 'Continue with Google'}
-          </Button>
-
-          <div className="auth-divider">or</div>
-          <form
-            onSubmit={(event) => {
-              void submit(event);
-            }}
-          >
-            <div className="auth-email">
-              <Label htmlFor="email">Work email</Label>
-              <Input
-                id="email"
-                type="email"
-                required
-                autoComplete="email"
-                autoCapitalize="none"
-                readOnly={sending || sent}
-                value={email}
-                placeholder="you@company.com"
-                onChange={(event) => {
-                  setEmail(event.target.value);
-                }}
-              />
-            </div>
-            <div ref={widget} className="auth-verification" hidden={sent} />
-            {!sent && (
-              <Button
-                type="submit"
-                disabled={sending || googleLoading || !turnstileToken}
-                aria-busy={sending}
-              >
-                {sending ? 'Sending…' : 'Email my secure link'}
-              </Button>
-            )}
-            <div className="auth-message" data-state={status} role="status" aria-live="polite">
-              {sent && <MailCheck size={20} aria-hidden="true" />}
-              {message}
-            </div>
-            {sent && (
-              <button
-                className="auth-retry"
-                type="button"
-                onClick={() => {
-                  setStatus('idle');
-                  setMessage('');
-                  document.getElementById('email')?.focus();
-                }}
-              >
-                Edit email or request another link
-              </button>
-            )}
-            {import.meta.env.DEV && sent && turnstileToken === 'local-development' && (
-              <p className="text-sm text-muted-foreground">
-                Local development only. Check the dev server terminal for the link.
-              </p>
-            )}
-          </form>
-
-          <p className="auth-switch">
-            {signup ? 'Already have an account?' : 'New to CiteScout?'}{' '}
-            <Link to={{ pathname: '/login', search: switchParams.toString() }}>
-              {signup ? 'Sign in' : 'Create an account'}
-            </Link>
-          </p>
-          <p className="auth-legal">
-            Email links are single-use and expire after 10 minutes. By continuing, you agree to our{' '}
-            <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy Policy</Link>.
-          </p>
+          />
         </div>
-      </section>
-    </main>
+        <div ref={widget} className="auth-verification" hidden={sent} />
+        {!sent && (
+          <Button
+            type="submit"
+            disabled={sending || googleLoading || !turnstileToken}
+            aria-busy={sending}
+          >
+            {sending ? 'Sending…' : 'Email my secure link'}
+          </Button>
+        )}
+        <div className="auth-message" data-state={status} role="status" aria-live="polite">
+          {sent && <MailCheck size={20} aria-hidden="true" />}
+          {message}
+        </div>
+        {sent && (
+          <button
+            className="auth-retry"
+            type="button"
+            onClick={() => {
+              setStatus('idle');
+              setMessage('');
+              document.getElementById('email')?.focus();
+            }}
+          >
+            Edit email or request another link
+          </button>
+        )}
+        {import.meta.env.DEV && sent && turnstileToken === 'local-development' && (
+          <p className="text-sm text-muted-foreground">
+            Local development only. Check the dev server terminal for the link.
+          </p>
+        )}
+      </form>
+
+      <p className="auth-switch">
+        {signup ? 'Already have an account?' : 'New to CiteScout?'}{' '}
+        <Link to={{ pathname: '/login', search: switchParams.toString() }}>
+          {signup ? 'Sign in' : 'Create an account'}
+        </Link>
+      </p>
+    </AuthShell>
   );
 }
