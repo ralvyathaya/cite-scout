@@ -73,6 +73,16 @@ export async function deleteAccountData(
   );
   statements.push(
     env.DB.prepare(
+      'DELETE FROM mcp_tokens WHERE user_id = ? AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id = ?)',
+    ).bind(userId, userId),
+  );
+  statements.push(
+    env.DB.prepare(
+      'DELETE FROM mcp_audit WHERE user_id = ? AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id = ?)',
+    ).bind(userId, userId),
+  );
+  statements.push(
+    env.DB.prepare(
       'DELETE FROM users WHERE id = ? AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id = ?)',
     ).bind(userId, userId),
   );
