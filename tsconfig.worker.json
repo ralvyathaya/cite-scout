@@ -18,6 +18,7 @@
     "src/integrations",
     "src/shared",
     "tests/integration",
+    "tests/mcp",
     "tests/env.d.ts"
   ]
 }
