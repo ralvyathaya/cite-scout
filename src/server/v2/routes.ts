@@ -18,7 +18,13 @@ import {
   suggestWebsitePrompts,
   suggestWebsiteSetup,
 } from './onboarding';
-import { marketStatements, readProjectMarkets, resolveMarkets } from './geo-store';
+import {
+  marketStatements,
+  readProjectMarkets,
+  resolveMarkets,
+  resolveProjectPrompts,
+} from './geo-store';
+import { projectPromptSchema } from '../../shared/onboarding';
 import { planLimitSql } from '../scan-policy';
 import {
   ownedProject,
@@ -117,6 +123,8 @@ const errorMessages: Record<string, string> = {
   USE_V2_FLOW: 'Finish project setup before scanning.',
   MARKET_COMING_SOON: 'This market is coming soon. Choose a launch market.',
   MARKET_LIMIT: 'Your plan allows fewer markets. Remove a market or choose a larger plan.',
+  PROMPT_MARKET_INVALID: 'Every prompt must use one of your selected markets.',
+  PROMPT_COUNT: 'Select at least three prompts. Without a plan, select exactly three.',
 };
 v2Routes.use('*', async (c, next) => {
   const session = await createAuth(c.env).api.getSession({ headers: c.req.raw.headers });
@@ -132,7 +140,13 @@ v2Routes.onError((error, c) => {
     { error: { code, message: errorMessages[code] } },
     code.endsWith('NOT_FOUND')
       ? 404
-      : code === 'VALIDATION_ERROR' || code === 'DUPLICATE_INPUT' || code === 'MARKET_COMING_SOON'
+      : [
+            'VALIDATION_ERROR',
+            'DUPLICATE_INPUT',
+            'MARKET_COMING_SOON',
+            'PROMPT_MARKET_INVALID',
+            'PROMPT_COUNT',
+          ].includes(code)
         ? 422
         : code.includes('REQUIRED') && code !== 'REPLACE_REQUIRED'
           ? 403
@@ -140,7 +154,9 @@ v2Routes.onError((error, c) => {
   );
 });
 v2Routes.route('/geo', geoRoutes);
-async function onboardingGuard(c: Context<{ Bindings: CloudflareBindings; Variables: { userId: string } }>) {
+async function onboardingGuard(
+  c: Context<{ Bindings: CloudflareBindings; Variables: { userId: string } }>,
+) {
   if (await consumeRateLimit(c.env.DB, `setup:${c.get('userId')}`, 6, 60)) return null;
   return c.json(
     {
@@ -195,25 +211,33 @@ v2Routes.post('/project', async (c) => {
   const userId = c.get('userId');
   const input = parsed(
     identity.extend({
-      questions: z.array(questionText).length(3),
+      // Old body: exactly three questions. New body: `prompts` tagged with market and source.
+      questions: z.array(questionText).optional(),
+      prompts: z.array(projectPromptSchema).max(30).optional(),
       markets: z.unknown().optional(),
       idempotencyKey: z.string().min(8).max(100),
     }),
     await readJson(c.req.raw),
   );
   uniqueIdentity(input);
-  if (new Set(input.questions.map(normalizeText)).size !== 3) throw new Error('DUPLICATE_INPUT');
   // No markets sent (old clients): one primary US/en market, as before.
   const markets = await resolveMarkets(
     c.env,
     userId,
     input.markets ?? [{ country: 'US', language: 'en' }],
   );
+  // Same cap as scanning: the plan's active prompt limit across all markets; three without a plan.
+  const plan = await userPlan(c.env, userId);
+  const rows = resolveProjectPrompts(input, markets, plan?.promptLimit ?? 3);
+  if (input.questions && input.questions.length !== 3) throw new Error('VALIDATION_ERROR');
+  if (!plan && rows.length !== 3) throw new Error('PROMPT_COUNT');
   const contentHash = await hash({
     brandName: input.brandName,
     canonicalDomain: input.canonicalDomain,
     competitors: input.competitors,
-    questions: input.questions,
+    ...(input.prompts === undefined
+      ? { questions: input.questions }
+      : { prompts: rows.map((r) => [r.text, r.marketId, r.source]) }),
     ...(input.markets === undefined ? {} : { markets }),
   });
   const existing = await ownedProject(c.env, userId);
@@ -228,8 +252,8 @@ v2Routes.post('/project', async (c) => {
     sql(
       c.env,
       `INSERT OR IGNORE INTO projects
-    (id,user_id,name,brand_name,canonical_domain,context_version,v2_enabled_at,creation_key,creation_hash,created_at,updated_at)
-    VALUES(?,?,?,?,?,1,?,?,?,?,?)`,
+    (id,user_id,name,brand_name,canonical_domain,context_version,v2_enabled_at,creation_key,creation_hash,created_at,updated_at,onboarding_completed_at)
+    VALUES(?,?,?,?,?,1,?,?,?,?,?,?)`,
       projectId,
       userId,
       input.brandName,
@@ -240,25 +264,28 @@ v2Routes.post('/project', async (c) => {
       contentHash,
       now,
       now,
+      now,
     ),
   ];
   statements.push(...marketStatements(c.env, projectId, markets, now));
   const questionIds: string[] = [];
-  for (const text of input.questions) {
+  for (const row of rows) {
     const id = crypto.randomUUID();
     questionIds.push(id);
     statements.push(
       sql(
         c.env,
         `INSERT INTO prompts
-    (id,project_id,text,normalized_text,enabled,created_at,updated_at,market_id) SELECT ?,?,?,?,1,?,?,(SELECT id FROM project_markets WHERE project_id=? AND is_primary=1 AND enabled=1) WHERE EXISTS(SELECT 1 FROM projects WHERE id=?)`,
+    (id,project_id,text,normalized_text,enabled,created_at,updated_at,market_id,source) SELECT ?,?,?,?,1,?,?,(SELECT id FROM project_markets WHERE project_id=? AND country||'-'||language=? AND enabled=1),? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?)`,
         id,
         projectId,
-        text,
-        normalizeText(text),
+        row.text,
+        normalizeText(row.text),
         now,
         now,
         projectId,
+        row.marketId,
+        row.source,
         projectId,
       ),
     );

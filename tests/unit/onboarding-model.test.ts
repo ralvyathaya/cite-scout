@@ -9,7 +9,6 @@ import {
   preselectCount,
   projectBody,
   promptProblem,
-  unsavedPromptCount,
   type Draft,
 } from '../../src/client/pages/v2/onboarding-model';
 
@@ -106,15 +105,16 @@ describe('onboarding model', () => {
     expect(promptProblem(applyPreselection(draft(['US-en']), 3), trial)).toBeNull();
   });
 
-  it('builds the project body with the main market first and three questions', () => {
+  it('builds the project body with the main market first and market-tagged prompts', () => {
     const d = applyPreselection(draft(['DE-de', 'US-en']), 10);
     const body = projectBody(d, 'key-12345');
     expect(body.markets).toEqual([
       { country: 'DE', language: 'de', primary: true },
       { country: 'US', language: 'en' },
     ]);
-    expect(body.questions).toHaveLength(3);
+    expect(body.prompts).toHaveLength(10);
+    expect(body.prompts[0]).toMatchObject({ country: 'DE', language: 'de', source: 'ai' });
+    expect(body.prompts.filter((p) => p.country === 'US')).toHaveLength(5);
     expect(body.canonicalDomain).toBe('example.com');
-    expect(unsavedPromptCount(d)).toBe(5);
   });
 });

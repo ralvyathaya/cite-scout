@@ -21,7 +21,6 @@ import {
   applyPreselection,
   clearDraft,
   emptyProfile,
-  extraPrimaryPrompts,
   limitsFor,
   loadDraft,
   marketProblem,
@@ -36,7 +35,6 @@ import {
   suggestedMarket,
   toMarketDraft,
   toProfile,
-  unsavedPromptCount,
   type Draft,
   type StepIndex,
 } from './onboarding-model';
@@ -392,22 +390,6 @@ export function V2Onboarding() {
         '/project',
         projectBody(draft, creation.current.id),
       );
-      let failedExtras = 0;
-      if (limits.paid) {
-        for (const text of extraPrimaryPrompts(draft)) {
-          try {
-            await api('/questions', { text });
-          } catch {
-            failedExtras += 1;
-          }
-        }
-      }
-      if (failedExtras > 0)
-        notify(
-          'error',
-          'Some prompts were not saved',
-          `${String(failedExtras)} prompt${failedExtras === 1 ? '' : 's'} could not be added. Add them from Prompts.`,
-        );
       if (!baseline && created.projectId)
         saveGuide(created.projectId, { completed: 1, display: 'open' });
       let next = selectedPlan ? `/app/billing${billingSelectionQuery(params)}` : '/app/overview';
@@ -467,7 +449,6 @@ export function V2Onboarding() {
     );
 
   const total = selectedCount(draft);
-  const unsaved = unsavedPromptCount(draft);
   const nextLabel = [
     'Read my website',
     'Looks right',
@@ -615,13 +596,6 @@ export function V2Onboarding() {
                   <dd>{total} selected</dd>
                 </div>
               </dl>
-              {unsaved > 0 && (
-                <p className="onb-warn" role="note">
-                  {unsaved} prompt{unsaved === 1 ? '' : 's'} for your other market
-                  {draft.chosen.length > 2 ? 's' : ''} can’t be saved yet. Your main market’s
-                  prompts are saved now, and your markets are saved too.
-                </p>
-              )}
               <p className="onb-hint">
                 {reviewMode
                   ? 'Finish the review. Nothing is saved and no check runs.'

@@ -2,6 +2,7 @@ import { normalizeDomain, normalizeText } from '../../../domain/normalization';
 import { getMarket, listSupportedMarkets } from '../../../shared/markets';
 import { marketLimit } from '../../../shared/plans';
 import type {
+  ProjectPromptInput,
   MarketPromptSet,
   OnboardingPromptsSuggestion,
   PromptIntent,
@@ -217,15 +218,25 @@ export function profileProblem(profile: ProfileDraft): string | null {
   return null;
 }
 
-/** Body for POST /api/v2/project. The server saves these first prompts in the primary market. */
+/** Body for POST /api/v2/project. Every selected prompt goes with its market and source. */
 export function projectBody(draft: Draft, idempotencyKey: string) {
   const profile = draft.profile ?? emptyProfile();
-  const first = draft.markets[draft.chosen[0] ?? '']?.prompts.filter((p) => p.selected) ?? [];
+  const prompts: ProjectPromptInput[] = draft.chosen.flatMap((id) => {
+    const m = getMarket(id);
+    return (draft.markets[id]?.prompts ?? [])
+      .filter((p) => p.selected)
+      .map((p) => ({
+        text: p.text.trim(),
+        country: m?.country ?? id.slice(0, 2),
+        language: m?.language ?? id.slice(-2),
+        source: p.intent === 'custom' ? ('user' as const) : ('ai' as const),
+      }));
+  });
   return {
     brandName: profile.brandName.trim(),
     canonicalDomain: draft.domain,
     competitors: profile.competitors.map((name) => ({ name: name.trim(), canonicalDomain: null })),
-    questions: first.slice(0, MIN_PROMPTS_PRIMARY).map((p) => p.text.trim()),
+    prompts,
     markets: draft.chosen.map((id, i) => {
       const m = getMarket(id);
       return {
@@ -236,19 +247,6 @@ export function projectBody(draft: Draft, idempotencyKey: string) {
     }),
     idempotencyKey,
   };
-}
-
-/** Extra selected prompts of the primary market, beyond the three saved with the project. */
-export function extraPrimaryPrompts(draft: Draft): string[] {
-  const first = draft.markets[draft.chosen[0] ?? '']?.prompts.filter((p) => p.selected) ?? [];
-  return first.slice(MIN_PROMPTS_PRIMARY).map((p) => p.text.trim());
-}
-
-/** Selected prompts that the server cannot save yet (other markets). */
-export function unsavedPromptCount(draft: Draft): number {
-  return draft.chosen
-    .slice(1)
-    .reduce((n, id) => n + (draft.markets[id]?.prompts.filter((p) => p.selected).length ?? 0), 0);
 }
 
 /** Supported market that best matches the language of the site, for the "matches your site" tag. */

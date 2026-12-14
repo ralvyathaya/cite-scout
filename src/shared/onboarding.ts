@@ -228,3 +228,14 @@ export function validateMarketPrompts(
   }
   return { accepted, rejected };
 }
+
+/** A prompt sent with POST /api/v2/project, tagged with the market it belongs to. */
+export const projectPromptSchema = z
+  .object({
+    text: z.string().trim().min(10).max(500),
+    country: z.string().regex(/^[A-Za-z]{2}$/),
+    language: z.string().regex(/^[A-Za-z]{2}$/),
+    source: z.enum(['ai', 'user']),
+  })
+  .strict();
+export type ProjectPromptInput = z.infer<typeof projectPromptSchema>;
