@@ -8,6 +8,7 @@ import { cleanText } from '../fixes/sanitize';
 import { defineTool, type McpTool, type ToolContext } from './types';
 
 export const VERIFY_PER_HOUR = 10;
+const MAX_LD_BLOCKS = 10;
 
 interface Check {
   id: string;
@@ -20,11 +21,18 @@ const outputCheck = z.object({ id: z.string(), ok: z.boolean(), detail: z.string
 /** JSON-LD blocks of a page. Only used to compute booleans; page text is never returned. */
 function jsonLdBlocks(html: string): unknown[] {
   const out: unknown[] = [];
-  for (const m of html.matchAll(
-    /<script\b[^>]*type\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/giu,
-  )) {
+  // Bounded scan: opener tags are matched with a length limit, the closer is searched once per opener,
+  // and an opener with no closer ends the scan (no closer can follow). At most MAX_LD_BLOCKS blocks.
+  const opener = /<script\b[^>]{0,300}?type\s*=\s*["']?application\/ld\+json["']?[^>]{0,300}>/giu;
+  const closer = /<\/script\s*>/giu;
+  for (const m of html.matchAll(opener)) {
+    if (out.length >= MAX_LD_BLOCKS) break;
+    const bodyStart = m.index + m[0].length;
+    closer.lastIndex = bodyStart;
+    const end = closer.exec(html);
+    if (!end) break;
     try {
-      out.push(JSON.parse(m[1] ?? '') as unknown);
+      out.push(JSON.parse(html.slice(bodyStart, end.index)) as unknown);
     } catch {
       out.push(null);
     }

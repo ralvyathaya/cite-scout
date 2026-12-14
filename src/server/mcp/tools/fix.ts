@@ -78,6 +78,7 @@ const getFixTool = defineTool({
       .bind(project.id)
       .first<{ language: string }>();
     const competitors = (await readCompetitors(env, userId, project.id)).competitors
+      .filter((c) => c.tracked) // Only competitors the user tracks. Names seen in AI answers are third-party text and never reach a public file.
       .map((c) => c.name)
       .filter((name) => name && name !== 'unknown')
       .slice(0, 10);
