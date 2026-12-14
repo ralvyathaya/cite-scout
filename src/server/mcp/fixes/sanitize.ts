@@ -17,6 +17,13 @@ function stripInvisible(input: string): string {
       (c >= 0x2060 && c <= 0x2064) ||
       (c >= 0x2066 && c <= 0x2069) ||
       c === 0xfeff ||
+      c === 0xad ||
+      c === 0x61c ||
+      c === 0x180e ||
+      (c >= 0xfe00 && c <= 0xfe0f) ||
+      (c >= 0xe0000 && c <= 0xe007f) ||
+      (c >= 0xe0100 && c <= 0xe01ef) ||
+      /\p{Cf}/u.test(ch) ||
       (c >= 0xd800 && c <= 0xdfff);
     out += bad ? ' ' : ch;
   }

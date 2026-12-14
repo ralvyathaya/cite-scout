@@ -9,7 +9,10 @@ export function cleanText(value: unknown, max = MAX_TEXT): string {
   if (typeof value !== 'string') return '';
   const text = value
     // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/gu, ' ')
+    .replace(
+      /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\ufe00-\ufe0f\p{Cf}\u{e0100}-\u{e01ef}]/gu,
+      ' ',
+    )
     .replace(/\s+/gu, ' ')
     .trim();
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
