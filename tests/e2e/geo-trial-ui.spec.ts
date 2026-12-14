@@ -87,16 +87,19 @@ async function mockTrial(page: Page, existingProject = false) {
 }
 
 async function fillSetup(page: Page) {
-  await page.getByLabel('Website to monitor', { exact: true }).fill('cedarflow.example');
-  await page.getByRole('button', { name: 'Continue to brand' }).click();
-  await page.getByLabel('Company name', { exact: true }).fill('CedarFlow');
-  await page.getByLabel('Competitor 1 name', { exact: true }).fill('Rival');
-  await page.getByRole('button', { name: 'Continue to prompts' }).click();
-  for (const index of [1, 2, 3])
+  await page.getByLabel('Website address', { exact: true }).fill('cedarflow.example');
+  await page.getByRole('button', { name: 'Set up without AI', exact: true }).click();
+  await page.getByLabel('Brand name', { exact: true }).fill('CedarFlow');
+  await page.getByLabel('Competitor 1', { exact: true }).fill('Rival');
+  await page.getByRole('button', { name: 'Looks right', exact: true }).click();
+  await page.getByRole('button', { name: 'Write my prompts', exact: true }).click();
+  for (const index of [1, 2, 3]) {
     await page
-      .getByLabel(`Buyer question ${String(index)}`)
+      .getByLabel('Add your own prompt', { exact: true })
       .fill(`What do buyers compare when selecting tool ${String(index)}?`);
-  await page.getByRole('button', { name: 'Review project' }).click();
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+  }
+  await page.getByRole('button', { name: 'Review and finish', exact: true }).click();
 }
 
 test('a public trial CTA opens signup with the no-card terms and runs nothing', async ({
@@ -121,16 +124,16 @@ test('setup restores a draft on refresh and only starts the trial after consent'
   const writes = await mockTrial(page);
   await page.goto('/app/onboarding');
   await fillSetup(page);
-  await expect(page.getByRole('heading', { name: 'Review your trial setup' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ready to start' })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Review your trial setup' })).toBeVisible();
-  await expect(page.getByText('What do buyers compare when selecting tool 3?')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ready to start' })).toBeVisible();
+  await expect(page.getByText('3 selected', { exact: true })).toBeVisible();
   expect(writes).toEqual([]);
   await page.getByRole('button', { name: 'Create workspace & start trial' }).click();
   await expect(page).toHaveURL('/app/overview?geoRun=trial-baseline');
   expect(writes).toEqual(['project', 'start']);
   expect(
-    await page.evaluate(() => sessionStorage.getItem('citescout:setup-draft:v1:trial-owner')),
+    await page.evaluate(() => sessionStorage.getItem('citescout:onboarding:v1')),
   ).toBeNull();
 });
 
