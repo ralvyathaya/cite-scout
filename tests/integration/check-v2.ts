@@ -34,6 +34,7 @@ for (const name of [
   '0011_onboarding_suggestions',
   '0012_geo_trial',
   '0013_project_markets',
+  '0014_dodo_billing',
 ]) {
   if (name === '0002_citescout_v2')
     db.exec(`
@@ -58,8 +59,8 @@ for (const name of [
 }
 assert.ok(legacyAnswer);
 assert.deepEqual(
-  db.prepare("SELECT * FROM subscriptions WHERE id='legacy-test'").get(),
-  legacySubscription,
+  { ...db.prepare("SELECT * FROM subscriptions WHERE id='legacy-test'").get() },
+  { ...legacySubscription, billing_provider: 'lemonsqueezy' }, // 0014 adds this defaulted column
 );
 const upgradedAnswer = db.prepare("SELECT * FROM scan_results WHERE id='legacy'").get();
 assert.ok(upgradedAnswer);

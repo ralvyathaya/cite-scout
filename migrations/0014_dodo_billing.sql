@@ -1,0 +1,1 @@
+ALTER TABLE `subscriptions` ADD `billing_provider` text DEFAULT 'lemonsqueezy' NOT NULL;
