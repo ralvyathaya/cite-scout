@@ -16,6 +16,12 @@ const unauthenticated = {
 /** Cookie-session endpoints to manage MCP personal access tokens. Mount at /api/mcp-tokens. */
 export const mcpTokenRoutes = new Hono<{ Bindings: CloudflareBindings }>();
 
+// The token API is part of the MCP feature: it does not exist while the flag is off.
+mcpTokenRoutes.use('*', async (c, next) => {
+  if ((c.env as { MCP_ENABLED?: string }).MCP_ENABLED !== 'true') return c.notFound();
+  await next();
+});
+
 mcpTokenRoutes.get('/', async (c) => {
   const session = await requireSession(c, createAuth(c.env));
   if (!session) return c.json(unauthenticated, 401);
