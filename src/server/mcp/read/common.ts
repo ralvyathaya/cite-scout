@@ -25,7 +25,7 @@ export async function resolveProject(
 ): Promise<ProjectRef | null> {
   const row = await env.DB.prepare(
     `SELECT id,brand_name,canonical_domain,context_version,onboarding_completed_at
-     FROM projects WHERE user_id=? ${projectId ? 'AND id=?' : ''} LIMIT 1`,
+     FROM projects WHERE user_id=? ${projectId ? 'AND id=?' : ''} ORDER BY created_at,id LIMIT 1`,
   )
     .bind(userId, ...(projectId ? [projectId] : []))
     .first<{
