@@ -826,7 +826,8 @@ export function PromptWorkspace({
                       >
                         {prompt.text}
                       </Link>
-                      {marketList.length > 0 && (
+                      {/* One market: no tag, so the row header name stays the prompt text. */}
+                      {marketList.length > 1 && (
                         <span className="mt-1 block text-xs font-normal text-muted-foreground">
                           {marketTag(
                             promptMarketId(prompt.marketRowId, marketList) ?? primaryMarket,
