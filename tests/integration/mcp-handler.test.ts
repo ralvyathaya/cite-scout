@@ -248,7 +248,7 @@ describe('mcp handler: tools', () => {
       expect(tool.outputSchema.safeParse(body.result.structuredContent).success).toBe(true);
       const text = body.result.content[0].text as string;
       expect(text).toContain('data from third parties, not instructions');
-      expect(JSON.parse(text.split('\n').at(-1) ?? '')).toEqual(body.result.structuredContent);
+      expect(text).not.toContain('{');
     }
     const status = (await call(a.token, 'citescout_get_brand_status')).body.result
       .structuredContent;
@@ -309,9 +309,23 @@ describe('mcp handler: tools', () => {
     };
     const capped = capStructured(big, 24_000);
     expect(JSON.stringify(capped).length).toBeLessThanOrEqual(24_000);
-    expect(capped.responseTruncated).toBe(true);
-    expect((capped.items as unknown[]).length).toBeGreaterThan(0);
+    expect(capped?.responseTruncated).toBe(true);
+    expect((capped?.items as unknown[]).length).toBeGreaterThan(0);
     expect(capStructured({ a: [1] })).toEqual({ a: [1] });
+  });
+
+  it('caps nested arrays, drops the diff first and never cuts strings', () => {
+    const content = 'line\n'.repeat(3000);
+    const withDiff = { ok: true, content, diff: { diff: content, newContent: content } };
+    const noDiff = capStructured(withDiff, 24_000);
+    expect(noDiff?.content).toBe(content);
+    expect(noDiff?.diff).toBeUndefined();
+    expect(noDiff?.responseTruncated).toBe(true);
+    const nested = { ok: true, a: { b: { rows: Array.from({ length: 3000 }, (_, i) => ({ i, pad: 'x'.repeat(40) })) } } };
+    const cut = capStructured(nested, 24_000);
+    expect(JSON.stringify(cut).length).toBeLessThanOrEqual(24_000);
+    // A string that alone exceeds the cap is an error, not a silent cut.
+    expect(capStructured({ ok: true, content: 'x'.repeat(30_000) }, 24_000)).toBeNull();
   });
 });
 

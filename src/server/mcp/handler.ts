@@ -32,7 +32,7 @@ export const SUPPORTED_PROTOCOLS = [
   '2024-11-05',
 ] as const;
 export const MAX_REQUEST_BYTES = 64 * 1024;
-/** Cap on the structured JSON of one tool result. The text copy doubles it, so the whole response stays under ~64 KB. */
+/** Cap on one tool result: the structured JSON plus the short text summary together stay under it. */
 export const MAX_STRUCTURED_BYTES = 24_000;
 export const TOKEN_CALLS_PER_MINUTE = 60;
 // Shares the user's geo read bucket (geo-routes.ts uses 120 reads per minute) so two doors cannot double the rate.
@@ -105,34 +105,34 @@ function hostAllowed(request: Request, env: McpEnv, url: URL): boolean {
   return host === url.host || list(env.MCP_ALLOWED_HOSTS).includes(host);
 }
 
-/** Cuts the longest arrays in half until the JSON fits the cap. Marks the result as truncated. */
+/**
+ * Fits a tool result into the cap. Order: drop the `diff` echo, then halve the longest array
+ * anywhere in the object until it fits. Strings are never cut (a half llms.txt would be worse
+ * than none), so returns null when it still does not fit and the caller answers RESPONSE_TOO_LARGE.
+ */
 export function capStructured(
   data: Record<string, unknown>,
   maxBytes = MAX_STRUCTURED_BYTES,
-): Record<string, unknown> {
+): Record<string, unknown> | null {
   const size = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
   if (size(data) <= maxBytes) return data;
-  const out: Record<string, unknown> = { ...data, responseTruncated: true };
+  const out = structuredClone(data);
+  out.responseTruncated = true;
+  delete out.diff;
+  const arrays = (value: unknown, found: unknown[][] = [], depth = 0): unknown[][] => {
+    if (depth > 6 || !value || typeof value !== 'object') return found;
+    if (Array.isArray(value)) found.push(value);
+    for (const child of Object.values(value)) arrays(child, found, depth + 1);
+    return found;
+  };
   while (size(out) > maxBytes) {
-    let longest: string | null = null;
-    for (const [key, value] of Object.entries(out)) {
-      if (Array.isArray(value) && value.length > 0) {
-        const current = longest === null ? 0 : (out[longest] as unknown[]).length;
-        if (value.length > current) longest = key;
-      }
-    }
-    if (longest === null) {
-      // Nothing left to shorten: long strings. Drop them rather than exceed the cap.
-      for (const [key, value] of Object.entries(out))
-        if (typeof value === 'string' && value.length > 500) out[key] = value.slice(0, 500);
-      break;
-    }
-    const items = out[longest] as unknown[];
-    out[longest] = items.slice(0, Math.floor(items.length / 2));
+    let longest: unknown[] | undefined;
+    for (const items of arrays(out)) if (items.length > (longest?.length ?? 0)) longest = items;
+    if (!longest) return null;
+    longest.length = Math.floor(longest.length / 2);
   }
   return out;
 }
-
 const schemaCache = new Map<string, unknown>();
 function toolDescriptor(tool: McpTool) {
   let cached = schemaCache.get(tool.name);
@@ -235,15 +235,18 @@ async function callTool(
       { env, userId: token.userId, projectId: token.projectId },
       args.data as never,
     );
-    const data = capStructured(result.data);
-    const text = [
-      result.summary,
-      data.responseTruncated ? 'The result was shortened to fit the size limit.' : '',
-      THIRD_PARTY_NOTE,
-      JSON.stringify(data),
-    ]
-      .filter(Boolean)
-      .join('\n');
+    // The text copy is a short summary only; the full result is in structuredContent. Its bytes count against the cap.
+    const intro = [result.summary, THIRD_PARTY_NOTE, 'Full result: structuredContent.'].join('\n');
+    const budget = MAX_STRUCTURED_BYTES - new TextEncoder().encode(intro).length - 100;
+    const data = capStructured(result.data, budget);
+    if (!data)
+      return fail(
+        'RESPONSE_TOO_LARGE',
+        'The result is too large to return. Ask for less data (for example a smaller existing_content).',
+      );
+    const text = data.responseTruncated
+      ? `${intro}\nThe result was shortened to fit the size limit.`
+      : intro;
     audit(env, ctx, token, tool.name, true, null, startedAt, tool.kind);
     return json({
       jsonrpc: '2.0',
