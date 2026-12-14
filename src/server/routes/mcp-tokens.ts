@@ -2,11 +2,12 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { createAuth } from '../auth';
 import { BodyTooLargeError, readJson, requireSession } from '../http';
+import { mcpEntitlement } from '../mcp/entitlement';
 import { createMcpToken, listMcpTokens, revokeMcpToken } from '../mcp/tokens';
 
 const createSchema = z.object({
   name: z.string().trim().min(1).max(60),
-  expiresInDays: z.number().int().min(1).max(365).optional(),
+  expiresInDays: z.number().int().min(1).max(90).optional(),
 });
 
 const unauthenticated = {
@@ -45,6 +46,16 @@ mcpTokenRoutes.post('/', async (c) => {
     return c.json(
       { error: { code: 'INVALID_INPUT', message: 'Give the token a name of 1 to 60 characters.' } },
       422,
+    );
+  if (!(await mcpEntitlement(c.env, session.user.id)).allowed)
+    return c.json(
+      {
+        error: {
+          code: 'UPGRADE_REQUIRED',
+          message: 'Connecting an AI tool needs an active paid plan. Upgrade, then try again.',
+        },
+      },
+      402,
     );
   const created = await createMcpToken(c.env.DB, session.user.id, input.data.name, {
     expiresInDays: input.data.expiresInDays,

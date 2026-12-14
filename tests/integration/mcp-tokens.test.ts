@@ -127,7 +127,11 @@ describe('MCP personal access tokens', () => {
 describe('MCP token routes', () => {
   const origin = 'https://citescout.test';
   const app = new Hono<{ Bindings: CloudflareBindings }>().route('/api/mcp-tokens', mcpTokenRoutes);
-  const bindings = withBindings({ APP_ENV: 'test', APP_URL: origin });
+  const bindings = withBindings({
+    APP_ENV: 'test',
+    APP_URL: origin,
+    MCP_ENABLED: 'true',
+  });
   const call = (path: string, method: string, session?: string, body?: unknown) =>
     app.fetch(
       new Request(`${origin}/api/mcp-tokens${path}`, {
@@ -148,8 +152,19 @@ describe('MCP token routes', () => {
     expect((await call('/abc', 'DELETE')).status).toBe(401);
   });
 
+  it('refuses an unpaid account and an expiry over 90 days', async () => {
+    const free = await seed(0);
+    const unpaid = await call('', 'POST', await cookie(free.userId), { name: 'x' });
+    expect(unpaid.status).toBe(402);
+    expect((await unpaid.json<{ error: { code: string } }>()).error.code).toBe('UPGRADE_REQUIRED');
+    const paid = await seed(0, true);
+    const session = await cookie(paid.userId);
+    expect((await call('', 'POST', session, { name: 'x', expiresInDays: 91 })).status).toBe(422);
+    expect((await call('', 'POST', session, { name: 'x', expiresInDays: 90 })).status).toBe(201);
+  });
+
   it('creates, lists and revokes without leaking the secret again', async () => {
-    const { userId } = await seed(0);
+    const { userId } = await seed(0, true);
     const session = await cookie(userId);
     expect((await call('', 'POST', session, { name: '' })).status).toBe(422);
     const created = await call('', 'POST', session, { name: 'Cursor' });
