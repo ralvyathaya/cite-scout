@@ -22,9 +22,11 @@ import {
   type GeoSettings,
   type GeoSettingsInput,
 } from '../../shared/geo';
+import { z } from 'zod';
+import { getMarket, marketId, type Market } from '../../shared/markets';
 import { getConfig, globalCollectorCallCap, internalTestUserId } from '../config';
 import { paidProjectSql, planLimitSql, customerSlotReservationSql } from '../scan-policy';
-import { monthlyCheckLimit, publicPlans } from '../../shared/plans';
+import { marketLimit, monthlyCheckLimit, publicPlans } from '../../shared/plans';
 import { readProductionCostPolicy } from '../../shared/geo-cost-policy';
 import { userPlan } from './read-model';
 import { utcDate } from '../../domain/normalization';
@@ -61,6 +63,7 @@ interface PromptRow {
   id: string;
   text: string;
   updated_at: number;
+  market_id: string | null;
 }
 interface SettingsRow {
   project_id: string;
@@ -226,8 +229,9 @@ export async function readGeoPromptSets(
 async function selectedPrompts(env: CloudflareBindings, projectId: string, promptIds?: string[]) {
   const rows = await sql(
     env,
-    `SELECT id,text,updated_at FROM prompts
-    WHERE project_id=? AND enabled=1 AND archived_at IS NULL ORDER BY id`,
+    `SELECT id,text,updated_at,market_id FROM prompts
+    WHERE project_id=? AND enabled=1 AND archived_at IS NULL
+    AND (market_id IS NULL OR market_id IN (SELECT id FROM project_markets WHERE enabled=1)) ORDER BY id`,
     projectId,
   ).all<PromptRow>();
   const selected = promptIds
@@ -520,6 +524,22 @@ async function currentContexts(
       project.id,
     ).all<GeoRequestContext['competitors'][number]>()
   ).results;
+  const marketRows = (
+    await sql(
+      env,
+      'SELECT id,country,language,location_code FROM project_markets WHERE project_id=? AND enabled=1',
+      project.id,
+    ).all<{ id: string; country: string; language: string; location_code: number | null }>()
+  ).results;
+  /** A prompt scans in its own market (country + language). No market: project settings. */
+  const localeFor = (prompt: PromptRow) => {
+    const row = marketRows.find((r) => r.id === prompt.market_id);
+    const locationCode =
+      row && (row.location_code ?? getMarket(marketId(row.country, row.language))?.locationCode);
+    return row && locationCode
+      ? { languageCode: row.language, locationCode }
+      : { languageCode: settings.languageCode, locationCode: settings.locationCode };
+  };
   const versioned = await Promise.all(
     prompts.map(async (prompt) => ({ prompt, versionId: await promptVersionId(prompt) })),
   );
@@ -544,8 +564,7 @@ async function currentContexts(
         : engine === 'claude_web_search'
           ? { requestedModel: config.GEO_CLAUDE_MODEL }
           : {}),
-      languageCode: settings.languageCode,
-      locationCode: settings.locationCode,
+      ...localeFor(prompt),
       device: settings.device,
       forceWebSearch: engine === 'chatgpt_search' || engine === 'openai_web_search',
       brand: { id: project.id, name: project.brand_name, domain: project.canonical_domain },
@@ -1119,4 +1138,148 @@ export async function readGeoObservation(
   ).first<ObservationRow>();
   if (!row) throw new Error('GEO_OBSERVATION_NOT_FOUND');
   return observationView(row, env);
+}
+
+/* ---- Project markets (country + language) ---- */
+
+export const MAX_MARKETS = 5;
+export const marketsInputSchema = z
+  .array(
+    z
+      .object({
+        country: z.string().regex(/^[A-Za-z]{2}$/),
+        language: z.string().regex(/^[A-Za-z]{2}$/),
+        primary: z.boolean().optional(),
+      })
+      .strict(),
+  )
+  .min(1)
+  .max(MAX_MARKETS);
+export interface ResolvedMarket {
+  /** "DE-de" */
+  marketId: string;
+  country: string;
+  language: string;
+  locationCode: number;
+  isPrimary: boolean;
+}
+export interface ProjectMarket extends ResolvedMarket {
+  /** project_markets.id; prompts.market_id points here. */
+  id: string;
+}
+export interface ProjectMarketsPayload {
+  markets: ProjectMarket[];
+  limit: number;
+  planId: string | null;
+  contextVersion: number;
+}
+
+/**
+ * Validate a market list. Errors: VALIDATION_ERROR (bad shape, 2+ primaries),
+ * DUPLICATE_INPUT, MARKET_COMING_SOON (not launch-supported), MARKET_LIMIT (over plan limit).
+ * Exactly one primary: the flagged one, else the first.
+ */
+export async function resolveMarkets(
+  env: CloudflareBindings,
+  userId: string,
+  input: unknown,
+): Promise<ResolvedMarket[]> {
+  const parsed = marketsInputSchema.safeParse(input);
+  if (!parsed.success) throw new Error('VALIDATION_ERROR');
+  const items = parsed.data.map((item) => ({
+    market: getMarket(marketId(item.country, item.language)),
+    id: marketId(item.country, item.language),
+    primary: item.primary === true,
+  }));
+  if (new Set(items.map((i) => i.id)).size !== items.length) throw new Error('DUPLICATE_INPUT');
+  if (items.filter((i) => i.primary).length > 1) throw new Error('VALIDATION_ERROR');
+  if (items.some((i) => !i.market?.supported)) throw new Error('MARKET_COMING_SOON');
+  const plan = await userPlan(env, userId);
+  if (items.length > marketLimit(plan?.id)) throw new Error('MARKET_LIMIT');
+  const primary = items.find((i) => i.primary) ?? items[0];
+  return items.map((i) => {
+    const market = i.market as Market;
+    return {
+      marketId: i.id,
+      country: market.country,
+      language: market.language,
+      locationCode: market.locationCode as number,
+      isPrimary: i === primary,
+    };
+  });
+}
+
+/**
+ * Statements that save the markets. Existing rows keep their id (prompts point at them);
+ * markets left out are switched off, not deleted. `guard` is an optional SQL condition.
+ */
+export function marketStatements(
+  env: CloudflareBindings,
+  projectId: string,
+  markets: ResolvedMarket[],
+  now: number,
+  guard = '1=1',
+): D1PreparedStatement[] {
+  return [
+    sql(
+      env,
+      `UPDATE project_markets SET enabled=0,is_primary=0,updated_at=? WHERE project_id=? AND ${guard}`,
+      now,
+      projectId,
+    ),
+    ...markets.map((m) =>
+      sql(
+        env,
+        `INSERT INTO project_markets(id,project_id,country,language,location_code,is_primary,enabled,created_at,updated_at)
+        SELECT ?,?,?,?,?,?,1,?,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?) AND ${guard}
+        ON CONFLICT(project_id,country,language) DO UPDATE SET location_code=excluded.location_code,
+        is_primary=excluded.is_primary,enabled=1,updated_at=excluded.updated_at`,
+        crypto.randomUUID(),
+        projectId,
+        m.country,
+        m.language,
+        m.locationCode,
+        m.isPrimary ? 1 : 0,
+        now,
+        now,
+        projectId,
+      ),
+    ),
+  ];
+}
+
+export async function readProjectMarkets(
+  env: CloudflareBindings,
+  userId: string,
+): Promise<ProjectMarketsPayload> {
+  const project = await projectFor(env, userId);
+  const rows = (
+    await sql(
+      env,
+      `SELECT id,country,language,location_code,is_primary FROM project_markets
+      WHERE project_id=? AND enabled=1 ORDER BY is_primary DESC,country,language`,
+      project.id,
+    ).all<{
+      id: string;
+      country: string;
+      language: string;
+      location_code: number | null;
+      is_primary: number;
+    }>()
+  ).results;
+  const plan = await userPlan(env, userId);
+  return {
+    markets: rows.map((r) => ({
+      id: r.id,
+      marketId: marketId(r.country, r.language),
+      country: r.country,
+      language: r.language,
+      locationCode:
+        r.location_code ?? getMarket(marketId(r.country, r.language))?.locationCode ?? 0,
+      isPrimary: r.is_primary === 1,
+    })),
+    limit: marketLimit(plan?.id),
+    planId: plan?.id ?? null,
+    contextVersion: project.context_version,
+  };
 }
