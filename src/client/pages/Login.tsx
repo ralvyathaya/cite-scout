@@ -114,7 +114,7 @@ export function Login() {
           widgetId.current = window.turnstile.render(widget.current, {
             sitekey: data.turnstileSiteKey,
             action: 'magic_link',
-            size: 'compact',
+            size: 'flexible',
             callback: setTurnstileToken,
             'expired-callback': () => {
               setTurnstileToken('');
