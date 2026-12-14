@@ -14,7 +14,7 @@
   "assets": {
     "directory": "./dist/client",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"],
+    "run_worker_first": ["/api/*", "/mcp"],
     "binding": "ASSETS",
   },
   // The D1 database keeps its original name; only the Worker was renamed.
@@ -41,6 +41,7 @@
     "traces": { "enabled": true, "head_sampling_rate": 0.05 },
   },
   "vars": {
+    "MCP_ENABLED": "false",
     "APP_URL": "https://cite-scout.com",
     "APP_ENV": "production",
     "DEPLOYMENT_ENV": "production",
