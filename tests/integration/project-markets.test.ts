@@ -1,0 +1,178 @@
+import { describe, expect, it } from 'vitest';
+import { Hono } from 'hono';
+import { cookie, seed, withBindings } from './fixtures';
+import { v2Routes } from '../../src/server/v2/routes';
+import { readCurrentGeoContexts, saveGeoSettings } from '../../src/server/v2/geo-store';
+
+const bindings = () =>
+  withBindings({
+    LEMON_SQUEEZY_TEST_MODE: 'false',
+    LEMON_SQUEEZY_STORE_ID: '1',
+    LEMON_SQUEEZY_PRODUCT_ID: '2',
+    LEMON_SQUEEZY_VARIANT_ID: '3',
+    BILLING_PLAN_VARIANTS: JSON.stringify({
+      live: {
+        starter: { month: '11', year: '12' },
+        growth: { month: '21', year: '22' },
+        pro: { month: '31', year: '32' },
+      },
+    }),
+  });
+const app = new Hono<{ Bindings: CloudflareBindings }>().route('/api/v2', v2Routes);
+const questions = [
+  'Which scheduling tools suit founders?',
+  'Which calendar tools suit marketing teams?',
+  'How do scheduling tools compare for small teams?',
+];
+
+/** A subscriber on `variant` (11 starter, 21 growth, 31 pro) with no project yet. */
+async function account(variant: string) {
+  const env = bindings(),
+    owner = await seed(0, true);
+  await env.DB.prepare(
+    "UPDATE subscriptions SET lemon_squeezy_store_id='1',lemon_squeezy_product_id='2',lemon_squeezy_variant_id=?,test_mode=0 WHERE user_id=?",
+  )
+    .bind(variant, owner.userId)
+    .run();
+  await env.DB.prepare('DELETE FROM projects WHERE id=?').bind(owner.projectId).run();
+  const headers = { Cookie: await cookie(owner.userId), 'Content-Type': 'application/json' };
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(
+      `/api/v2${path}`,
+      { method, headers, body: body === undefined ? undefined : JSON.stringify(body) },
+      env,
+    );
+    return { status: res.status, json: (await res.json()) as { data?: any; error?: any } };
+  };
+  const create = (markets?: unknown) =>
+    call('POST', '/project', {
+      brandName: 'OrbitCal',
+      canonicalDomain: 'orbitcal.test',
+      competitors: [{ name: 'Other', canonicalDomain: null }],
+      questions,
+      ...(markets === undefined ? {} : { markets }),
+      idempotencyKey: crypto.randomUUID(),
+    });
+  return { env, owner, call, create };
+}
+
+describe('project markets', () => {
+  it('saves markets on create, points prompts at the primary, and reads them back', async () => {
+    const { env, owner, call, create } = await account('21');
+    const created = await create([
+      { country: 'DE', language: 'de' },
+      { country: 'FR', language: 'fr', primary: true },
+    ]);
+    expect(created.status).toBe(201);
+    const got = await call('GET', '/project/markets');
+    expect(got.json.data).toMatchObject({ limit: 2, planId: 'growth' });
+    expect(
+      got.json.data.markets.map((m: any) => [m.marketId, m.isPrimary, m.locationCode]),
+    ).toEqual([
+      ['FR-fr', true, 2250],
+      ['DE-de', false, 2276],
+    ]);
+    const rows = await env.DB.prepare('SELECT DISTINCT market_id FROM prompts WHERE project_id=?')
+      .bind(created.json.data.projectId)
+      .all<{ market_id: string }>();
+    expect(rows.results.map((r) => r.market_id)).toEqual([got.json.data.markets[0].id]);
+    expect(owner.userId).toBeTruthy();
+  });
+
+  it('defaults to one primary US-en market for old clients', async () => {
+    const { call, create } = await account('11');
+    expect((await create()).status).toBe(201);
+    const { markets } = (await call('GET', '/project/markets')).json.data;
+    expect(markets.map((m: any) => [m.marketId, m.isPrimary])).toEqual([['US-en', true]]);
+  });
+
+  it('rejects coming-soon markets, over-limit lists, duplicates and two primaries', async () => {
+    const starter = await account('11');
+    const soon = await starter.create([{ country: 'AF', language: 'ps' }]);
+    expect(soon.status).toBe(422);
+    expect(soon.json.error.code).toBe('MARKET_COMING_SOON');
+    const over = await starter.create([
+      { country: 'DE', language: 'de' },
+      { country: 'FR', language: 'fr' },
+    ]);
+    expect(over.status).toBe(409);
+    expect(over.json.error.code).toBe('MARKET_LIMIT');
+    const pro = await account('31');
+    const dup = await pro.create([
+      { country: 'DE', language: 'de' },
+      { country: 'de', language: 'DE' },
+    ]);
+    expect(dup.json.error.code).toBe('DUPLICATE_INPUT');
+    const two = await pro.create([
+      { country: 'DE', language: 'de', primary: true },
+      { country: 'FR', language: 'fr', primary: true },
+    ]);
+    expect(two.json.error.code).toBe('VALIDATION_ERROR');
+    expect((await pro.call('GET', '/project')).json.data.project).toBeNull();
+  });
+
+  it('patches markets: keeps ids, switches removed ones off, bumps context version', async () => {
+    const { call, create } = await account('31');
+    await create([
+      { country: 'DE', language: 'de' },
+      { country: 'FR', language: 'fr' },
+    ]);
+    const before = (await call('GET', '/project/markets')).json.data;
+    const de = before.markets.find((m: any) => m.marketId === 'DE-de');
+    const stale = await call('PATCH', '/project/markets', {
+      markets: [{ country: 'FR', language: 'fr' }],
+      expectedContextVersion: before.contextVersion + 1,
+    });
+    expect(stale.json.error.code).toBe('CONFLICT');
+    const patched = await call('PATCH', '/project/markets', {
+      markets: [
+        { country: 'FR', language: 'fr' },
+        { country: 'JP', language: 'ja', primary: true },
+      ],
+      expectedContextVersion: before.contextVersion,
+    });
+    expect(patched.status).toBe(200);
+    expect(patched.json.data.contextVersion).toBe(before.contextVersion + 1);
+    expect(patched.json.data.markets.map((m: any) => [m.marketId, m.isPrimary])).toEqual([
+      ['JP-ja', true],
+      ['FR-fr', false],
+    ]);
+    // Re-adding a removed market reuses its row (prompts keep pointing at it).
+    const back = await call('PATCH', '/project/markets', {
+      markets: [{ country: 'DE', language: 'de' }],
+      expectedContextVersion: patched.json.data.contextVersion,
+    });
+    expect(back.json.data.markets.map((m: any) => [m.id, m.isPrimary])).toEqual([[de.id, true]]);
+  });
+
+  it('scans each prompt in its own market country and language', async () => {
+    const { env, owner, call, create } = await account('21');
+    await create([
+      { country: 'DE', language: 'de' },
+      { country: 'JP', language: 'ja' },
+    ]);
+    const project = (await call('GET', '/project')).json.data.project;
+    const markets = (await call('GET', '/project/markets')).json.data.markets;
+    const jp = markets.find((m: any) => m.marketId === 'JP-ja');
+    await env.DB.prepare('UPDATE prompts SET market_id=? WHERE id=?')
+      .bind(jp.id, project.questions[0].id)
+      .run();
+    await saveGeoSettings(env, owner.userId, {
+      engines: ['perplexity'],
+      dailyEnabled: false,
+      languageCode: 'en',
+      locationCode: 2840,
+      device: 'desktop',
+    });
+    const contexts = await readCurrentGeoContexts(
+      env,
+      owner.userId,
+      project.questions.map((q: any) => ({ promptId: q.id, engine: 'perplexity' as const })),
+    );
+    const by = Object.fromEntries(
+      contexts.map((c) => [c.promptId, [c.languageCode, c.locationCode]]),
+    );
+    expect(by[project.questions[0].id]).toEqual(['ja', 2392]);
+    expect(by[project.questions[1].id]).toEqual(['de', 2276]);
+  });
+});

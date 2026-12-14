@@ -11,6 +11,7 @@ import { eventStatement } from './events';
 import { cancelTrial, processDueScans, readRun, startScan } from './scans';
 import { geoRoutes } from './geo-routes';
 import { onboardingRequest, suggestWebsiteSetup } from './onboarding';
+import { marketStatements, readProjectMarkets, resolveMarkets } from './geo-store';
 import { planLimitSql } from '../scan-policy';
 import {
   ownedProject,
@@ -107,6 +108,8 @@ const errorMessages: Record<string, string> = {
   INVALID_QUESTION_COUNT: 'Select three questions for a baseline or up to ten for paid monitoring.',
   INVALID_COMPETITOR_COUNT: 'Track one to three competitors.',
   USE_V2_FLOW: 'Finish project setup before scanning.',
+  MARKET_COMING_SOON: 'This market is coming soon. Choose a launch market.',
+  MARKET_LIMIT: 'Your plan allows fewer markets. Remove a market or choose a larger plan.',
 };
 v2Routes.use('*', async (c, next) => {
   const session = await createAuth(c.env).api.getSession({ headers: c.req.raw.headers });
@@ -122,7 +125,7 @@ v2Routes.onError((error, c) => {
     { error: { code, message: errorMessages[code] } },
     code.endsWith('NOT_FOUND')
       ? 404
-      : code === 'VALIDATION_ERROR' || code === 'DUPLICATE_INPUT'
+      : code === 'VALIDATION_ERROR' || code === 'DUPLICATE_INPUT' || code === 'MARKET_COMING_SOON'
         ? 422
         : code.includes('REQUIRED') && code !== 'REPLACE_REQUIRED'
           ? 403
@@ -190,17 +193,25 @@ v2Routes.post('/project', async (c) => {
   const input = parsed(
     identity.extend({
       questions: z.array(questionText).length(3),
+      markets: z.unknown().optional(),
       idempotencyKey: z.string().min(8).max(100),
     }),
     await readJson(c.req.raw),
   );
   uniqueIdentity(input);
   if (new Set(input.questions.map(normalizeText)).size !== 3) throw new Error('DUPLICATE_INPUT');
+  // No markets sent (old clients): one primary US/en market, as before.
+  const markets = await resolveMarkets(
+    c.env,
+    userId,
+    input.markets ?? [{ country: 'US', language: 'en' }],
+  );
   const contentHash = await hash({
     brandName: input.brandName,
     canonicalDomain: input.canonicalDomain,
     competitors: input.competitors,
     questions: input.questions,
+    ...(input.markets === undefined ? {} : { markets }),
   });
   const existing = await ownedProject(c.env, userId);
   if (existing) {
@@ -228,6 +239,7 @@ v2Routes.post('/project', async (c) => {
       now,
     ),
   ];
+  statements.push(...marketStatements(c.env, projectId, markets, now));
   const questionIds: string[] = [];
   for (const text of input.questions) {
     const id = crypto.randomUUID();
@@ -236,13 +248,14 @@ v2Routes.post('/project', async (c) => {
       sql(
         c.env,
         `INSERT INTO prompts
-    (id,project_id,text,normalized_text,enabled,created_at,updated_at) SELECT ?,?,?,?,1,?,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?)`,
+    (id,project_id,text,normalized_text,enabled,created_at,updated_at,market_id) SELECT ?,?,?,?,1,?,?,(SELECT id FROM project_markets WHERE project_id=? AND is_primary=1 AND enabled=1) WHERE EXISTS(SELECT 1 FROM projects WHERE id=?)`,
         id,
         projectId,
         text,
         normalizeText(text),
         now,
         now,
+        projectId,
         projectId,
       ),
     );
@@ -415,6 +428,40 @@ v2Routes.patch('/project', async (c) => {
   );
   await checkedBatch(c.env, m.claim, changes);
   return c.json({ data: await projectPayload(c.env, c.get('userId')) });
+});
+v2Routes.get('/project/markets', async (c) =>
+  c.json({ data: await readProjectMarkets(c.env, c.get('userId')) }),
+);
+v2Routes.patch('/project/markets', async (c) => {
+  const input = parsed(
+    z.object({ markets: z.unknown(), expectedContextVersion: z.number().int().positive() }),
+    await readJson(c.req.raw),
+  );
+  const markets = await resolveMarkets(c.env, c.get('userId'), input.markets);
+  const m = await mutation(c.env, c.get('userId'));
+  if (input.expectedContextVersion !== m.project.contextVersion) throw new Error('CONFLICT');
+  const before = await readProjectMarkets(c.env, c.get('userId'));
+  const same =
+    before.markets.length === markets.length &&
+    markets.every((x) =>
+      before.markets.some((b) => b.marketId === x.marketId && b.isPrimary === x.isPrimary),
+    );
+  if (same) return c.json({ data: before });
+  await checkedBatch(c.env, m.claim, [
+    sql(
+      c.env,
+      `UPDATE projects SET context_version=context_version+1 WHERE id=? AND mutation_key=?`,
+      m.project.id,
+      m.key,
+    ),
+    ...marketStatements(c.env, m.project.id, markets, m.now, m.guard),
+    sql(
+      c.env,
+      `UPDATE scan_run_items SET status='cancelled',terminal_reason='configuration_changed' WHERE status='pending' AND run_id IN (SELECT id FROM scan_runs WHERE project_id=?) AND ${m.guard}`,
+      m.project.id,
+    ),
+  ]);
+  return c.json({ data: await readProjectMarkets(c.env, c.get('userId')) });
 });
 v2Routes.get('/questions', async (c) =>
   c.json({ data: await questionRows(c.env, c.get('userId')) }),
