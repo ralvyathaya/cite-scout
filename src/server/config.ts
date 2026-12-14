@@ -72,7 +72,6 @@ const configSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   MCP_ENABLED: z.enum(['true', 'false']).default('false'),
-  MCP_ALLOWED_ORIGINS: z.string().optional(),
   MCP_ALLOWED_HOSTS: z.string().optional(),
 });
 
