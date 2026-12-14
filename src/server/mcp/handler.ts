@@ -192,6 +192,33 @@ function audit(
   ctx.waitUntil(write);
 }
 
+/** One `rate_limit` audit row per token per minute, so a flood cannot write a row per request. */
+function auditRateLimitOncePerMinute(env: McpEnv, ctx: Ctx, token: VerifiedToken): void {
+  const now = Date.now();
+  const minuteStart = Math.floor(now / 60_000) * 60_000;
+  ctx.waitUntil(
+    env.DB.prepare(
+      `INSERT INTO mcp_audit (id,user_id,token_id,tool,ok,error_code,duration_ms,created_at)
+       SELECT ?,?,?,'rate_limit',0,'RATE_LIMITED',0,?
+       WHERE NOT EXISTS (SELECT 1 FROM mcp_audit WHERE user_id=? AND token_id=? AND tool='rate_limit' AND created_at>=?)`,
+    )
+      .bind(
+        crypto.randomUUID(),
+        token.userId,
+        token.tokenId,
+        now,
+        token.userId,
+        token.tokenId,
+        minuteStart,
+      )
+      .run()
+      .then(
+        () => undefined,
+        () => undefined, // Audit failure must never break a call.
+      ),
+  );
+}
+
 async function callTool(
   env: McpEnv,
   ctx: Ctx,
@@ -279,7 +306,7 @@ export async function handleMcpRequest(
   if (!token) return unauthorized('invalid_token');
 
   if (!(await consumeRateLimit(env.DB, `mcp:${token.tokenId}:call`, TOKEN_CALLS_PER_MINUTE, 60))) {
-    audit(mcpEnv, ctx, token, 'rate_limit', false, 'RATE_LIMITED', Date.now(), 'write');
+    auditRateLimitOncePerMinute(mcpEnv, ctx, token);
     return json(
       {
         jsonrpc: '2.0',

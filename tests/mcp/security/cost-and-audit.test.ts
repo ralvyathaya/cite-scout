@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment */
 import { describe, expect, it } from 'vitest';
+import { purgeMcpOldRows } from '../../../src/server/mcp/cleanup';
+import { consumeRateLimit } from '../../../src/server/rate-limit';
 import { MCP_TOOLS } from '../../../src/server/mcp/tools';
 import {
   auditRows,
@@ -193,5 +195,59 @@ describe('mcp security: audit rows hold no payload', () => {
       .bind(a.userId)
       .first<{ n: number }>();
     expect(left?.n).toBe(0);
+  });
+
+  it('writes one rate_limit audit row per token per minute, however many calls are refused', async () => {
+    const a = await owner();
+    for (let i = 0; i < 60; i += 1) await consumeRateLimit(env.DB, `mcp:${a.tokenId}:call`, 60, 60);
+    for (let i = 0; i < 8; i += 1)
+      expect((await send(rpc('ping', undefined, a.token))).status).toBe(429);
+    await settle();
+    const rows = (await auditRows(a.userId)).filter((r) => r.tool === 'rate_limit');
+    expect(rows).toHaveLength(1);
+  });
+
+  it('purgeMcpOldRows removes audit rows older than 60 days and dead tokens older than 30 days', async () => {
+    const a = await owner();
+    const now = new Date();
+    const day = 86_400_000;
+    const audit = (id: string, ageDays: number) =>
+      env.DB.prepare(
+        "INSERT INTO mcp_audit (id,user_id,token_id,tool,ok,duration_ms,created_at) VALUES (?,?,?,'t',1,1,?)",
+      ).bind(id, a.userId, a.tokenId, now.getTime() - ageDays * day);
+    await env.DB.batch([audit('old', 61), audit('new', 59)]);
+    const token = (id: string, revokedDays: number | null, expiredDays: number | null) =>
+      env.DB.prepare(
+        `INSERT INTO mcp_tokens (id,user_id,project_id,name,token_hash,prefix,scopes,created_at,expires_at,revoked_at)
+         VALUES (?,?,?,'x',?,'cs_pat_xxxx','read',1,?,?)`,
+      ).bind(
+        id,
+        a.userId,
+        a.projectId,
+        id,
+        expiredDays === null ? null : now.getTime() - expiredDays * day,
+        revokedDays === null ? null : now.getTime() - revokedDays * day,
+      );
+    await env.DB.batch([
+      token('revoked-old', 31, null),
+      token('revoked-recent', 29, null),
+      token('expired-old', null, 31),
+      token('expired-recent', null, 29),
+    ]);
+    const result = await purgeMcpOldRows(env.DB, now);
+    expect(result).toEqual({ audit: 1, tokens: 2 });
+    const ids = async (table: string) =>
+      (
+        await env.DB.prepare(`SELECT id FROM ${table} WHERE user_id=?`)
+          .bind(a.userId)
+          .all<{ id: string }>()
+      ).results.map((r) => r.id);
+    expect(await ids('mcp_audit')).toEqual(['new']);
+    const left = await ids('mcp_tokens');
+    expect(left).toContain(a.tokenId);
+    expect(left).toContain('revoked-recent');
+    expect(left).toContain('expired-recent');
+    expect(left).not.toContain('revoked-old');
+    expect(left).not.toContain('expired-old');
   });
 });
