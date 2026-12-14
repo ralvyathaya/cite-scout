@@ -26,7 +26,7 @@ function jsonLdOf(content: string): Record<string, unknown> {
   // Nothing inside the block may close it or start a new tag.
   expect(m[1]).not.toMatch(/[<>]/);
   expect(m[1]).not.toMatch(/\u2028|\u2029/);
-  return JSON.parse(m[1]) as Record<string, unknown>;
+  return JSON.parse(m[1] ?? '') as Record<string, unknown>;
 }
 
 const HOSTILE = [

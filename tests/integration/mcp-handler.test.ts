@@ -25,6 +25,8 @@ const TOOL_NAMES = [
   'citescout_list_citations',
   'citescout_list_fixes',
   'citescout_get_progress',
+  'citescout_get_fix',
+  'citescout_verify_fix',
 ];
 
 async function owner(paid = true) {
@@ -116,18 +118,18 @@ describe('mcp handler: protocol', () => {
     expect((await send(rpc('x', undefined, a.token, { body: '{bad' }))).status).toBe(400);
   });
 
-  it('lists exactly the 7 read tools with annotations and schemas', async () => {
+  it('lists exactly the 9 tools with annotations and schemas', async () => {
     const a = await owner();
     const { result } = await (
       await send(rpc('tools/list', undefined, a.token))
     ).json<{ result: { tools: any[] } }>();
     expect(result.tools.map((t: { name: string }) => t.name)).toEqual(TOOL_NAMES);
-    expect(MCP_TOOLS).toHaveLength(7);
+    expect(MCP_TOOLS).toHaveLength(9);
     for (const tool of result.tools) {
       expect(tool.annotations).toMatchObject({
-        readOnlyHint: true,
+        readOnlyHint: tool.name !== 'citescout_verify_fix',
         destructiveHint: false,
-        openWorldHint: false,
+        openWorldHint: tool.name === 'citescout_verify_fix',
       });
       expect(tool.title).toBeTruthy();
       expect(tool.description.length).toBeGreaterThan(40);
