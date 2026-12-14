@@ -4,6 +4,7 @@ import { seedGeoEvidence } from '../../integration/geo-fixtures';
 import { MAX_STRUCTURED_BYTES } from '../../../src/server/mcp/handler';
 import { cleanText as readClean } from '../../../src/server/mcp/read/sanitize';
 import { cleanText as fixClean, looksHostile } from '../../../src/server/mcp/fixes/sanitize';
+import { diffForFix, getFix } from '../../../src/server/mcp/fixes';
 import { THIRD_PARTY_NOTE } from '../../../src/server/mcp/tools/types';
 import { call, env, hour, owner, cleanupAfterEach } from './harness';
 
@@ -199,5 +200,32 @@ describe('mcp security: prompt injection stays inert and capped', () => {
     expect(data.diff).toBeUndefined();
     expect(data.responseTruncated).toBe(true);
     expect(JSON.stringify(data).length + text.length).toBeLessThanOrEqual(MAX_STRUCTURED_BYTES);
+  });
+
+  it('llms.txt "Often compared with" lists only competitors the user tracks', async () => {
+    const { a } = await seedHostile();
+    await env.DB.prepare('UPDATE competitors SET name=?, archived_at=NULL WHERE project_id=?')
+      .bind('TrackedRival', a.projectId)
+      .run();
+    const tracked = await call(a.token, 'citescout_get_fix', { type: 'llms_txt' });
+    expect(tracked.data.content).toContain('TrackedRival');
+    // Archived = no longer tracked. A name that only appears in AI answers must not reach the file.
+    await env.DB.prepare('UPDATE competitors SET archived_at=? WHERE project_id=?')
+      .bind(Date.now(), a.projectId)
+      .run();
+    const seenOnly = await call(a.token, 'citescout_get_fix', { type: 'llms_txt' });
+    expect(seenOnly.data.content).not.toContain('TrackedRival');
+    expect(seenOnly.data.content).not.toContain('Often compared with');
+  });
+
+  it('many unclosed JSON-LD openers are scanned in bounded time', () => {
+    const made = getFix('organization_jsonld', { brandName: 'Acme', domain: 'acme.example' });
+    if (!made.ok) throw new Error('fix failed');
+    const page = `<html><head>${'<script type="application/ld+json">'.repeat(3000)}</head></html>`;
+    const started = Date.now();
+    const out = diffForFix(made.fix, page);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(out.mode).toBe('update');
+    expect(out.newContent).toContain('"Organization"');
   });
 });

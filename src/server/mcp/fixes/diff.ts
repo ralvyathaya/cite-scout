@@ -96,17 +96,22 @@ export function unifiedDiff(
   return out.join('\n') + '\n';
 }
 
-const LD_BLOCK =
-  /<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>\s*/gi;
+const LD_OPEN = /<script\b[^>]{0,300}?type\s*=\s*["']application\/ld\+json["'][^>]{0,300}>/gi;
+const LD_CLOSE = /<\/script>\s*/gi;
+const MAX_LD_BLOCKS = 10;
 
+// Bounded scan: at most 10 blocks are looked at, and an opener with no closer ends the search.
 function applyJsonLd(existing: string, snippet: string): string {
-  const state = { replaced: false };
-  const next = existing.replace(LD_BLOCK, (block) => {
-    if (state.replaced || !/"@type"\s*:\s*"Organization"/.test(block)) return block;
-    state.replaced = true;
-    return snippet;
-  });
-  if (state.replaced) return next;
+  let seen = 0;
+  for (const open of existing.matchAll(LD_OPEN)) {
+    if (++seen > MAX_LD_BLOCKS) break;
+    LD_CLOSE.lastIndex = open.index + open[0].length;
+    const close = LD_CLOSE.exec(existing);
+    if (!close) break;
+    const end = close.index + close[0].length;
+    if (/"@type"\s*:\s*"Organization"/.test(existing.slice(open.index, end)))
+      return existing.slice(0, open.index) + snippet + existing.slice(end);
+  }
   const head = /<\/head>/i.exec(existing);
   if (head) return existing.slice(0, head.index) + snippet + existing.slice(head.index);
   return existing.replace(/\s*$/, '\n') + snippet;
