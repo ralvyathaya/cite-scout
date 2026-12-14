@@ -134,7 +134,11 @@ export const projectMarkets = sqliteTable(
     updatedAt: timestamp('updated_at').notNull(),
   },
   (table) => [
-    uniqueIndex('project_markets_project_market_unique').on(table.projectId, table.country, table.language),
+    uniqueIndex('project_markets_project_market_unique').on(
+      table.projectId,
+      table.country,
+      table.language,
+    ),
     index('project_markets_project_idx').on(table.projectId),
   ],
 );
@@ -814,6 +818,47 @@ export const geoMeasurementSamples = sqliteTable(
   ],
 );
 
+// MCP personal access tokens. Only the SHA-256 hash is stored; `prefix` is for display.
+export const mcpTokens = sqliteTable(
+  'mcp_tokens',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    prefix: text('prefix').notNull(),
+    scopes: text('scopes').notNull().default('read'),
+    createdAt: timestamp('created_at').notNull(),
+    lastUsedAt: timestamp('last_used_at'),
+    expiresAt: timestamp('expires_at'),
+    revokedAt: timestamp('revoked_at'),
+  },
+  (table) => [index('mcp_tokens_user_idx').on(table.userId)],
+);
+
+// MCP call log. No arguments, no payloads, no PII. token_id has no foreign key so rows outlive a token.
+export const mcpAudit = sqliteTable(
+  'mcp_audit',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenId: text('token_id').notNull(),
+    tool: text('tool').notNull(),
+    ok: integer('ok', { mode: 'boolean' }).notNull(),
+    errorCode: text('error_code'),
+    durationMs: integer('duration_ms').notNull(),
+    createdAt: timestamp('created_at').notNull(),
+  },
+  (table) => [index('mcp_audit_user_created_idx').on(table.userId, table.createdAt)],
+);
+
 export const projectRelations = relations(projects, ({ one, many }) => ({
   user: one(users, { fields: [projects.userId], references: [users.id] }),
   competitors: many(competitors),
@@ -857,6 +902,8 @@ export const schema = {
   geoActionEvidence,
   geoActionEvents,
   geoMeasurementSamples,
+  mcpTokens,
+  mcpAudit,
 };
 
 export const sqliteForeignKeys = sql`PRAGMA foreign_keys = ON`;
