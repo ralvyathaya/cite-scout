@@ -17,6 +17,7 @@ import { publicGeoTrialAvailable } from './v2/geo-trial';
 import { BodyTooLargeError } from './http';
 import { feedbackRoutes } from './routes/feedback';
 import { mcpTokenRoutes } from './routes/mcp-tokens';
+import { purgeMcpOldRows } from './mcp/cleanup';
 import { handleMcpRequest } from './mcp/handler';
 
 interface AppEnv {
@@ -220,6 +221,7 @@ async function scheduled(controller: ScheduledController, env: CloudflareBinding
   await env.DB.prepare('DELETE FROM product_events WHERE received_at < ?')
     .bind(Date.now() - 90 * 86400000)
     .run();
+  await purgeMcpOldRows(env.DB).catch(() => undefined); // Retention for MCP audit rows and dead tokens.
 }
 
 export default {
