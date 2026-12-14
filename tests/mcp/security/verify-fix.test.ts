@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { describe, expect, it, vi } from 'vitest';
 import { verifyFix, VERIFY_PER_HOUR } from '../../../src/server/mcp/tools/verify';
 import { env, owner, call, cleanupAfterEach } from './harness';

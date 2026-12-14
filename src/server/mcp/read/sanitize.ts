@@ -8,8 +8,8 @@ export const MAX_LIST = 20;
 export function cleanText(value: unknown, max = MAX_TEXT): string {
   if (typeof value !== 'string') return '';
   const text = value
-    // eslint-disable-next-line no-control-regex
     .replace(
+      // eslint-disable-next-line no-control-regex, no-misleading-character-class
       /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\ufe00-\ufe0f\p{Cf}\u{e0100}-\u{e01ef}]/gu,
       ' ',
     )

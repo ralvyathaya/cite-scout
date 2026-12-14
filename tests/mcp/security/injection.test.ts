@@ -1,4 +1,4 @@
-/* eslint-disable no-control-regex, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment */
+/* eslint-disable no-control-regex, no-misleading-character-class, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment */
 import { describe, expect, it } from 'vitest';
 import { seedGeoEvidence } from '../../integration/geo-fixtures';
 import { MAX_STRUCTURED_BYTES } from '../../../src/server/mcp/handler';
