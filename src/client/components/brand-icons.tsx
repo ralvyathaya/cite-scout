@@ -1,4 +1,4 @@
-import type { SVGProps } from 'react';
+import { useState, type SVGProps } from 'react';
 import { Globe } from 'lucide-react';
 import { sourceHost } from '../lib/source-data';
 
@@ -205,45 +205,58 @@ export function SourceIcon({ url }: { url: string }) {
   );
 }
 
-const avatarColors = [
-  'bg-blue-50 text-blue-800',
-  'bg-teal-50 text-teal-800',
-  'bg-amber-50 text-amber-800',
-] as const;
-
 const brandMarks = new Map([
   ['cite-scout.com', '/brand/logo-blue.svg'],
   ['otter.ai', '/brand/marks/otter.png'],
+  ['otterly.ai', '/brand/marks/otterly.png'],
+  ['peec.ai', '/brand/marks/peec.svg'],
   ['promptwatch.com', '/brand/marks/promptwatch.svg'],
   ['ahrefs.com', '/brand/marks/ahrefs.ico'],
 ]);
 
 export function BrandAvatar({
-  name,
   domain,
-  neutral = false,
+  entityId,
 }: {
   name: string;
   domain?: string | null;
-  neutral?: boolean;
+  entityId?: string;
 }) {
-  const url = domain ? `https://${domain}` : '';
+  const url = domain ? 'https://' + domain : '';
+  const host = sourceHost(url);
   const brand = sourceBrand(url);
-  const mark = brandMarks.get(sourceHost(url) ?? '');
-  const initial = Array.from(name.trim())[0]?.toUpperCase() ?? '?';
-  const color =
-    avatarColors[(initial.codePointAt(0) ?? 0) % avatarColors.length] ?? avatarColors[0];
+  const local = brandMarks.get(host?.replace(/^www\./u, '') ?? '');
+  const remote =
+    host && entityId && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu.test(entityId)
+      ? '/api/v2/project/marks/' +
+        encodeURIComponent(entityId) +
+        '?domain=' +
+        encodeURIComponent(host)
+      : null;
+  const image = local ?? (brand ? null : remote);
+  const [failed, setFailed] = useState<string | null>(null);
   return (
     <span
-      className={`grid size-8 shrink-0 place-items-center rounded-md text-xs font-semibold ${neutral || mark || brand ? 'border bg-card' : color}`}
+      className="grid size-8 shrink-0 place-items-center rounded-md border bg-card text-muted-foreground"
       aria-hidden="true"
     >
-      {mark ? (
-        <img src={mark} alt="" width={20} height={20} className="size-5 object-contain" />
+      {image && failed !== image ? (
+        <img
+          key={image}
+          src={image}
+          alt=""
+          width={20}
+          height={20}
+          loading="lazy"
+          className="size-5 object-contain"
+          onError={() => {
+            setFailed(image);
+          }}
+        />
       ) : brand ? (
         <brand.Icon className="size-4" style={{ color: brand.color }} />
       ) : (
-        initial
+        <Globe className="size-4" />
       )}
     </span>
   );

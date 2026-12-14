@@ -129,3 +129,84 @@ test('pending notes stay open through Escape and retain the draft after a failed
   );
   expect(paidPosts).toEqual([]);
 });
+
+test('the list restores focus and status through a task dialog and browser Back', async ({
+  page,
+}) => {
+  await page.goto('/app/playbook?fixture=1');
+  const all = page.getByRole('button', { name: 'All actions', exact: true });
+  await all.click();
+  await expect(page).toHaveURL(/status=all/);
+
+  const row = page.locator('a[href="/app/playbook/fixture-action-1?status=all"]');
+  await row.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Action brief', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Close action brief' })).toBeFocused();
+  const tabList = await dialog.getByRole('tablist').boundingBox();
+  const lastTab = await dialog.getByRole('tab', { name: 'Follow-up', exact: true }).boundingBox();
+  const pane = await dialog.getByRole('tabpanel').boundingBox();
+  if (!tabList || !lastTab || !pane) throw new Error('Expected an action tab layout');
+  expect(tabList.y + tabList.height).toBeGreaterThanOrEqual(lastTab.y + lastTab.height - 1);
+  expect(pane.y).toBeGreaterThanOrEqual(lastTab.y + lastTab.height - 1);
+  const summary = dialog.getByRole('tab', { name: 'Summary', exact: true });
+  await summary.press('ArrowRight');
+  const evidence = dialog.getByRole('tab', { name: 'Supporting answers' });
+  await expect(evidence).toBeFocused();
+  await evidence.press('Enter');
+  await expect(dialog.getByRole('heading', { name: 'Saved evidence' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(row).toBeFocused();
+
+  await row.press('Enter');
+  await expect(dialog).toBeVisible();
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  await expect(row).toBeFocused();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+
+  await page.goto('/app/playbook/fixture-action-1?status=all');
+  await expect(page.getByRole('heading', { name: 'Action brief', exact: true })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('link', { name: 'All work' }).click();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('opening and closing an action returns to its place in a long list', async ({ page }) => {
+  const fixture = new GeoFixtureWorkspace();
+  const actions = (await fixture.request('/geo/actions')) as GeoActionDetail['action'][];
+  const task = actions.find(({ id }) => id === 'fixture-action-1');
+  if (!task) throw new Error('Expected the fixture action');
+
+  await page.route('**/api/v2/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace('/api/v2', '') + url.search;
+    const data =
+      path === '/geo/actions'
+        ? [
+            ...Array.from({ length: 32 }, (_, index) => ({
+              ...task,
+              priority: 1,
+              title: 'Prioritized task ' + String(index),
+              id: 'extra-' + String(index),
+            })),
+            { ...task, priority: 3 },
+          ]
+        : await fixture.request(path);
+    await route.fulfill({ json: { data } });
+  });
+  await page.goto('/app/playbook');
+  const row = page.locator('a[href="/app/playbook/fixture-action-1"]');
+  await row.scrollIntoViewIfNeeded();
+  const y = await page.evaluate(() => window.scrollY);
+  expect(y).toBeGreaterThan(0);
+  await row.click();
+  const dialog = page.getByRole('dialog', { name: 'Action brief', exact: true });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close action brief' }).click();
+  await expect(row).toBeFocused();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y);
+});

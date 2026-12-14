@@ -244,7 +244,7 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
                     <td className="px-4 py-2.5">
                       <Link
                         to={`/app/questions/${q.id}${q.latest ? `?observation=${q.latest.id}` : ''}`}
-                        className="text-xs font-medium text-primary hover:underline"
+                        className="workspace-text-action text-xs"
                       >
                         View check ↗
                       </Link>

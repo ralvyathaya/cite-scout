@@ -14,6 +14,8 @@ test('exports scoped evidence and preserves the report when inspecting a saved a
   await page.emulateMedia({ media: 'print' });
   await expect(print).toBeHidden();
   await expect(report.getByRole('heading', { name: 'Method and limitations' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Reports', exact: true })).toBeHidden();
+  await expect(report.locator('.report-cover')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await page.emulateMedia({ media: 'screen' });
   const downloaded = page.waitForEvent('download');
   await report.getByRole('button', { name: 'Export CSV' }).click();

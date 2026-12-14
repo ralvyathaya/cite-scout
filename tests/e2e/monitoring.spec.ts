@@ -270,3 +270,27 @@ for (const count of [0, 1, 3]) {
     });
   });
 }
+
+test('prompt details show trend and open saved evidence in the same panel', async ({ page }) => {
+  const { fixture, requests } = await workspace(page);
+  const response = (await fixture.request('/geo/observations?days=30')) as GeoObservationPage;
+  const first = response.observations[0];
+  if (!first) throw new Error('Expected a sample answer');
+  await page.goto('/app/questions');
+  const open = page.getByRole('button', { name: first.context.promptText, exact: true });
+  await open.click();
+  const panel = page.getByRole('dialog', { name: first.context.promptText, exact: true });
+  await expect(panel.getByRole('heading', { name: 'Visibility · Last 30 days' })).toBeVisible();
+  const answers = panel.getByRole('region', { name: 'Recent saved answers' });
+  await answers.getByRole('button').first().click();
+  await expect(panel.getByRole('heading', { name: 'Original answer evidence' })).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'Open full answer' })).toHaveAttribute(
+    'href',
+    /observations\/[^?]+\?days=30&promptId=/u,
+  );
+  await panel.getByRole('button', { name: 'Back to prompt' }).click();
+  await expect(answers.getByRole('heading')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+  expect(requests.filter((path) => !path.startsWith('GET '))).toEqual([]);
+});

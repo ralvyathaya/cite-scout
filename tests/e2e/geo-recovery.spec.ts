@@ -35,13 +35,21 @@ test('keeps saved evidence readable when a workspace endpoint returns HTML', asy
     'Workspace response unavailable. Refresh the page and sign in again if requested.',
   );
   await expect(message).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Original answer evidence' })).toBeVisible();
-  await expect(page.getByText(savedAnswer, { exact: false }).first()).toBeVisible();
+  const inspect = page
+    .getByRole('region', { name: 'Inspect a saved answer' })
+    .getByRole('button')
+    .first();
+  const evidence = page.getByRole('dialog', { name: 'Answer evidence' });
+  await inspect.click();
+  await expect(evidence.getByRole('heading', { name: 'Original answer evidence' })).toBeVisible();
+  await expect(evidence.getByText(savedAnswer, { exact: false })).toBeVisible();
   await expect(page.getByText(/Unexpected token/)).toHaveCount(0);
+  await page.keyboard.press('Escape');
   unavailable = false;
   await page.getByRole('button', { name: 'Refresh saved evidence' }).click();
   await expect(message).toHaveCount(0);
-  await expect(page.getByText(savedAnswer, { exact: false }).first()).toBeVisible();
+  await inspect.click();
+  await expect(evidence.getByText(savedAnswer, { exact: false })).toBeVisible();
   expect(posts).toBe(0);
 });
 

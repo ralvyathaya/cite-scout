@@ -1,7 +1,7 @@
 # Engine logos
 
 These assets identify the monitored services; trademarks remain with their owners.
-Original SVG geometry and colors are retained.
+Original SVG geometry and colors are retained. The OpenAI mark uses a cropped viewBox to align its visible size with the other engine marks.
 
 - OpenAI: black monoblossom from https://cdn.openai.com/brand/OpenAI-Logos-2025.zip; usage guide https://openai.com/brand/.
 - Perplexity: primary off-black symbol from https://live.standards.site/perplexity/logo.

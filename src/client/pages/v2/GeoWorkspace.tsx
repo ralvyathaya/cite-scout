@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNo
 import {
   Link,
   Navigate,
+  useNavigate,
   useOutletContext,
   useParams,
   useSearchParams,
@@ -19,6 +20,7 @@ import {
   SlidersHorizontal,
   Globe,
   Target,
+  X,
 } from 'lucide-react';
 import {
   CartesianGrid,
@@ -39,6 +41,8 @@ import { billingSelection, subscriptionLabel } from '../../lib/billing-selection
 import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
 import { Badge } from '../../components/ui/badge';
+import { Dialog, DialogContent, DialogTitle } from '../../components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
 import {
   Tooltip as ControlTooltip,
@@ -58,6 +62,7 @@ import { WorkspaceHeading, WorkspaceMetric } from './WorkspaceHeading';
 import { TrialStatus } from './TrialStatus';
 import { useTrialStatus } from './geo-trial';
 import { useGuideMilestone } from './workspace-guide';
+import { isPlaybookListState } from './playbook-navigation';
 import { MonitoringNavigation } from './MonitoringNavigation';
 import { WorkspaceModal, ChoiceButtons, ChoiceList, ActiveFilters } from './WorkspaceControls';
 import { GeoFollowUpDialog } from './GeoFollowUpDialog';
@@ -519,6 +524,13 @@ export function GeoMonitor({
   );
   const mutation = useMutation();
   const [params, setParams] = useSearchParams();
+  const locationState: unknown = useLocation().state;
+  function updateRunParams(next: URLSearchParams) {
+    setParams(
+      next,
+      isPlaybookListState(locationState) ? { replace: true, state: locationState } : undefined,
+    );
+  }
   const scopeEngines = selectedEngines ?? settings.data?.engines ?? [];
   const engineCount = `${String(scopeEngines.length)} ${scopeEngines.length === 1 ? 'engine' : 'engines'}`;
   const unavailable = scopeEngines.find((engine) => !capabilities.data?.engines[engine]?.available);
@@ -714,7 +726,7 @@ export function GeoMonitor({
                 onClick={() => {
                   const next = new URLSearchParams(params);
                   next.set('geoRun', run.id);
-                  setParams(next);
+                  updateRunParams(next);
                 }}
               >
                 {run.trigger} · {time(run.createdAt)} · {run.successfulCount}/{run.totalCount}{' '}
@@ -763,7 +775,7 @@ export function GeoMonitor({
           });
           const next = new URLSearchParams(params);
           next.set('geoRun', run.id);
-          setParams(next);
+          updateRunParams(next);
           notify('info', 'Monitoring check requested');
           await allowance.reload();
           await history.reload();
@@ -794,11 +806,8 @@ export function GeoMonitor({
         </Link>
       </Button>
     ) : (
-      <Link
-        to={recovery.to}
-        className="text-xs font-medium text-primary underline underline-offset-4"
-      >
-        {recovery.label}
+      <Link to={recovery.to} className="workspace-text-action text-xs">
+        {recovery.label} <ArrowRight className="size-3.5" aria-hidden />
       </Link>
     );
   return (
@@ -1975,9 +1984,6 @@ export function GeoOverview({
     engine: filter.engine,
     promptId: filter.promptId,
   }).map(({ action }) => action);
-  const classification = proof
-    ? analyses.data?.find((analysis) => analysis.observationId === proof.id)
-    : undefined;
   const latestCapture = observations.data?.observations[0]?.capturedAt;
   useGuideMilestone(
     latestCapture ? 3 : trialVisible ? (trialState === 'active' ? 2 : 1) : null,
@@ -2254,7 +2260,7 @@ export function GeoOverview({
                   </td>
                 </tr>
               ) : (
-                jobs.slice(0, 5).map((action) => (
+                jobs.slice(0, 3).map((action) => (
                   <tr key={action.id} className="border-t align-top">
                     <th scope="row" className="break-words px-4 py-2.5 font-medium">
                       {action.title}
@@ -2289,67 +2295,76 @@ export function GeoOverview({
             </tbody>
           </table>
         </section>
-        <div
-          className={`grid items-start gap-4 ${proof ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]' : ''}`}
-        >
-          <section className={`${box} space-y-4`}>
+        <section className={box} aria-label="Inspect a saved answer">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2>Inspect a saved answer</h2>
-            {observations.loading ? (
-              <p role="status">Loading original observations…</p>
-            ) : observations.error ? (
-              <Empty>Saved answers are unavailable. Refresh saved evidence to try again.</Empty>
-            ) : !observations.data?.observations.length ? (
-              <Empty>No saved answers in this period.</Empty>
-            ) : (
-              observations.data.observations.slice(0, 6).map((observation) => (
-                <button
-                  key={observation.id}
-                  type="button"
-                  aria-pressed={proof?.id === observation.id}
-                  className={`w-full rounded-lg border p-3 text-left text-sm ${proof?.id === observation.id ? 'border-primary/40 bg-primary/5' : 'hover:bg-muted/30'}`}
-                  onClick={() => {
-                    setSelected(observation.id);
-                  }}
-                >
-                  <span className="block font-medium">{observation.context.promptText}</span>
-                  <span className={`mt-1 flex flex-wrap items-center gap-x-1.5 ${small}`}>
-                    <EngineIcon engine={observation.engine} className="size-4" />
-                    {geoSurfaces[observation.engine].label} · {time(observation.capturedAt)} ·{' '}
-                    {words(observation.capture.quality)}
-                  </span>
-                </button>
-              ))
-            )}
             <Link
-              to={`/app/observations?${filter.query}`}
-              className="inline-block text-xs text-primary underline"
+              to={'/app/observations?' + filter.query}
+              className="workspace-text-action text-sm"
             >
-              All answers
+              All answers <ArrowRight className="size-3.5" aria-hidden />
             </Link>
-          </section>
-          {proof && (
-            <div className="space-y-4">
-              <ObservationProof key={proof.id} observation={proof} />
-              <div className={`${box} space-y-2`}>
-                <h3 className="text-sm font-medium">Answer analysis</h3>
-                <p className={small}>
-                  {classification?.state === 'completed'
-                    ? `${analysisLabels[classification.classification.brandPresence]}${classification.classification.scope === 'partial' ? ' · Partial analysis' : ''}`
-                    : analyses.error || classification?.state === 'failed'
-                      ? 'Analysis unavailable'
-                      : 'Analysis pending'}
-                </p>
-                <Link
-                  className="text-xs text-primary underline"
-                  to={`/app/observations/${encodeURIComponent(proof.id)}`}
-                  state={{ returnTo: `/app/overview?${filter.query}` }}
-                >
-                  View analysis
-                </Link>
-              </div>
-            </div>
+          </div>
+          {observations.loading ? (
+            <p role="status" className="mt-2">
+              Loading original observations…
+            </p>
+          ) : observations.error ? (
+            <Empty>Saved answers are unavailable. Refresh saved evidence to try again.</Empty>
+          ) : !observations.data?.observations.length ? (
+            <Empty>No saved answers in this period.</Empty>
+          ) : (
+            <ul className="divide-y">
+              {observations.data.observations.slice(0, 6).map((observation) => (
+                <li key={observation.id}>
+                  <WorkspaceModal
+                    side
+                    title="Answer evidence"
+                    trigger={
+                      <button
+                        type="button"
+                        aria-pressed={proof?.id === observation.id}
+                        className="flex min-h-12 w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-muted"
+                        onClick={() => {
+                          setSelected(observation.id);
+                        }}
+                      >
+                        <EngineIcon engine={observation.engine} tile />
+                        <span className="min-w-0 flex-1">
+                          <span className="block break-words text-sm font-medium">
+                            {observation.context.promptText}
+                          </span>
+                          <span className="block text-xs text-muted-foreground">
+                            {geoSurfaces[observation.engine].label} · {time(observation.capturedAt)}{' '}
+                            · {words(observation.capture.quality)}
+                          </span>
+                        </span>
+                        <ArrowRight className="size-4 shrink-0" aria-hidden />
+                      </button>
+                    }
+                    footer={
+                      <Button variant="outline" asChild>
+                        <Link
+                          to={
+                            '/app/observations/' +
+                            encodeURIComponent(observation.id) +
+                            '?' +
+                            filter.query
+                          }
+                          state={{ returnTo: '/app/overview?' + filter.query }}
+                        >
+                          Open full answer <ArrowRight className="size-4" aria-hidden />
+                        </Link>
+                      </Button>
+                    }
+                  >
+                    <AnswerEvidence observation={observation} />
+                  </WorkspaceModal>
+                </li>
+              ))}
+            </ul>
           )}
-        </div>
+        </section>
       </GeoMonitor>
     </section>
   );
@@ -2413,6 +2428,31 @@ export function GeoTrendsPage() {
     </section>
   );
 }
+export function AnswerEvidence({ observation }: { observation: GeoObservation }) {
+  useGuideMilestone(4);
+  return (
+    <div className="space-y-4">
+      <ObservationProof observation={observation} full />
+      {observation.context.competitors.length > 0 && (
+        <section aria-label="Competitors tracked for this check" className={box}>
+          <h3 className="mb-2 text-sm">Competitors tracked for this check</h3>
+          <ul className="flex flex-wrap gap-3">
+            {observation.context.competitors.map((competitor) => (
+              <li key={competitor.id} className="flex min-w-0 items-center gap-2 text-sm">
+                <BrandAvatar
+                  name={competitor.name}
+                  domain={competitor.domain}
+                  entityId={competitor.id}
+                />
+                <span className="min-w-0 break-words">{competitor.name}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
 export function GeoObservations() {
   const filter = useEvidenceFilter();
   const cursor = filter.params.get('cursor');
@@ -2420,13 +2460,11 @@ export function GeoObservations() {
     `/geo/observations?${filter.query}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
   );
   const nextCursor = observations.data?.nextCursor;
-  const previewId = filter.params.get('observation');
   const search = filter.params.get('q') ?? '';
   const query = search.trim().toLowerCase();
   const loaded = observations.data?.observations ?? [];
   useGuideMilestone(loaded.length ? 3 : null);
   const answers = loaded.filter(({ context }) => context.promptText.toLowerCase().includes(query));
-  const preview = answers.find((observation) => observation.id === previewId) ?? answers[0];
   const returnTo = `/app/observations${filter.params.size ? `?${filter.params}` : ''}`;
   return (
     <section className="space-y-3">
@@ -2460,7 +2498,7 @@ export function GeoObservations() {
       </label>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <ScopeLabel filter={filter} />
-        <Link className="text-xs text-primary underline" to="/app/questions">
+        <Link className="workspace-text-action text-xs" to="/app/questions">
           Previous Perplexity answers
         </Link>
       </div>
@@ -2476,134 +2514,88 @@ export function GeoObservations() {
                 : 'No saved answers in this period and scope.'}
             </Empty>
           ) : (
-            <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-              <div className="min-w-0 overflow-hidden rounded-lg border bg-card">
-                <table className="answers-table w-full table-fixed text-left text-sm">
-                  <caption className="sr-only">Saved answers in the selected scope</caption>
-                  <thead className="bg-muted/40">
-                    <tr>
-                      <th scope="col" className="w-[34%] px-3 py-2">
-                        Answer
-                      </th>
-                      <th scope="col" className="w-[25%] px-3 py-2">
-                        Prompt
-                      </th>
-                      <th scope="col" className="w-[18%] px-3 py-2">
-                        Engine
-                      </th>
-                      <th scope="col" className="w-[12%] px-3 py-2">
-                        Capture
-                      </th>
-                      <th scope="col" className="w-[11%] px-3 py-2">
-                        Captured
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {answers.map((observation) => (
-                      <tr
-                        key={observation.id}
-                        className={`border-t align-top ${preview?.id === observation.id ? 'xl:bg-primary/5' : ''}`}
+            <div className="min-w-0 overflow-hidden rounded-lg border bg-card">
+              <table className="answers-table w-full table-fixed text-left text-sm">
+                <caption className="sr-only">Saved answers in the selected scope</caption>
+                <thead className="bg-muted/40">
+                  <tr>
+                    <th scope="col" className="w-[34%] px-3 py-2">
+                      Answer
+                    </th>
+                    <th scope="col" className="w-[25%] px-3 py-2">
+                      Prompt
+                    </th>
+                    <th scope="col" className="w-[18%] px-3 py-2">
+                      Engine
+                    </th>
+                    <th scope="col" className="w-[12%] px-3 py-2">
+                      Capture
+                    </th>
+                    <th scope="col" className="w-[11%] px-3 py-2">
+                      Captured
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {answers.map((observation) => (
+                    <tr key={observation.id} className="border-t align-top">
+                      <td className="px-3 py-2">
+                        <div className="answer-preview line-clamp-2 break-words text-sm">
+                          {observation.capture.answerText ? (
+                            <AnswerMarkdown text={observation.capture.answerText} preview />
+                          ) : observation.capture.quality === 'no_feature' ? (
+                            'No AI answer was returned.'
+                          ) : (
+                            'Answer text unavailable.'
+                          )}
+                        </div>
+                        <Link
+                          className="workspace-text-action text-xs"
+                          to={`/app/observations/${encodeURIComponent(observation.id)}?${filter.params}`}
+                          state={{ returnTo }}
+                        >
+                          View answer →
+                        </Link>
+                        <WorkspaceModal
+                          side
+                          title="Answer evidence"
+                          trigger={
+                            <Button variant="ghost" size="sm">
+                              Preview evidence
+                            </Button>
+                          }
+                        >
+                          <AnswerEvidence observation={observation} />
+                        </WorkspaceModal>
+                        <div>
+                          <AnswerSources observation={observation} />
+                        </div>
+                      </td>
+                      <th
+                        scope="row"
+                        data-label="Prompt"
+                        className="break-words px-3 py-2 text-sm font-normal"
                       >
-                        <td className="px-3 py-2">
-                          <div className="answer-preview line-clamp-2 break-words text-sm">
-                            {observation.capture.answerText ? (
-                              <AnswerMarkdown text={observation.capture.answerText} preview />
-                            ) : observation.capture.quality === 'no_feature' ? (
-                              'No AI answer was returned.'
-                            ) : (
-                              'Answer text unavailable.'
-                            )}
-                          </div>
-                          <Link
-                            className="mt-1 inline-block text-xs font-medium text-primary hover:underline"
-                            to={`/app/observations/${encodeURIComponent(observation.id)}?${filter.params}`}
-                            state={{ returnTo }}
-                          >
-                            View answer →
-                          </Link>
-                          <button
-                            type="button"
-                            className="mt-1 hidden rounded px-1 py-0.5 text-xs text-muted-foreground hover:bg-muted aria-pressed:font-semibold aria-pressed:text-foreground xl:block"
-                            onClick={() => {
-                              const next = new URLSearchParams(filter.params);
-                              next.set('observation', observation.id);
-                              filter.setParams(next, { replace: true });
-                            }}
-                            aria-pressed={preview?.id === observation.id}
-                            aria-controls="saved-answer-preview"
-                          >
-                            {preview?.id === observation.id ? 'Preview selected' : 'Preview'}
-                          </button>
-                          <div>
-                            <AnswerSources observation={observation} />
-                          </div>
-                        </td>
-                        <th
-                          scope="row"
-                          data-label="Prompt"
-                          className="break-words px-3 py-2 text-sm font-normal"
-                        >
-                          {observation.context.promptText}
-                        </th>
-                        <td className="px-3 py-2" data-label="Engine">
-                          <span className="flex items-center gap-2 text-xs">
-                            <EngineIcon engine={observation.engine} />
-                            {geoSurfaces[observation.engine].label}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2" data-label="Capture">
-                          <CaptureBadge quality={observation.capture.quality} />
-                        </td>
-                        <td
-                          className="px-3 py-2 text-xs text-muted-foreground"
-                          data-label="Captured"
-                        >
-                          <time dateTime={observation.capturedAt}>
-                            {time(observation.capturedAt)}
-                          </time>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {preview && (
-                <aside
-                  id="saved-answer-preview"
-                  className={`${box} hidden space-y-4 xl:block`}
-                  aria-labelledby="saved-answer-preview-title"
-                >
-                  <header className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h2 id="saved-answer-preview-title">Answer evidence</h2>
-                      <p className={`mt-1 break-words ${small}`}>{preview.context.promptText}</p>
-                    </div>
-                    <CaptureBadge quality={preview.capture.quality} />
-                  </header>
-                  <p className={`flex items-center gap-2 ${small}`}>
-                    <EngineIcon engine={preview.engine} />
-                    {geoSurfaces[preview.engine].label} · {time(preview.capturedAt)}
-                  </p>
-                  {preview.capture.answerText ? (
-                    <blockquote
-                      className="max-h-72 overflow-auto rounded-md border bg-background p-3"
-                      tabIndex={0}
-                    >
-                      <AnswerMarkdown text={preview.capture.answerText} preview />
-                    </blockquote>
-                  ) : (
-                    <Empty>Answer text unavailable.</Empty>
-                  )}
-                  <Link
-                    className="text-xs font-medium text-primary hover:underline"
-                    to={`/app/observations/${encodeURIComponent(preview.id)}?${filter.params}`}
-                    state={{ returnTo }}
-                  >
-                    Open full evidence ↗
-                  </Link>
-                </aside>
-              )}
+                        {observation.context.promptText}
+                      </th>
+                      <td className="px-3 py-2" data-label="Engine">
+                        <span className="flex items-center gap-2 text-xs">
+                          <EngineIcon engine={observation.engine} />
+                          {geoSurfaces[observation.engine].label}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2" data-label="Capture">
+                        <CaptureBadge quality={observation.capture.quality} />
+                      </td>
+                      <td className="px-3 py-2 text-xs text-muted-foreground" data-label="Captured">
+                        <time dateTime={observation.capturedAt}>
+                          {time(observation.capturedAt)}
+                        </time>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3612,13 +3604,16 @@ const actionStatuses = {
   dismissed: 'Dismissed',
   completed: 'Completed',
 };
-const actionEvents = {
-  accepted: 'Task planned',
-  dismissed: 'Task dismissed',
-  progress: 'Task updated',
-  completed: 'Work completed',
-  reopened: 'Task reopened',
-};
+const actionPriorities = { 1: 'High', 2: 'Medium', 3: 'Low' };
+const playbookViews = [
+  { value: 'active', label: 'Active' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'dismissed', label: 'Dismissed' },
+  { value: 'all', label: 'All actions' },
+] as const;
+const taskTabs = ['summary', 'evidence', 'notes', 'follow-up'] as const;
+type TaskTab = (typeof taskTabs)[number];
+
 function ActionCard({ action }: { action: GeoAction }) {
   const copy = actionCopy[action.templateId];
   return (
@@ -3649,111 +3644,181 @@ function ActionCard({ action }: { action: GeoAction }) {
   );
 }
 export function GeoPlaybook() {
-  const actions = useResource<GeoAction[]>('/geo/actions', true);
-  const [status, setStatus] = useState('active');
-  const visible =
-    actions.data?.filter(
-      (action) =>
-        status === 'all' ||
-        (status === 'active'
-          ? !['completed', 'dismissed'].includes(action.status)
-          : action.status === status),
-    ) ?? [];
-  const owned = visible.filter((action) => action.category === 'owned').length;
+  const { actionId } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const heading = useRef<HTMLDivElement>(null);
+  const returnFocus = useRef<{ id: string; scroll: number } | null>(null);
+  const rows = useRef(new Map<string, HTMLAnchorElement>());
+  const fromList = isPlaybookListState(location.state);
+  const overlay = Boolean(actionId && (fromList || params.get('view') === 'dialog'));
+  const list = useResource<GeoAction[]>(actionId && !overlay ? null : '/geo/actions', !actionId);
+  const requestedStatus = params.get('status');
+  const status = playbookViews.find(({ value }) => value === requestedStatus)?.value ?? 'active';
+  const scope = status === 'active' ? '' : '?status=' + status;
+  const listPath = '/app/playbook' + scope;
+  const actions = list.data ?? [];
+  const visible = actions
+    .filter((action) => {
+      if (status === 'all') return true;
+      if (status === 'active')
+        return action.status !== 'completed' && action.status !== 'dismissed';
+      return action.status === status;
+    })
+    .sort((a, b) => a.priority - b.priority || b.updatedAt.localeCompare(a.updatedAt));
+  const reloadList = list.reload;
+  const priorAction = useRef(actionId);
+
+  useEffect(() => {
+    const previous = priorAction.current;
+    priorAction.current = actionId;
+    if (previous && !actionId) void reloadList();
+  }, [actionId, reloadList]);
+
+  useEffect(() => {
+    if (actionId || list.loading || !returnFocus.current) return;
+    const frame = requestAnimationFrame(() => {
+      const saved = returnFocus.current;
+      if (!saved) return;
+      const target = rows.current.get(saved.id) ?? heading.current;
+      target?.focus({ preventScroll: true });
+      window.scrollTo({ top: saved.scroll, behavior: 'instant' });
+      returnFocus.current = null;
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [actionId, list.loading]);
+
+  function close() {
+    if (fromList) void navigate(-1);
+    else {
+      if (actionId) returnFocus.current ??= { id: actionId, scroll: window.scrollY };
+      void navigate(listPath, { replace: true });
+    }
+  }
+
+  const detail = actionId && (
+    <GeoActionDetailPage
+      key={actionId}
+      actionId={actionId}
+      overlay={overlay}
+      listPath={listPath}
+      close={close}
+    />
+  );
+  if (actionId && !overlay) return detail;
   return (
-    <section className="space-y-4">
-      <WorkspaceHeading
-        title="Action Playbook"
-        description="Choose a task, record your work and compare follow-up answers."
-      />
-      {actions.data && !actions.error && (
-        <div className="workspace-metrics grid grid-cols-3">
-          <WorkspaceMetric
-            compact
-            label="Open tasks"
-            value={
-              actions.data.filter(
-                (action) => action.status !== 'completed' && action.status !== 'dismissed',
-              ).length
-            }
-            description="Suggested, planned and in-progress work"
-          />
-          <WorkspaceMetric
-            compact
-            label="Work in progress"
-            value={actions.data.filter((action) => action.status === 'in_progress').length}
-            description="Tasks with work underway"
-          />
-          <WorkspaceMetric
-            compact
-            label="Completed tasks"
-            value={actions.data.filter((action) => action.status === 'completed').length}
-            description="Work recorded as completed"
+    <>
+      <section className="space-y-4">
+        <div ref={heading} tabIndex={-1}>
+          <WorkspaceHeading
+            title="Action Playbook"
+            description="Review a task’s evidence, record what you change and compare follow-up answers."
           />
         </div>
-      )}
-      <div className="min-w-0">
-        <ChoiceButtons
-          label="Action status"
-          value={status}
-          onChange={setStatus}
-          options={[
-            { value: 'active', label: 'Active' },
-            { value: 'completed', label: 'Completed' },
-            { value: 'dismissed', label: 'Dismissed' },
-            { value: 'all', label: 'All actions' },
-          ]}
-        />
-      </div>
-      <ErrorNotice error={actions.error} />
-      {actions.data && (
-        <p className={small}>
-          {visible.length} tasks in this view · {owned} for your website · {visible.length - owned}{' '}
-          for external sources
-        </p>
-      )}
-      {actions.loading ? (
-        <p role="status">Loading tasks…</p>
-      ) : actions.error ? (
-        <p className="text-sm text-muted-foreground">
-          Tasks are unavailable right now. Try refreshing this page.
-        </p>
-      ) : visible.length ? (
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2.5fr)_minmax(0,1fr)]">
-          <div className="grid gap-2">
-            {visible.map((action) => (
-              <ActionCard key={action.id} action={action} />
-            ))}
-          </div>
-          <aside className={`${box} space-y-3`} aria-label="Playbook guidance">
-            <h2>How to use the playbook</h2>
-            <ol className="list-decimal space-y-2 ps-4 text-sm text-muted-foreground">
-              <li>Review the saved evidence in the task brief.</li>
-              <li>Record the changes you made and when they went live.</li>
-              <li>Compare follow-up answers with your baseline.</li>
-            </ol>
-            <p className={`rounded-md bg-muted p-3 ${small}`}>
-              Results need your review. Improvements are not guaranteed.
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <ChoiceButtons
+            label="Action status"
+            value={status}
+            onChange={(next) => {
+              setParams(next === 'active' ? {} : { status: next }, { replace: true });
+            }}
+            options={playbookViews}
+          />
+          {list.data && !list.error && (
+            <p className={small}>
+              {visible.length} {visible.length === 1 ? 'task' : 'tasks'}
             </p>
-          </aside>
+          )}
         </div>
-      ) : (
-        <Empty>
-          No tasks in this view. Review your saved answers and analysis for possible next steps.
-        </Empty>
-      )}
-    </section>
+        {list.loading ? (
+          <p role="status" className={box}>
+            Loading tasks…
+          </p>
+        ) : list.error ? (
+          <div className={box + ' flex flex-wrap items-center justify-between gap-3'}>
+            <p role="status" className="text-sm">
+              Tasks could not be loaded.
+            </p>
+            <Button variant="outline" size="sm" onClick={() => void list.reload()}>
+              Try again
+            </Button>
+          </div>
+        ) : visible.length ? (
+          <ul aria-label="Prioritized tasks" className="divide-y rounded-xl border bg-card">
+            {visible.map((action) => (
+              <li key={action.id}>
+                <Link
+                  ref={(element) => {
+                    if (element) rows.current.set(action.id, element);
+                    else rows.current.delete(action.id);
+                  }}
+                  to={'/app/playbook/' + encodeURIComponent(action.id) + scope}
+                  state={{ playbookList: true }}
+                  preventScrollReset
+                  onClick={(event) => {
+                    if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey)
+                      returnFocus.current = { id: action.id, scroll: window.scrollY };
+                  }}
+                  className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-muted/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:grid-cols-[minmax(0,1fr)_7.5rem_6rem_auto]"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold break-words">{action.title}</p>
+                    <p className={small}>
+                      {actionCategories[action.category]} · {action.effort}
+                    </p>
+                  </div>
+                  <span className="col-start-1 row-start-2 w-fit rounded-md border px-2 py-0.5 text-xs sm:col-start-2 sm:row-start-1">
+                    {actionStatuses[action.status]}
+                  </span>
+                  <span className="col-start-2 row-start-2 whitespace-nowrap text-xs text-muted-foreground sm:col-start-3 sm:row-start-1">
+                    {actionPriorities[action.priority]} priority
+                  </span>
+                  <ArrowRight
+                    className="col-start-2 row-start-1 size-4 justify-self-end text-muted-foreground sm:col-start-4"
+                    aria-hidden="true"
+                  />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Empty>
+            {status === 'active'
+              ? 'No open tasks. New suggestions appear here after you save and analyze answers.'
+              : 'No tasks match this status.'}
+          </Empty>
+        )}
+      </section>
+      {overlay && detail}
+    </>
   );
 }
-export function GeoActionPage() {
-  const { actionId = '' } = useParams();
-  return <GeoActionDetailPage key={actionId} actionId={actionId} />;
-}
-function GeoActionDetailPage({ actionId }: { actionId: string }) {
+
+function GeoActionDetailPage({
+  actionId,
+  overlay,
+  listPath,
+  close,
+}: {
+  actionId: string;
+  overlay: boolean;
+  listPath: string;
+  close: () => void;
+}) {
   const formId = useId();
-  const path = `/geo/actions/${encodeURIComponent(actionId)}`;
+  const path = '/geo/actions/' + encodeURIComponent(actionId);
   const detail = useResource<GeoActionDetail>(path);
   const mutation = useMutation();
+  const [params] = useSearchParams();
+  const initialTab =
+    taskTabs.find((tab) => tab === params.get('tab')) ??
+    (params.has('geoRun') ? 'follow-up' : 'summary');
+  const [tab, setTab] = useState<TaskTab>(initialTab);
+  const dialogBody = useRef<HTMLDivElement>(null);
+  const tabList = useRef<HTMLDivElement>(null);
   const [notes, setNotes] = useState<string | null>(null);
   const [editor, setEditor] = useState<'notes' | 'completion' | 'reopen' | null>(null);
   const [description, setDescription] = useState('');
@@ -3770,332 +3835,90 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
   const origin = detail.data?.events.find(
     (event) => event.kind === 'accepted' && typeof event.details.sourceActionId === 'string',
   );
+  const changes =
+    detail.data?.events.filter(
+      (event) => event.kind === 'completed' || event.kind === 'reopened',
+    ) ?? [];
+  const promptIds = [...new Set(action?.scopes.map((scope) => scope.context.promptId))];
+  const affectedEngines = [...new Set(action?.scopes.map((scope) => scope.context.engine))];
+  const returnParams = new URLSearchParams({ tab: 'evidence' });
+  const status = params.get('status');
+  if (status) returnParams.set('status', status);
+  if (overlay) returnParams.set('view', 'dialog');
+  const originPath =
+    '/app/playbook/' + encodeURIComponent(actionId) + '?' + returnParams.toString();
+
+  const writeIdentity = useRef<{ body: string; requestId: string } | null>(null);
+  async function write(endpoint: string, payload: object, method?: 'PATCH') {
+    const body = JSON.stringify([endpoint, payload]);
+    if (writeIdentity.current?.body !== body)
+      writeIdentity.current = { body, requestId: crypto.randomUUID() };
+    await api(endpoint, { requestId: writeIdentity.current.requestId, ...payload }, method);
+    writeIdentity.current = null;
+  }
   async function patch(values: Pick<GeoActionPatch, 'status' | 'checkedIds' | 'notes'>) {
     if (!action) return;
-    await api(
-      path,
-      { requestId: crypto.randomUUID(), revision: action.revision, ...values },
-      'PATCH',
-    );
+    await write(path, { revision: action.revision, ...values }, 'PATCH');
     await detail.reload();
     if (values.status) notify('success', 'Task updated');
   }
-  const promptIds = action
-    ? Array.from(new Set(action.scopes.map((scope) => scope.context.promptId)))
-    : [];
-  const affectedEngines = action
-    ? Array.from(new Set(action.scopes.map((scope) => scope.context.engine)))
-    : [];
-  return (
-    <section className="space-y-5">
-      <WorkspaceHeading
-        title="Action brief"
-        description="Review the evidence, record your work, and compare follow-up answers."
-      >
-        <Link className="text-sm text-primary underline" to="/app/playbook">
-          All work
-        </Link>
-      </WorkspaceHeading>
-      <ErrorNotice error={detail.error} />
-      {detail.loading ? (
-        <p role="status">Loading task and supporting answers…</p>
-      ) : (
-        action && (
-          <>
-            <section className={`${box} space-y-4`}>
-              <div className="flex flex-wrap gap-2">
-                <Badge>{actionCategories[action.category]}</Badge>
-                <Badge variant="outline">{actionStatuses[action.status]}</Badge>
-                <Badge variant="warning">Needs review</Badge>
-              </div>
-              <h2 className="text-xl font-semibold">{action.title}</h2>
-              <p className={small}>Estimated time: {action.effort}</p>
-              {action.targetUrl ? (
+  function selectTab(next: string, focus = false) {
+    const selected = taskTabs.find((value) => value === next);
+    if (!selected) return;
+    setTab(selected);
+    dialogBody.current?.scrollTo({ top: 0 });
+    if (focus)
+      requestAnimationFrame(() =>
+        tabList.current?.querySelector<HTMLButtonElement>('[data-state=active]')?.focus(),
+      );
+  }
+
+  const body = (
+    <>
+      {!editor && <ErrorNotice error={mutation.error} />}
+      {detail.error && (
+        <div className="flex flex-wrap items-start gap-2">
+          <ErrorNotice error={detail.error} />
+          <Button variant="outline" size="sm" onClick={() => void detail.reload()}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {detail.loading && <p role="status">Loading task…</p>}
+      {action && (
+        <>
+          <header className="space-y-2">
+            <p className="text-sm text-muted-foreground">
+              {actionCategories[action.category]} · {actionPriorities[action.priority]} priority ·{' '}
+              {action.effort}
+            </p>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <h2 className="min-w-0 text-xl font-semibold break-words">{action.title}</h2>
+              <Badge variant={action.status === 'completed' ? 'success' : 'outline'}>
+                {actionStatuses[action.status]}
+              </Badge>
+            </div>
+            {(action.targetUrl ?? action.targetDomain) &&
+              (action.targetUrl ? (
                 <SafeSource url={action.targetUrl}>Page to review</SafeSource>
               ) : (
-                action.targetDomain && (
-                  <p className="break-words text-sm">Website: {action.targetDomain}</p>
-                )
-              )}
-              <div className="flex flex-wrap gap-2">
-                {['proposed', 'dismissed'].includes(action.status) && (
-                  <Button
-                    disabled={mutation.busy}
-                    onClick={() =>
-                      void mutation.run(
-                        () => patch({ status: 'accepted' }),
-                        'Could not update task',
-                      )
-                    }
-                  >
-                    Accept action
-                  </Button>
-                )}
-                {action.category === 'owned' && detail.data && (
-                  <GeoFollowUpDialog key={action.id} detail={detail.data} />
-                )}
-                {action.status !== 'completed' && action.status !== 'dismissed' && (
-                  <Button
-                    variant="outline"
-                    disabled={mutation.busy}
-                    onClick={() =>
-                      void mutation.run(
-                        () => patch({ status: 'dismissed', notes: notes ?? action.notes }),
-                        'Could not update task',
-                      )
-                    }
-                  >
-                    Dismiss action
-                  </Button>
-                )}
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <h3 className="text-sm font-medium">What to produce</h3>
-                  <p className={`mt-1 ${small}`}>{copy?.deliverable ?? action.deliverable}</p>
-                </div>
-                <div>
-                  <h3 className="text-sm font-medium">When this task is done</h3>
-                  <p className={`mt-1 ${small}`}>{copy?.done ?? action.doneCriteria}</p>
-                </div>
-              </div>
-              {brief && (
-                <section className="space-y-2 border-t pt-4 text-sm" aria-label="Content brief">
-                  <h3 className="font-semibold">Content brief</h3>
-                  <p className="font-medium">{brief.topic}</p>
-                  <p className={small}>
-                    {brief.channel} · {brief.format}
-                  </p>
-                  <ol className="list-decimal space-y-1 pl-5">
-                    {brief.outline.map((item) => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ol>
-                  <Link
-                    to="#supporting-answers"
-                    onClick={() => {
-                      const summary = document.getElementById('supporting-answers');
-                      if (summary?.parentElement instanceof HTMLDetailsElement)
-                        summary.parentElement.open = true;
-                      requestAnimationFrame(() => {
-                        summary?.scrollIntoView({ block: 'start' });
-                        summary?.focus({ preventScroll: true });
-                      });
-                    }}
-                    className="inline-flex min-h-11 items-center text-primary underline underline-offset-4"
-                  >
-                    Review supporting answers
-                  </Link>
-                </section>
-              )}
-              <details className="border-t pt-3 text-sm">
-                <summary className="cursor-pointer font-medium">Task details</summary>
-                <div className={`mt-3 space-y-2 ${small}`}>
-                  <p>{action.reason}</p>
-                  <p>
-                    Priority {action.priority}: {action.priorityReason}
-                  </p>
-                  <p>
-                    Template {action.templateId} · {action.templateVersion} · revision{' '}
-                    {action.revision}
-                  </p>
-                  <p>
-                    {action.evidenceCount} supporting records · {action.scopes.length} frozen scopes
-                    · category {action.category} · status {action.status}
-                  </p>
-                  <h3 className="font-medium text-foreground">Original task instructions</h3>
-                  <p>{action.deliverable}</p>
-                  <p>{action.doneCriteria}</p>
-                  <ol className="list-decimal space-y-1 pl-5">
-                    {action.checklist.map((step) => (
-                      <li key={step.id}>{step.text}</li>
-                    ))}
-                  </ol>
-                </div>
-              </details>
-              <fieldset
-                disabled={
-                  mutation.busy || action.status === 'completed' || action.status === 'dismissed'
-                }
-                className="space-y-3 border-t pt-4"
-              >
-                <legend className="text-sm font-medium">Work checklist</legend>
-                {action.checklist.map((step) => (
-                  <label key={step.id} className="flex items-start gap-3 text-sm">
-                    <input
-                      type="checkbox"
-                      className="mt-1 size-4 shrink-0 accent-primary"
-                      checked={action.checkedIds.includes(step.id)}
-                      onChange={(event) => {
-                        const checkedIds = event.target.checked
-                          ? [...action.checkedIds, step.id]
-                          : action.checkedIds.filter((id) => id !== step.id);
-                        void mutation.run(
-                          () => patch({ checkedIds, status: 'in_progress' }),
-                          'Could not update checklist',
-                        );
-                      }}
-                    />
-                    <span>{copy?.checklist[step.id] ?? step.text}</span>
-                  </label>
-                ))}
-              </fieldset>
-              <div className="space-y-2 border-t pt-4">
-                <h3 className="text-sm font-medium">Work notes</h3>
-                <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
-                  {action.notes || 'No notes yet'}
-                </p>
-                <WorkspaceModal
-                  title="Edit work notes"
-                  trigger={
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={action.status === 'completed' || action.status === 'dismissed'}
-                    >
-                      Edit notes
-                    </Button>
-                  }
-                  open={editor === 'notes'}
-                  onOpenChange={(open) => {
-                    if (mutation.busy) return;
-                    setEditor(open ? 'notes' : null);
-                    if (!open) setNotes(null);
-                  }}
-                  footer={
-                    <Button
-                      type="submit"
-                      form={`${formId}-notes`}
-                      variant="outline"
-                      size="sm"
-                      disabled={
-                        mutation.busy ||
-                        notes === null ||
-                        action.status === 'completed' ||
-                        action.status === 'dismissed'
-                      }
-                    >
-                      Save notes
-                    </Button>
-                  }
-                >
-                  <ErrorNotice error={mutation.error} />
-                  <form
-                    id={`${formId}-notes`}
-                    className="space-y-2"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void mutation.run(async () => {
-                        await patch({ notes: notes ?? action.notes });
-                        setNotes(null);
-                        setEditor(null);
-                        notify('success', 'Notes saved');
-                      });
-                    }}
-                  >
-                    <label className="block space-y-2 text-sm">
-                      Work notes
-                      <Textarea
-                        maxLength={2000}
-                        value={notes ?? action.notes}
-                        disabled={action.status === 'completed' || action.status === 'dismissed'}
-                        onChange={(event) => {
-                          setNotes(event.target.value);
-                        }}
-                      />
-                    </label>
-                    {action.status !== 'completed' && action.status !== 'dismissed' && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        disabled={mutation.busy}
-                        onClick={() =>
-                          void mutation.run(async () => {
-                            await patch({ status: 'dismissed', notes: notes ?? action.notes });
-                            setNotes(null);
-                            setEditor(null);
-                          })
-                        }
-                      >
-                        Dismiss action
-                      </Button>
-                    )}
-                  </form>
-                </WorkspaceModal>
-              </div>
-            </section>
-            {origin && (
-              <section className={`${box} space-y-2 text-sm`} aria-label="Follow-up origin">
-                <h2 className="font-semibold">Follow-up work</h2>
-                <p>Starting answers selected: {origin.scopes.length}</p>
-                <p>
-                  {typeof origin.details.changeDescription === 'string'
-                    ? origin.details.changeDescription
-                    : ''}
-                </p>
-                <Link
-                  className="text-primary underline"
-                  to={`/app/playbook/${encodeURIComponent(String(origin.details.sourceActionId))}`}
-                >
-                  Previous task history
-                </Link>
-              </section>
-            )}
-            <details className={`${box} space-y-3`}>
-              <summary
-                id="supporting-answers"
-                className="scroll-mt-24 cursor-pointer font-semibold"
-              >
-                Supporting answers
-              </summary>
-              <p className={small}>
-                {action.evidenceCount} total records · {action.scopes.length} affected scopes.
-                Source co-occurrence is not a proven recommendation cause.
-              </p>
-              {[...(detail.data?.evidence ?? []), ...extraEvidence].map((evidence, index) => (
-                <div
-                  key={`${evidence.observationId}-${evidence.analysisId}-${String(index)}`}
-                  className="rounded-lg border p-3 text-sm"
-                >
-                  <p className="whitespace-pre-wrap break-words">
-                    {evidence.scope.context.promptText}
-                  </p>
-                  <p className={small}>
-                    {geoSurfaces[evidence.scope.context.engine].label} ·{' '}
-                    {time(evidence.scope.capturedAt)} · prompt version{' '}
-                    {evidence.scope.context.promptVersionId}
-                  </p>
-                  <p className={small}>
-                    Analysis {evidence.analysisId} · evidence IDs{' '}
-                    {evidence.evidenceIds.join(', ') || 'Scope association only'}
-                  </p>
-                  <Link
-                    className="mt-2 inline-block text-xs text-primary underline"
-                    to={`/app/observations/${encodeURIComponent(evidence.observationId)}`}
-                    state={{ returnTo: `/app/playbook/${encodeURIComponent(action.id)}` }}
-                  >
-                    View original answer and sources
-                  </Link>
-                </div>
+                <p className="break-words text-sm">{action.targetDomain}</p>
               ))}
-              {moreEvidenceCursor && (
-                <Button
-                  variant="outline"
-                  disabled={mutation.busy}
-                  onClick={() =>
-                    void mutation.run(async () => {
-                      const next = await api<GeoActionDetail>(
-                        `${path}?cursor=${encodeURIComponent(moreEvidenceCursor)}`,
-                      );
-                      setExtraEvidence((previous) => [...previous, ...next.evidence]);
-                      setEvidenceCursor(next.nextEvidenceCursor ?? '');
-                    }, 'Could not load supporting evidence')
-                  }
-                >
-                  More supporting evidence
-                </Button>
-              )}
-            </details>
+          </header>
+          <div className="flex flex-wrap items-center gap-2">
+            {(action.status === 'proposed' || action.status === 'dismissed') && (
+              <Button
+                disabled={mutation.busy}
+                onClick={() =>
+                  void mutation.run(() => patch({ status: 'accepted' }), 'Could not update task')
+                }
+              >
+                Accept action
+              </Button>
+            )}
+            {action.category === 'owned' && detail.data && (
+              <GeoFollowUpDialog key={action.id} detail={detail.data} />
+            )}
             {action.status !== 'completed' && action.status !== 'dismissed' && (
               <WorkspaceModal
                 title="Record your work"
@@ -4118,8 +3941,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                   onSubmit={(event) => {
                     event.preventDefault();
                     void mutation.run(async () => {
-                      await api(`${path}/complete`, {
-                        requestId: crypto.randomUUID(),
+                      await write(`${path}/complete`, {
                         revision: action.revision,
                         changeDescription: description,
                         implementedAt: new Date(implementedAt).toISOString(),
@@ -4130,6 +3952,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                       setImplementedAt('');
                       await detail.reload();
                       setEditor(null);
+                      selectTab('follow-up');
                       notify('success', 'Work recorded');
                     });
                   }}
@@ -4203,14 +4026,14 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                   onSubmit={(event) => {
                     event.preventDefault();
                     void mutation.run(async () => {
-                      await api(`${path}/reopen`, {
-                        requestId: crypto.randomUUID(),
+                      await write(`${path}/reopen`, {
                         revision: action.revision,
                         reason: reopenReason,
                       });
                       setReopenReason('');
                       await detail.reload();
                       setEditor(null);
+                      selectTab('follow-up');
                       notify('success', 'Task reopened');
                     });
                   }}
@@ -4227,79 +4050,396 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                       }}
                     />
                   </label>
-                  <p className={small}>
-                    Your previous completion, changes and notes stay in the work history.
-                  </p>
+                  <p className={small}>Your completion and notes stay available in Follow-up.</p>
                 </form>
               </WorkspaceModal>
             )}
-            <section className={`${box} space-y-3`}>
-              <h2 className="font-semibold">Follow-up measurement</h2>
-              <p className={small}>
-                Compare answers from before and after your work. New monitoring uses your current
-                questions and settings; changes to either can prevent a direct comparison.
-                Completing a task does not collect a new answer or prove an improvement.
-              </p>
-              <GeoMonitor
-                promptIds={promptIds}
-                selectedEngines={affectedEngines}
-                onComplete={() => {
-                  setMeasurementRevision((value) => value + 1);
-                }}
-              />
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setMeasurementRevision((value) => value + 1);
+            <WorkspaceModal
+              title="Edit work notes"
+              trigger={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={action.status === 'completed' || action.status === 'dismissed'}
+                >
+                  Edit notes
+                </Button>
+              }
+              open={editor === 'notes'}
+              onOpenChange={(open) => {
+                if (mutation.busy) return;
+                setEditor(open ? 'notes' : null);
+                if (!open) setNotes(null);
+              }}
+              footer={
+                <Button
+                  type="submit"
+                  form={`${formId}-notes`}
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    mutation.busy ||
+                    notes === null ||
+                    action.status === 'completed' ||
+                    action.status === 'dismissed'
+                  }
+                >
+                  Save notes
+                </Button>
+              }
+            >
+              <ErrorNotice error={mutation.error} />
+              <form
+                id={`${formId}-notes`}
+                className="space-y-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void mutation.run(async () => {
+                    await patch({ notes: notes ?? action.notes });
+                    setNotes(null);
+                    setEditor(null);
+                    notify('success', 'Notes saved');
+                  });
                 }}
               >
-                Refresh saved measurements
+                <label className="block space-y-2 text-sm">
+                  Work notes
+                  <Textarea
+                    maxLength={2000}
+                    value={notes ?? action.notes}
+                    disabled={action.status === 'completed' || action.status === 'dismissed'}
+                    onChange={(event) => {
+                      setNotes(event.target.value);
+                    }}
+                  />
+                </label>
+                {action.status !== 'completed' && action.status !== 'dismissed' && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={mutation.busy}
+                    onClick={() =>
+                      void mutation.run(async () => {
+                        await patch({ status: 'dismissed', notes: notes ?? action.notes });
+                        setNotes(null);
+                        setEditor(null);
+                      })
+                    }
+                  >
+                    Dismiss action
+                  </Button>
+                )}
+              </form>
+            </WorkspaceModal>
+            {action.status !== 'completed' && action.status !== 'dismissed' && (
+              <Button
+                variant="ghost"
+                disabled={mutation.busy}
+                onClick={() =>
+                  void mutation.run(
+                    () => patch({ status: 'dismissed', notes: notes ?? action.notes }),
+                    'Could not update task',
+                  )
+                }
+              >
+                Dismiss action
               </Button>
-              <PinMeasurements
-                key={`${action.id}-${String(action.revision)}-${String(measurementRevision)}`}
-                action={action}
-              />
-            </section>
-            <section className={`${box} space-y-3`}>
-              <h2 className="font-semibold">Work history</h2>
-              {detail.data?.events.map((event) => (
-                <div key={event.id} className="rounded-lg border p-3">
-                  <p className="text-sm font-medium">
-                    {actionEvents[event.kind]} · {time(event.recordedAt)}
+            )}
+          </div>
+          <Tabs value={tab} onValueChange={selectTab} activationMode="manual" className="gap-0">
+            <TabsList
+              ref={tabList}
+              aria-label="Action brief sections"
+              className="grid w-full grid-cols-2 gap-1 group-data-[orientation=horizontal]/tabs:h-auto sm:flex sm:w-fit"
+            >
+              <TabsTrigger
+                value="summary"
+                className="h-auto min-h-11 whitespace-normal text-foreground data-[state=active]:bg-[var(--sidebar-selected)] data-[state=active]:font-semibold sm:min-h-9 sm:flex-none sm:px-3"
+              >
+                Summary
+              </TabsTrigger>
+              <TabsTrigger
+                value="evidence"
+                className="h-auto min-h-11 whitespace-normal text-foreground data-[state=active]:bg-[var(--sidebar-selected)] data-[state=active]:font-semibold sm:min-h-9 sm:flex-none sm:px-3"
+              >
+                Supporting answers
+              </TabsTrigger>
+              <TabsTrigger
+                value="notes"
+                className="h-auto min-h-11 whitespace-normal text-foreground data-[state=active]:bg-[var(--sidebar-selected)] data-[state=active]:font-semibold sm:min-h-9 sm:flex-none sm:px-3"
+              >
+                Notes
+              </TabsTrigger>
+              <TabsTrigger
+                value="follow-up"
+                className="h-auto min-h-11 whitespace-normal text-foreground data-[state=active]:bg-[var(--sidebar-selected)] data-[state=active]:font-semibold sm:min-h-9 sm:flex-none sm:px-3"
+              >
+                Follow-up
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="summary" className="pt-4">
+              <section className="space-y-4">
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold">Why it matters</h3>
+                  <p className="text-sm text-muted-foreground">
+                    {action.reason.split(' Missing checks:')[0]}
                   </p>
-                  {typeof event.details.changeDescription === 'string' && (
-                    <p className="mt-2 whitespace-pre-wrap break-words text-sm">
-                      {event.details.changeDescription}
-                    </p>
-                  )}
-                  {typeof event.details.reason === 'string' && (
-                    <p className="mt-2 whitespace-pre-wrap break-words text-sm">
-                      {event.details.reason}
-                    </p>
-                  )}
-                  {typeof event.details.notes === 'string' && (
-                    <p className="mt-2 whitespace-pre-wrap break-words text-sm">
-                      {event.details.notes || 'Notes cleared.'}
-                    </p>
-                  )}
-                  <details className="mt-2">
-                    <summary className="cursor-pointer text-xs font-medium">Event details</summary>
-                    <pre className="mt-2 whitespace-pre-wrap break-words text-xs text-muted-foreground">
-                      {JSON.stringify(event.details, null, 2)}
-                    </pre>
-                    <p className={small}>
-                      {event.scopes.length} frozen scopes · {event.evidenceIds.length} evidence
-                      records
-                    </p>
-                  </details>
                 </div>
-              ))}
-            </section>
-          </>
-        )
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <h3 className="text-sm font-semibold">What to produce</h3>
+                    <p className={'mt-1 ' + small}>{copy?.deliverable ?? action.deliverable}</p>
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold">When this task is done</h3>
+                    <p className={'mt-1 ' + small}>{copy?.done ?? action.doneCriteria}</p>
+                  </div>
+                </div>
+                {brief && (
+                  <section
+                    className="space-y-2 rounded-lg border bg-muted/35 p-3 text-sm"
+                    aria-label="Content brief"
+                  >
+                    <h3 className="font-semibold">Content brief</h3>
+                    <p>{brief.topic}</p>
+                    <p className={small}>
+                      {brief.channel} · {brief.format}
+                    </p>
+                    <ol className="list-decimal space-y-1 pl-5">
+                      {brief.outline.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ol>
+                    <Button
+                      variant="link"
+                      className="px-0"
+                      onClick={() => {
+                        selectTab('evidence', true);
+                      }}
+                    >
+                      Review supporting answers
+                    </Button>
+                  </section>
+                )}
+                <fieldset
+                  disabled={
+                    mutation.busy || action.status === 'completed' || action.status === 'dismissed'
+                  }
+                  className="min-w-0 space-y-3 border-t pt-3"
+                >
+                  <legend className="pr-2 text-sm font-semibold">Work checklist</legend>
+                  {action.checklist.map((step) => (
+                    <label key={step.id} className="flex items-start gap-3 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-1 size-4 shrink-0 accent-primary"
+                        checked={action.checkedIds.includes(step.id)}
+                        onChange={(event) => {
+                          const checkedIds = event.target.checked
+                            ? [...action.checkedIds, step.id]
+                            : action.checkedIds.filter((id) => id !== step.id);
+                          void mutation.run(
+                            () => patch({ checkedIds, status: 'in_progress' }),
+                            'Could not update checklist',
+                          );
+                        }}
+                      />
+                      <span>{copy?.checklist[step.id] ?? step.text}</span>
+                    </label>
+                  ))}
+                </fieldset>
+                {origin && (
+                  <section
+                    className={'space-y-2 rounded-lg border p-3 text-sm'}
+                    aria-label="Follow-up origin"
+                  >
+                    <h3 className="font-semibold">Follow-up work</h3>
+                    <p>Starting answers selected: {origin.scopes.length}</p>
+                    <p>
+                      {typeof origin.details.changeDescription === 'string'
+                        ? origin.details.changeDescription
+                        : ''}
+                    </p>
+                    <Link
+                      className="text-primary underline"
+                      to={`/app/playbook/${encodeURIComponent(String(origin.details.sourceActionId))}`}
+                    >
+                      Previous task history
+                    </Link>
+                  </section>
+                )}
+              </section>
+            </TabsContent>
+            <TabsContent value="evidence" className="pt-4">
+              <section className="space-y-3" aria-labelledby={formId + '-evidence'}>
+                <h3 id={formId + '-evidence'} className="font-semibold">
+                  Saved evidence
+                </h3>
+                <p className={small}>
+                  Review the original answers behind this task. A source appearing alongside a
+                  recommendation does not prove it caused that recommendation.
+                </p>
+                {!detail.data?.evidence.length && (
+                  <p className={small}>No supporting answers are available for this task.</p>
+                )}
+                <ul className="divide-y rounded-lg border px-3">
+                  {[...(detail.data?.evidence ?? []), ...extraEvidence].map((evidence) => (
+                    <li key={evidence.analysisId} className="py-3 text-sm">
+                      <p className="whitespace-pre-wrap break-words">
+                        {evidence.scope.context.promptText}
+                      </p>
+                      <p className={small}>
+                        {geoSurfaces[evidence.scope.context.engine].label} ·{' '}
+                        {time(evidence.scope.capturedAt)}
+                      </p>
+                      <Link
+                        className="mt-1 inline-flex min-h-10 items-center text-primary underline underline-offset-4"
+                        to={'/app/observations/' + encodeURIComponent(evidence.observationId)}
+                        state={{ returnTo: originPath }}
+                      >
+                        View original answer and sources
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                {moreEvidenceCursor && (
+                  <Button
+                    variant="outline"
+                    disabled={mutation.busy}
+                    onClick={() =>
+                      void mutation.run(async () => {
+                        const next = await api<GeoActionDetail>(
+                          path + '?cursor=' + encodeURIComponent(moreEvidenceCursor),
+                        );
+                        setExtraEvidence((previous) => [...previous, ...next.evidence]);
+                        setEvidenceCursor(next.nextEvidenceCursor ?? '');
+                      }, 'Could not load supporting evidence')
+                    }
+                  >
+                    More supporting evidence
+                  </Button>
+                )}
+              </section>
+            </TabsContent>
+            <TabsContent value="notes" className="space-y-2 pt-4">
+              <h3 className="font-semibold">Work notes</h3>
+              <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
+                {action.notes || 'No notes yet'}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Use Edit notes to record decisions and progress.
+              </p>
+            </TabsContent>
+            <TabsContent value="follow-up" className="space-y-4 pt-4">
+              <section className="space-y-3 rounded-lg border p-3">
+                <h3 className="font-semibold">Follow-up measurement</h3>
+                <p className={small}>
+                  Compare answers from before and after your work. New monitoring uses your current
+                  questions and settings; changes to either can prevent a direct comparison.
+                  Completing a task does not collect a new answer or prove an improvement.
+                </p>
+                <GeoMonitor
+                  promptIds={promptIds}
+                  selectedEngines={affectedEngines}
+                  onComplete={() => {
+                    setMeasurementRevision((value) => value + 1);
+                  }}
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setMeasurementRevision((value) => value + 1);
+                  }}
+                >
+                  Refresh saved measurements
+                </Button>
+                <PinMeasurements
+                  key={`${action.id}-${String(action.revision)}-${String(measurementRevision)}`}
+                  action={action}
+                />
+              </section>
+
+              {changes.length > 0 && (
+                <section className="space-y-2 text-sm" aria-label="Recorded changes">
+                  <h3 className="font-semibold">Recorded changes</h3>
+                  <ul className="divide-y rounded-lg border px-3">
+                    {changes.map((event) => (
+                      <li key={event.id} className="space-y-1 py-3">
+                        <p className={small}>
+                          {event.kind === 'completed' ? 'Completed' : 'Reopened'} ·{' '}
+                          {time(event.recordedAt)}
+                        </p>
+                        {typeof event.details.changeDescription === 'string' && (
+                          <p className="whitespace-pre-wrap break-words">
+                            {event.details.changeDescription}
+                          </p>
+                        )}
+                        {typeof event.details.changeUrl === 'string' && (
+                          <SafeSource url={event.details.changeUrl}>View the change</SafeSource>
+                        )}
+                        {typeof event.details.reason === 'string' && (
+                          <p className="whitespace-pre-wrap break-words">{event.details.reason}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </TabsContent>
+          </Tabs>
+        </>
       )}
-    </section>
+    </>
+  );
+  if (!overlay) {
+    return (
+      <section className="space-y-4">
+        <WorkspaceHeading title="Action brief">
+          <Button asChild variant="outline" size="sm">
+            <Link to={listPath}>All work</Link>
+          </Button>
+        </WorkspaceHeading>
+        <div className={box + ' space-y-4'}>{body}</div>
+      </section>
+    );
+  }
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !mutation.busy && !editor) close();
+      }}
+    >
+      <DialogContent
+        aria-describedby={undefined}
+        showCloseButton={false}
+        className="workspace-theme flex max-h-dvh w-full max-w-none flex-col gap-0 overflow-hidden border-0 bg-card p-0 max-sm:inset-0 max-sm:h-dvh max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none sm:max-h-[calc(100dvh-3rem)] sm:max-w-[min(960px,calc(100%-3rem))] sm:border"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+        }}
+      >
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2 sm:px-6 sm:py-3">
+          <DialogTitle className="text-base font-semibold">Action brief</DialogTitle>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-11"
+            aria-label="Close action brief"
+            disabled={mutation.busy}
+            onClick={close}
+          >
+            <X aria-hidden="true" />
+          </Button>
+        </div>
+        <div
+          ref={dialogBody}
+          className="min-h-0 grow space-y-4 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6"
+        >
+          {body}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 export function GeoCompetitors() {
@@ -4495,7 +4635,7 @@ export function GeoCompetitors() {
             <caption className="sr-only">Competitor comparisons in loaded analyzed answers</caption>
             <thead className="bg-muted/40">
               <tr>
-                <th scope="col" className={`${cell} w-[30%]`}>
+                <th scope="col" className={`${cell} w-[26%]`}>
                   Prompt
                 </th>
                 <th scope="col" className={`${cell} w-[18%]`}>
@@ -4507,7 +4647,7 @@ export function GeoCompetitors() {
                 <th scope="col" className={`${cell} w-[17%]`}>
                   Engine &amp; captured
                 </th>
-                <th scope="col" className={`${cell} w-[11%]`}>
+                <th scope="col" className={`${cell} w-[15%]`}>
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
@@ -4523,6 +4663,7 @@ export function GeoCompetitors() {
                       <BrandAvatar
                         name={observation.context.brand.name}
                         domain={observation.context.brand.domain}
+                        entityId={observation.context.brand.id}
                       />
                       <div className="min-w-0">
                         <span className="mb-1 block font-medium">
@@ -4544,7 +4685,11 @@ export function GeoCompetitors() {
                             key={competitor.id}
                             className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-0.5"
                           >
-                            <BrandAvatar name={competitor.name} domain={competitor.domain} />
+                            <BrandAvatar
+                              name={competitor.name}
+                              domain={competitor.domain}
+                              entityId={competitor.id}
+                            />
                             <div className="min-w-0 flex-1">
                               <span className="break-words font-medium" title={competitor.name}>
                                 {competitor.name}
@@ -4588,7 +4733,7 @@ export function GeoCompetitors() {
                   <td className={cell}>
                     <div className="flex flex-wrap items-center gap-x-3">
                       <Link
-                        className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-primary hover:underline"
+                        className="workspace-text-action text-xs"
                         to={`/app/observations/${encodeURIComponent(observation.id)}?${answerQuery(filter.params)}`}
                         state={{
                           returnTo: `/app/competitors${filter.params.size ? `?${filter.params}` : ''}`,
@@ -4600,7 +4745,11 @@ export function GeoCompetitors() {
                       <WorkspaceModal
                         title="Comparison details"
                         trigger={
-                          <Button variant="ghost" size="sm">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-auto min-h-8 max-w-full whitespace-normal text-left"
+                          >
                             Comparison details
                           </Button>
                         }
@@ -4716,7 +4865,11 @@ export function GeoCompetitors() {
                     key={competitor.id}
                     className="flex min-w-0 items-center gap-3 py-2 first:pt-0 last:pb-0"
                   >
-                    <BrandAvatar name={competitor.name} domain={competitor.canonicalDomain} />
+                    <BrandAvatar
+                      name={competitor.name}
+                      domain={competitor.canonicalDomain}
+                      entityId={competitor.id}
+                    />
                     <span className="min-w-0">
                       <span className="block break-words font-medium">{competitor.name}</span>
                       {competitor.canonicalDomain && (
@@ -4811,7 +4964,7 @@ export function GeoBilling() {
         )}
       </WorkspaceHeading>
       {data.project && !fixtureMode().requested && <TrialStatus variant="billing" />}
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
+      <div className="grid gap-4 lg:grid-cols-2">
         <section className={box} aria-label="Current subscription">
           <p className={small}>Current subscription</p>
           {billing.loading ? (
@@ -5019,6 +5172,7 @@ export function GeoBilling() {
 }
 export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
   const { data: workspace } = useOutletContext<WorkspaceContext>();
+  const plan = workspace.plan;
   const settings = useResource<GeoSettings>('/geo/settings');
   const capabilities = useResource<GeoCapabilities>('/geo/capabilities');
   const mutation = useMutation();
@@ -5044,7 +5198,7 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
 
   if (summary) {
     return (
-      <div className="min-w-0 space-y-4">
+      <div className="grid min-w-0 content-start gap-4">
         <section className={`${box} space-y-3`}>
           <h2 className="font-semibold">Monitoring schedule</h2>
           <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -5060,23 +5214,48 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
           </Button>
         </section>
         <section className={`${box} space-y-3`}>
-          <h2 className="font-semibold">AI engines</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">AI engines</h2>
+            {stored.engines.length > 0 && (
+              <span className={small}>{stored.engines.length} selected</span>
+            )}
+          </div>
           <ErrorNotice error={capabilities.error} />
           {stored.engines.length ? (
             <ul className="divide-y">
               {stored.engines.map((engine) => {
                 const available = capabilities.data?.engines[engine]?.available;
+                const outsidePlan = Boolean(
+                  plan && !plan.engines.includes(engine) && !workspace.internalTestAccess,
+                );
                 return (
                   <li
                     key={engine}
-                    className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-2 first:pt-0 last:pb-0"
                   >
-                    <span className="flex min-w-0 items-center gap-2 text-sm">
-                      <EngineIcon engine={engine} />
-                      {geoSurfaces[engine].label}
+                    <span className="flex min-w-0 items-center gap-2.5 text-sm">
+                      <EngineIcon engine={engine} tile className="size-[22px]" />
+                      <span
+                        className="min-w-0 break-words font-medium"
+                        title={
+                          engine === 'chatgpt_search'
+                            ? 'ChatGPT Search results collected through DataForSEO'
+                            : engine === 'openai_web_search'
+                              ? 'Results from the OpenAI Responses API with web search'
+                              : undefined
+                        }
+                      >
+                        {geoSurfaces[engine].label}
+                      </span>
                     </span>
-                    <Badge variant={available ? 'success' : 'secondary'}>
-                      {available ? 'Active' : capabilities.error ? 'Unknown' : 'Unavailable'}
+                    <Badge variant={available && !outsidePlan ? 'success' : 'secondary'}>
+                      {outsidePlan
+                        ? 'Outside plan'
+                        : available
+                          ? 'Ready'
+                          : capabilities.error
+                            ? 'Unknown'
+                            : 'Unavailable'}
                     </Badge>
                   </li>
                 );
@@ -5090,7 +5269,6 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
     );
   }
 
-  const plan = workspace.plan;
   const unavailable = value.engines.filter(
     (engine) => !capabilities.data?.engines[engine]?.available,
   );
@@ -5192,7 +5370,7 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
                           });
                         }}
                       />
-                      <EngineIcon engine={engine} className="size-4" />
+                      <EngineIcon engine={engine} tile className="size-5" />
                       <span className="min-w-0">
                         <span className="block text-sm font-medium">
                           {geoSurfaces[engine].label}
@@ -5271,8 +5449,8 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
           </p>
         </fieldset>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-3 text-xs">
-          <Link className="font-medium text-primary hover:underline" to="/app/billing">
-            Review monitoring usage
+          <Link className="workspace-text-action" to="/app/billing">
+            Review monitoring usage <ArrowRight className="size-3.5" aria-hidden />
           </Link>
           {capabilities.data?.classifier.available === false && (
             <span className="text-muted-foreground">Answer analysis is currently unavailable.</span>

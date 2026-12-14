@@ -1,6 +1,7 @@
 import { ArrowLeft, Download, Printer, RotateCcw } from 'lucide-react';
 import { Link, useOutletContext, useSearchParams } from 'react-router';
 import { BrandLogo } from '../../components/BrandLogo';
+import { BrandAvatar } from '../../components/brand-icons';
 import { Button } from '../../components/ui/button';
 import { geoEngineSchema, geoSurfaces, type GeoObservationPage } from '../../../shared/geo';
 import type { GeoAnalysis } from '../../../shared/geo-analysis';
@@ -18,6 +19,7 @@ import { useResource } from './api';
 import { fixtureMode } from './geo-fixture-mode';
 import { WorkspaceHeading, WorkspaceMetric } from './WorkspaceHeading';
 import type { WorkspaceContext } from './Workspace';
+import { useGuideMilestone } from './workspace-guide';
 import './executive-report.css';
 
 const formatUtc = new Intl.DateTimeFormat('en', {
@@ -25,7 +27,7 @@ const formatUtc = new Intl.DateTimeFormat('en', {
   timeStyle: 'short',
   timeZone: 'UTC',
 });
-const section = 'min-w-0 rounded-xl border bg-card p-4 sm:p-5';
+const section = 'report-section min-w-0';
 const muted = 'text-sm leading-relaxed text-muted-foreground';
 const proofLink = 'text-sm font-medium text-primary underline-offset-4 hover:underline';
 const priorities = { 1: 'High', 2: 'Medium', 3: 'Low' };
@@ -62,9 +64,9 @@ export function ExecutiveReport() {
     analyses.error ? [] : (analyses.data ?? []),
   );
   const competitors = [...(project?.competitors ?? [])]
-    .flatMap(({ id, name }) => {
+    .flatMap(({ id, name, canonicalDomain }) => {
       const result = comparisons.competitors.get(id);
-      return result ? [{ id, name, result }] : [];
+      return result ? [{ id, name, canonicalDomain, result }] : [];
     })
     .sort((a, b) => b.result.recommended - a.result.recommended || a.name.localeCompare(b.name));
   const referenced = (sources.error ? [] : (sources.data ?? []))
@@ -84,6 +86,15 @@ export function ExecutiveReport() {
     trends.loading || latest.loading || sources.loading || actions.loading || analyses.loading;
   const incomplete = latest.error ?? sources.error ?? actions.error ?? analyses.error;
   const canExport = Boolean(validPeriod && trends.data?.captures && !trends.error);
+  const hasAnswerData =
+    metrics.some((metric) => metric.eligible > 0) ||
+    latest.data?.observations.some(({ capturedAt, capture }) => {
+      const timestamp = Date.parse(capturedAt);
+      return timestamp >= from && timestamp <= asOf && Boolean(capture.answerText.trim());
+    });
+  useGuideMilestone(
+    project && !simulated && canExport && !pending && !incomplete && hasAnswerData ? 5 : null,
+  );
   const visibility = metrics[0];
   const reportPath = '/app/report?' + query;
   const answerPath = (id: string) => '/app/observations/' + encodeURIComponent(id) + '?' + query;
@@ -139,17 +150,30 @@ export function ExecutiveReport() {
           </Button>
         </div>
       </div>
-      <header className={section + ' space-y-3'}>
-        <BrandLogo />
-        {simulated && <p className="text-sm font-medium">Sample report · simulated results</p>}
-        <WorkspaceHeading title="AI visibility report" />
-        <div>
-          <p className="break-words text-lg font-semibold">{brand}</p>
-          {project?.canonicalDomain && (
-            <p className={muted + ' break-all'}>{project.canonicalDomain}</p>
-          )}
+      <header className="report-cover">
+        <div className="report-cover-heading">
+          <div className="min-w-0">
+            <WorkspaceHeading title="AI visibility report" />
+            <div className="mt-3 flex min-w-0 items-center gap-2.5">
+              {project && (
+                <BrandAvatar name={brand} domain={project.canonicalDomain} entityId={project.id} />
+              )}
+              <div className="min-w-0">
+                <p className="break-words text-base font-semibold">{brand}</p>
+                {project?.canonicalDomain && (
+                  <p className={muted + ' break-words'}>{project.canonicalDomain}</p>
+                )}
+              </div>
+            </div>
+          </div>
+          <BrandLogo className="report-brand shrink-0" />
         </div>
-        <dl className="grid gap-3 border-t pt-3 text-sm sm:grid-cols-3">
+        {simulated && (
+          <p className="mt-3 text-xs font-medium text-muted-foreground">
+            Sample report · simulated results
+          </p>
+        )}
+        <dl className="report-cover-meta">
           <div>
             <dt className="font-medium">Period</dt>
             <dd className="text-muted-foreground">Last {days} days</dd>
@@ -207,17 +231,25 @@ export function ExecutiveReport() {
       )}
       {!trends.error && trends.data && (
         <>
-          <section className={section + ' space-y-3'} aria-labelledby="report-summary">
+          <section
+            className={section + ' report-summary space-y-3'}
+            aria-labelledby="report-summary"
+          >
             <h2 id="report-summary">Executive summary</h2>
             {!trends.data.captures ? (
-              <p className={muted}>
-                No saved answers match this period and scope. The report will be available when
-                answers are saved.
-              </p>
+              <div className="space-y-3">
+                <p className={muted}>
+                  No saved answers match this period and scope. Try a different scope or check
+                  monitoring progress.
+                </p>
+                <Button asChild variant="outline" className="report-controls">
+                  <Link to={'/app/overview?' + query}>Review monitoring</Link>
+                </Button>
+              </div>
             ) : (
               <>
                 {visibility?.eligible ? (
-                  <p className="text-sm">
+                  <p className="report-summary-lead">
                     Your brand was mentioned in{' '}
                     <strong>
                       {visibility.count} of {visibility.eligible}
@@ -225,7 +257,7 @@ export function ExecutiveReport() {
                     eligible daily samples.
                   </p>
                 ) : (
-                  <p className="text-sm">
+                  <p className="report-summary-lead">
                     Saved answers are available. There are no eligible daily samples for brand
                     mentions in this scope yet.
                   </p>
@@ -248,7 +280,7 @@ export function ExecutiveReport() {
                     Open latest saved answer
                   </Link>
                 )}
-                <div className="workspace-metrics grid grid-cols-2 lg:grid-cols-4">
+                <div className="workspace-metrics report-metrics grid grid-cols-2 md:grid-cols-4">
                   {metrics.map(({ metric, label, count, eligible }) => (
                     <WorkspaceMetric
                       key={metric}
@@ -286,18 +318,21 @@ export function ExecutiveReport() {
                     </p>
                   ) : (
                     <ul className="divide-y">
-                      {competitors.map(({ id, name, result }) => (
+                      {competitors.map(({ id, name, canonicalDomain, result }) => (
                         <li
                           key={id}
                           className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
                         >
-                          <div className="min-w-0">
-                            <p className="break-words font-medium">{name}</p>
-                            <p className={muted}>
-                              {result.recommended} of {result.eligible} answers recommend {name}
-                              {'.'} {result.brandRecommended} of the same answers recommend your
-                              brand.
-                            </p>
+                          <div className="flex min-w-0 items-start gap-2.5">
+                            <BrandAvatar name={name} domain={canonicalDomain} entityId={id} />
+                            <div className="min-w-0">
+                              <p className="break-words font-medium">{name}</p>
+                              <p className={muted}>
+                                {result.recommended} of {result.eligible} answers recommend {name}
+                                {'.'} {result.brandRecommended} of the same answers recommend your
+                                brand.
+                              </p>
+                            </div>
                           </div>
                           <Link
                             className={proofLink}
