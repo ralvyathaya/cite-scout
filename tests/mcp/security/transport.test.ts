@@ -148,10 +148,16 @@ describe('mcp security: rate limits', () => {
     expect((await send(rpc('ping', undefined, a.token))).status).toBe(200);
   });
 
-  it('all tokens of one user share the 120 reads per minute bucket with the dashboard', async () => {
+  it('all tokens of one user share one 60 calls per minute MCP bucket; heavy tools get 10', async () => {
+    const h = await owner();
+    for (let i = 0; i < 10; i += 1)
+      expect((await call(h.token, 'citescout_get_visibility')).body.result.isError).toBeUndefined();
+    const heavy = await call(h.token, 'citescout_get_visibility');
+    expect(heavy.body.result.isError).toBe(true);
+    expect(heavy.text).toContain('RATE_LIMITED');
+    expect((await call(h.token, 'citescout_whoami')).body.result.isError).toBeUndefined();
     const a = await owner();
-    for (let i = 0; i < 120; i += 1)
-      await consumeRateLimit(env.DB, `geo:${a.userId}:read`, 120, 60);
+    for (let i = 0; i < 60; i += 1) await consumeRateLimit(env.DB, `mcp:user:${a.userId}`, 60, 60);
     const { text, body } = await call(a.token, 'citescout_whoami');
     expect(body.result.isError).toBe(true);
     expect(text).toContain('RATE_LIMITED');
