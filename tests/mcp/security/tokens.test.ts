@@ -151,4 +151,34 @@ describe('mcp security: token handling', () => {
     );
     expect(revoked).toEqual(unknown);
   });
+
+  it('fails closed: a token without read scope, or with an unknown scope, runs no tool', async () => {
+    const a = await owner();
+    for (const scopes of ['admin', 'read admin', '']) {
+      await env.DB.prepare('UPDATE mcp_tokens SET scopes=? WHERE id=?')
+        .bind(scopes, a.tokenId)
+        .run();
+      const { text, body } = await call(a.token, 'citescout_whoami');
+      expect(body.result.isError, scopes).toBe(true);
+      expect(text, scopes).toContain('FORBIDDEN_SCOPE');
+    }
+    await env.DB.prepare("UPDATE mcp_tokens SET scopes='read' WHERE id=?").bind(a.tokenId).run();
+    expect((await call(a.token, 'citescout_whoami')).body.result.isError).toBeUndefined();
+  });
+
+  it('a failing last_used_at write does not break token verification', async () => {
+    const a = await owner();
+    const failing = new Proxy(env.DB, {
+      get(target, prop) {
+        if (prop === 'prepare')
+          return (sql: string) => {
+            if (sql.startsWith('UPDATE mcp_tokens SET last_used_at')) throw new Error('D1 down');
+            return target.prepare(sql);
+          };
+        const value = Reflect.get(target, prop) as unknown;
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    expect(await verifyMcpToken(failing, a.token)).not.toBeNull();
+  });
 });

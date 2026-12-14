@@ -70,6 +70,7 @@ export async function createMcpToken(
     .select({ id: projects.id })
     .from(projects)
     .where(eq(projects.userId, userId))
+    .orderBy(projects.createdAt)
     .get();
   if (!project) return { ok: false, code: 'NO_PROJECT' };
 
@@ -123,12 +124,16 @@ export async function verifyMcpToken(
   if (row.revokedAt) return null;
   if (row.expiresAt && row.expiresAt.getTime() <= now.getTime()) return null;
   if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= TOUCH_INTERVAL_MS) {
-    await database
-      .prepare(
-        'UPDATE mcp_tokens SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)',
-      )
-      .bind(now.getTime(), row.id, now.getTime() - TOUCH_INTERVAL_MS)
-      .run();
+    try {
+      await database
+        .prepare(
+          'UPDATE mcp_tokens SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)',
+        )
+        .bind(now.getTime(), row.id, now.getTime() - TOUCH_INTERVAL_MS)
+        .run();
+    } catch {
+      // A failed bookkeeping write must not turn a valid call into an error.
+    }
   }
   return {
     userId: row.userId,

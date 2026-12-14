@@ -244,6 +244,9 @@ async function callTool(
     audit(env, ctx, token, tool.name, false, code, startedAt, tool.kind);
     return toolError(id, code, message);
   };
+  // Fail closed: every tool is read-only, so the token needs 'read' and nothing this server does not know.
+  if (!token.scopes.includes('read') || token.scopes.some((scope) => scope !== 'read'))
+    return fail('FORBIDDEN_SCOPE', 'This token does not have the read scope.');
 
   // userId and projectId come from the token only. A tool argument with any other key is rejected by the strict schema.
   const args = tool.inputSchema.safeParse(parsed.data.arguments ?? {});
