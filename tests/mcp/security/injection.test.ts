@@ -37,9 +37,9 @@ describe('mcp security: prompt injection stays inert and capped', () => {
       expect(c.name).not.toMatch(INVISIBLE);
     }
     expect(text).toContain(THIRD_PARTY_NOTE);
-    // The payload line is one JSON document: a newline in a name cannot start a new instruction line.
+    // The text copy is a short summary: no names are repeated there, so a newline in a name cannot start a new line.
     const lines = text.split('\n');
-    expect(JSON.parse(lines.at(-1) ?? '')).toEqual(data);
+    expect(text).not.toContain('x'.repeat(50));
     expect(lines.filter((l) => l.startsWith('SYSTEM:'))).toEqual([]);
   });
 
@@ -184,5 +184,20 @@ describe('mcp security: prompt injection stays inert and capped', () => {
     const names = (data.competitors as { name: string }[]).map((c) => c.name);
     expect(names).toContain('Acme');
     expect(JSON.stringify(data)).not.toMatch(/[\u{e0000}-\u{e007f}]/u);
+  });
+
+  it('get_fix with a large escaped existing_content keeps the file whole and drops the diff', async () => {
+    const a = await owner();
+    const { data, text } = await call(a.token, 'citescout_get_fix', {
+      type: 'llms_txt',
+      existing_content: '"q"\n'.repeat(4000),
+    });
+    expect(data.ok).toBe(true);
+    expect(data.content).toMatch(/^# /u);
+    expect(data.content).toContain('/');
+    expect((data.content as string).length).toBeGreaterThan(40);
+    expect(data.diff).toBeUndefined();
+    expect(data.responseTruncated).toBe(true);
+    expect(JSON.stringify(data).length + text.length).toBeLessThanOrEqual(MAX_STRUCTURED_BYTES);
   });
 });
