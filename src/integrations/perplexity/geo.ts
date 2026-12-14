@@ -1,6 +1,8 @@
 import type { RequestContext } from '../../shared/evidence';
 import type { GeoCapture, GeoRequestContext } from '../../shared/geo';
 import { captureEvidence } from './evidence';
+import { isDefaultMarket, localeInstruction, marketForContext } from '../market-locale';
+import { CaptureError } from '../../shared/evidence';
 import { neutralResearchInstruction } from './provider';
 
 export function legacyRequestContext(context: GeoRequestContext): RequestContext {
@@ -27,7 +29,12 @@ export async function capturePerplexityGeo(
   context: GeoRequestContext,
   fetcher: typeof fetch = fetch,
 ): Promise<GeoCapture> {
-  const capture = await captureEvidence(apiKey, legacyRequestContext(context), fetcher);
+  const market = marketForContext(context, 'perplexity');
+  if (!market) throw new CaptureError('UNSUPPORTED_LOCALE');
+  const request = legacyRequestContext(context);
+  // The Agent API has no verified locale parameter, so non-default markets get a plain-language hint.
+  if (!isDefaultMarket(market)) request.instruction += ` ${localeInstruction(market)}`;
+  const capture = await captureEvidence(apiKey, request, fetcher);
   const offsets = new Map<string, number>();
   let offset = 0;
   for (const part of capture.textParts) {

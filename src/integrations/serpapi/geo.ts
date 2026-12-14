@@ -1,7 +1,9 @@
 import { canonicalSourceUrl } from '../../domain/evidence';
 import type { GeoCapture, GeoRequestContext, GeoSource } from '../../shared/geo';
 import { redactProviderData } from '../provider-redaction';
+import { marketForContext } from '../market-locale';
 import { readProviderJson } from '../read-response';
+import { engineLocale } from '../../shared/markets';
 
 export class SerpApiError extends Error {
   readonly reportedCost = null;
@@ -281,8 +283,9 @@ export async function captureSerpApiGeo(
   if (!apiKey.trim()) throw new SerpApiError('SERPAPI_MISSING_KEY');
   if (!['google_aio', 'bing_copilot'].includes(context.engine))
     throw new SerpApiError('SERPAPI_UNSUPPORTED_ENGINE');
-  if (context.languageCode !== 'en' || context.locationCode !== 2840)
-    throw new SerpApiError('SERPAPI_UNSUPPORTED_LOCALE');
+  const market = marketForContext(context, context.engine as 'google_aio' | 'bing_copilot');
+  const locale = market && engineLocale(market.id, context.engine as 'google_aio' | 'bing_copilot');
+  if (!market || !locale) throw new SerpApiError('SERPAPI_UNSUPPORTED_LOCALE');
   const request = async (parameters: Record<string, string>, deadline?: number) => {
     const url = new URL('https://serpapi.com/search.json');
     url.search = new URLSearchParams({
@@ -353,7 +356,11 @@ export async function captureSerpApiGeo(
     engine: context.engine === 'google_aio' ? 'google' : 'bing',
     q: context.promptText,
     device: context.device,
-    ...(context.engine === 'google_aio' ? { gl: 'us', hl: 'en' } : { mkt: 'en-US' }),
+    ...('gl' in locale
+      ? { gl: locale.gl, hl: locale.hl }
+      : 'mkt' in locale
+        ? { mkt: locale.mkt }
+        : {}),
   });
   let result = search;
   let aiOverview: Record<string, unknown> | null = null;

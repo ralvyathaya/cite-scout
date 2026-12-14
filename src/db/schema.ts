@@ -90,6 +90,8 @@ export const projects = sqliteTable(
     trialScanReservedAt: timestamp('trial_scan_reserved_at'),
     trialScanCompletedAt: timestamp('trial_scan_completed_at'),
     manualScanLastUsedOn: text('manual_scan_last_used_on'),
+    siteProfileJson: text('site_profile_json'),
+    onboardingCompletedAt: timestamp('onboarding_completed_at'),
     createdAt: timestamp('created_at').notNull(),
     updatedAt: timestamp('updated_at').notNull(),
   },
@@ -116,6 +118,27 @@ export const competitors = sqliteTable(
   ],
 );
 
+export const projectMarkets = sqliteTable(
+  'project_markets',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    country: text('country').notNull(),
+    language: text('language').notNull(),
+    locationCode: integer('location_code'),
+    isPrimary: integer('is_primary', { mode: 'boolean' }).notNull().default(false),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    createdAt: timestamp('created_at').notNull(),
+    updatedAt: timestamp('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('project_markets_project_market_unique').on(table.projectId, table.country, table.language),
+    index('project_markets_project_idx').on(table.projectId),
+  ],
+);
+
 export const prompts = sqliteTable(
   'prompts',
   {
@@ -128,6 +151,9 @@ export const prompts = sqliteTable(
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
     archivedAt: timestamp('archived_at'),
     replacesQuestionId: text('replaces_question_id'),
+    marketId: text('market_id').references(() => projectMarkets.id, { onDelete: 'set null' }),
+    source: text('source', { enum: ['ai', 'user', 'idea'] }),
+    intent: text('intent'),
     createdAt: timestamp('created_at').notNull(),
     updatedAt: timestamp('updated_at').notNull(),
   },

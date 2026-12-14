@@ -2,7 +2,12 @@ import { env } from 'cloudflare:workers';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { seed, cookie, withBindings } from './fixtures';
-import { suggestWebsiteSetup } from '../../src/server/v2/onboarding';
+import {
+  onboardingErrorResponse,
+  onboardingRequest,
+  regenerateRequest,
+  suggestWebsiteSetup,
+} from '../../src/server/v2/onboarding';
 import { v2Routes } from '../../src/server/v2/routes';
 import { syntheticOnboardingSuggestion as example } from '../../src/shared/onboarding-fixture';
 import { onboardingModel, onboardingSuggestionVersion } from '../../src/shared/onboarding';
@@ -25,6 +30,7 @@ function config(cap = '20', budget = '1') {
   return withBindings({
     ONBOARDING_SUGGESTIONS_DAILY_CAP: cap,
     ONBOARDING_SUGGESTIONS_TOTAL_BUDGET_USD: budget,
+    ONBOARDING_SUGGESTIONS_USER_DAILY_CAP: '3',
     OPENAI_API_KEY: 'synthetic-secret',
   });
 }
@@ -409,4 +415,43 @@ it('rejects review mode outside the active staging owner on the authenticated en
       .bind(account.userId)
       .first('n'),
   ).toBe(0);
+});
+
+it('routes market prompt requests: unsupported markets and bad bodies fail before any provider call', async () => {
+  const app = new Hono<{ Bindings: CloudflareBindings }>().route('/api/v2', v2Routes);
+  const account = await owner();
+  const headers = { Cookie: await cookie(account.userId), 'Content-Type': 'application/json' };
+  const post = (path: string, body: unknown) =>
+    app.request(path, { method: 'POST', headers, body: JSON.stringify(body) }, config());
+  const unsupported = await post('/api/v2/onboarding/suggestions', {
+    ...input(),
+    markets: [{ country: 'AF', language: 'ps' }],
+  });
+  expect(unsupported.status).toBe(422);
+  expect(await unsupported.json()).toMatchObject({ error: { code: 'MARKET_UNSUPPORTED' } });
+  const tooMany = await post('/api/v2/onboarding/suggestions', {
+    ...input(),
+    markets: Array(6).fill({ country: 'DE', language: 'de' }),
+  });
+  expect(tooMany.status).toBe(422);
+  const regen = await post('/api/v2/onboarding/prompts/regenerate', {
+    ...input(),
+    market: { country: 'AF', language: 'ps' },
+  });
+  expect(regen.status).toBe(422);
+  const notFound = await post('/api/v2/onboarding/prompts/regenerate', {
+    ...input(),
+    market: { country: 'DE', language: 'de' },
+  });
+  expect(notFound.status).toBe(404);
+  expect(await notFound.json()).toMatchObject({ error: { code: 'SUGGESTION_NOT_FOUND' } });
+});it('accepts old and new request shapes and caps markets at 5', () => {
+  const base = { website: 'cedarflow.example', requestId: crypto.randomUUID() };
+  expect(onboardingRequest.safeParse(base).success).toBe(true);
+  const m = { country: 'DE', language: 'de' };
+  expect(onboardingRequest.safeParse({ ...base, markets: [m] }).success).toBe(true);
+  expect(onboardingRequest.safeParse({ ...base, markets: Array(6).fill(m) }).success).toBe(false);
+  expect(regenerateRequest.parse({ ...base, market: m }).avoid).toEqual([]);
+  expect(onboardingErrorResponse('MARKET_UNSUPPORTED')?.status).toBe(422);
+  expect(onboardingErrorResponse('SOMETHING_ELSE')).toBeNull();
 });

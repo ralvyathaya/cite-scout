@@ -61,6 +61,7 @@ import { useGuideMilestone } from './workspace-guide';
 import { MonitoringNavigation } from './MonitoringNavigation';
 import { WorkspaceModal, ChoiceButtons, ChoiceList, ActiveFilters } from './WorkspaceControls';
 import { GeoFollowUpDialog } from './GeoFollowUpDialog';
+import { MarketSettings } from './MarketSettings';
 import { actionCopy, contentBriefFor } from './action-copy';
 import { AnswerMarkdown } from '../../components/AnswerMarkdown';
 import { EngineIcon } from '../../components/EngineIcon';
@@ -5312,6 +5313,7 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
           </Button>
         </div>
       </form>
+      <MarketSettings />
     </section>
   );
 }

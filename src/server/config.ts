@@ -17,8 +17,15 @@ const configSchema = z.object({
   GEO_INTERNAL_TEST_ANTHROPIC_REQUEST_CAP: z.coerce.number().int().nonnegative().default(0),
   GEO_INTERNAL_TEST_ANTHROPIC_MAX_COST_USD: z.coerce.number().nonnegative().default(0),
   GEO_OPENAI_MODEL: z.string().min(1).max(100).default('gpt-6-luna'),
-  ONBOARDING_SUGGESTIONS_DAILY_CAP: z.coerce.number().int().min(0).max(100).default(0),
-  ONBOARDING_SUGGESTIONS_TOTAL_BUDGET_USD: z.coerce.number().nonnegative().default(0),
+  // AI onboarding suggestions are ON by default. Env vars override; 0 disables.
+  // Whole-service runs per UTC day (a run = site read + prompts for all markets).
+  ONBOARDING_SUGGESTIONS_DAILY_CAP: z.coerce.number().int().min(0).max(100_000).default(500),
+  // Lifetime spend ceiling in USD (reserved cost of open runs + estimated cost of finished ones).
+  ONBOARDING_SUGGESTIONS_TOTAL_BUDGET_USD: z.coerce.number().nonnegative().default(25),
+  // Runs per user per UTC day.
+  ONBOARDING_SUGGESTIONS_USER_DAILY_CAP: z.coerce.number().int().min(0).max(1000).default(20),
+  // Single-prompt regenerations per user per UTC day.
+  ONBOARDING_REGENERATE_USER_DAILY_CAP: z.coerce.number().int().min(0).max(1000).default(60),
   GEO_INTERNAL_TEST_USER_ID: z
     .string()
     .regex(/^[a-zA-Z0-9_-]{0,100}$/)
