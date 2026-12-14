@@ -59,6 +59,7 @@
     "@cloudflare/vite-plugin": "1.72.2",
     "@cloudflare/vitest-plugin": "1.11.3",
     "@eslint/js": "latest",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@playwright/test": "latest",
     "@tailwindcss/vite": "latest",
     "@types/node": "^26.6.1",
