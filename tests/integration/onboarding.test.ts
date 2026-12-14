@@ -411,3 +411,33 @@ it('rejects review mode outside the active staging owner on the authenticated en
       .first('n'),
   ).toBe(0);
 });
+
+it('routes market prompt requests: unsupported markets and bad bodies fail before any provider call', async () => {
+  const app = new Hono<{ Bindings: CloudflareBindings }>().route('/api/v2', v2Routes);
+  const account = await owner();
+  const headers = { Cookie: await cookie(account.userId), 'Content-Type': 'application/json' };
+  const post = (path: string, body: unknown) =>
+    app.request(path, { method: 'POST', headers, body: JSON.stringify(body) }, config());
+  const unsupported = await post('/api/v2/onboarding/suggestions', {
+    ...input(),
+    markets: [{ country: 'AF', language: 'ps' }],
+  });
+  expect(unsupported.status).toBe(422);
+  expect(await unsupported.json()).toMatchObject({ error: { code: 'MARKET_UNSUPPORTED' } });
+  const tooMany = await post('/api/v2/onboarding/suggestions', {
+    ...input(),
+    markets: Array(6).fill({ country: 'DE', language: 'de' }),
+  });
+  expect(tooMany.status).toBe(422);
+  const regen = await post('/api/v2/onboarding/prompts/regenerate', {
+    ...input(),
+    market: { country: 'AF', language: 'ps' },
+  });
+  expect(regen.status).toBe(422);
+  const notFound = await post('/api/v2/onboarding/prompts/regenerate', {
+    ...input(),
+    market: { country: 'DE', language: 'de' },
+  });
+  expect(notFound.status).toBe(404);
+  expect(await notFound.json()).toMatchObject({ error: { code: 'SUGGESTION_NOT_FOUND' } });
+});
