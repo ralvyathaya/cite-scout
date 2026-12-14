@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
 import { createAuth } from './auth';
 import { getConfig } from './config';
+import { markSecurityHeaders } from '../integrations/brand-mark';
 import { projectRoutes } from './routes/project';
 import { competitorRoutes, promptRoutes } from './routes/dashboard';
 import { billingRoutes, handleLemonWebhook } from './routes/billing';
@@ -26,6 +27,12 @@ const app = new Hono<AppEnv>();
 app.use('*', async (c, next) => {
   getConfig(c.env);
   await next();
+});
+
+// Apply the restricted image policy after the general security headers.
+app.use('/api/v2/project/marks/*', async (c, next) => {
+  await next();
+  for (const [name, value] of Object.entries(markSecurityHeaders())) c.header(name, value);
 });
 
 app.use(
