@@ -16,6 +16,8 @@ import { processGeoAnalysis } from './v2/analysis';
 import { publicGeoTrialAvailable } from './v2/geo-trial';
 import { BodyTooLargeError } from './http';
 import { feedbackRoutes } from './routes/feedback';
+import { mcpTokenRoutes } from './routes/mcp-tokens';
+import { handleMcpRequest } from './mcp/handler';
 
 interface AppEnv {
   Bindings: CloudflareBindings;
@@ -112,6 +114,7 @@ app.get('/api/public-config', (c) =>
       googleOAuthAvailable: Boolean(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET),
       integrationsEnabled: getConfig(c.env).EXTERNAL_INTEGRATIONS_ENABLED === 'true',
       geoTrialAvailable: publicGeoTrialAvailable(c.env),
+      mcpAvailable: getConfig(c.env).MCP_ENABLED === 'true',
       onboardingSuggestionsAvailable:
         getConfig(c.env).ONBOARDING_SUGGESTIONS_DAILY_CAP > 0 &&
         getConfig(c.env).ONBOARDING_SUGGESTIONS_TOTAL_BUDGET_USD > 0 &&
@@ -165,6 +168,8 @@ app.route('/api/scans', scanRoutes);
 app.route('/api/account', accountRoutes);
 app.route('/api/feedback', feedbackRoutes);
 app.route('/api/operator', operatorRoutes);
+app.route('/api/mcp-tokens', mcpTokenRoutes);
+app.all('/mcp', (c) => handleMcpRequest(c.req.raw, c.env, c.executionCtx));
 app.post('/api/webhooks/lemonsqueezy', (c) => handleLemonWebhook(c.req.raw, c.env));
 
 app.notFound((c) => {

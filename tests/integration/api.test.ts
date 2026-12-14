@@ -42,6 +42,7 @@ describe('public API surface', () => {
       'geoTrialAvailable',
       'googleOAuthAvailable',
       'integrationsEnabled',
+      'mcpAvailable',
       'onboardingSuggestionsAvailable',
       'turnstileSiteKey',
     ]);
