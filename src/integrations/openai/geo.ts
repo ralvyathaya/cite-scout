@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { canonicalSourceUrl } from '../../domain/evidence';
 import { CaptureError } from '../../shared/evidence';
 import type { GeoCapture, GeoRequestContext, GeoSource } from '../../shared/geo';
+import { isDefaultMarket, localeInstruction, marketForContext } from '../market-locale';
 import { neutralResearchInstruction } from '../perplexity/provider';
 import { readProviderJson } from '../read-response';
 
@@ -179,6 +180,8 @@ export async function captureOpenAiGeo(
   fetcher: typeof fetch = fetch,
   requestedModel = 'gpt-6-luna',
 ): Promise<GeoCapture> {
+  const market = marketForContext(context, 'openai_web_search');
+  if (!market) throw new CaptureError('UNSUPPORTED_LOCALE');
   const signal = AbortSignal.timeout(30_000);
   let response: Response;
   try {
@@ -187,9 +190,20 @@ export async function captureOpenAiGeo(
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: requestedModel,
-        instructions: neutralResearchInstruction,
+        instructions: isDefaultMarket(market)
+          ? neutralResearchInstruction
+          : `${neutralResearchInstruction} ${localeInstruction(market)}`,
         input: context.promptText,
-        tools: [{ type: 'web_search', external_web_access: true }],
+        tools: [
+          {
+            type: 'web_search',
+            external_web_access: true,
+            // US/en keeps the original request so existing series stay comparable.
+            ...(isDefaultMarket(market)
+              ? {}
+              : { user_location: { type: 'approximate', country: market.country } }),
+          },
+        ],
         tool_choice: 'required',
         max_tool_calls: 1,
         include: ['web_search_call.action.sources'],
