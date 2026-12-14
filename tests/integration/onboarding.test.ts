@@ -25,6 +25,7 @@ function config(cap = '20', budget = '1') {
   return withBindings({
     ONBOARDING_SUGGESTIONS_DAILY_CAP: cap,
     ONBOARDING_SUGGESTIONS_TOTAL_BUDGET_USD: budget,
+    ONBOARDING_SUGGESTIONS_USER_DAILY_CAP: '3',
     OPENAI_API_KEY: 'synthetic-secret',
   });
 }
