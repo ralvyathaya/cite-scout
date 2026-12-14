@@ -23,6 +23,8 @@ import {
   type GeoSettingsInput,
 } from '../../shared/geo';
 import { z } from 'zod';
+import { normalizeText } from '../../domain/normalization';
+import type { ProjectPromptInput } from '../../shared/onboarding';
 import { getMarket, marketId, type Market } from '../../shared/markets';
 import { getConfig, globalCollectorCallCap, internalTestUserId } from '../config';
 import { paidProjectSql, planLimitSql, customerSlotReservationSql } from '../scan-policy';
@@ -1282,4 +1284,43 @@ export async function readProjectMarkets(
     planId: plan?.id ?? null,
     contextVersion: project.context_version,
   };
+}
+
+export interface ProjectPromptRow {
+  text: string;
+  /** "DE-de" */
+  marketId: string;
+  source: 'ai' | 'user' | null;
+}
+
+/**
+ * The prompts to save at project create. Old body: three `questions` for the primary
+ * market. New body: `prompts` tagged with market and source. Same limits for both: at
+ * least 3, at most the plan's active prompt limit (3 without a plan), no repeats, and
+ * every market must be one of the project's markets.
+ */
+export function resolveProjectPrompts(
+  input: { questions?: string[]; prompts?: ProjectPromptInput[] },
+  markets: ResolvedMarket[],
+  promptLimit: number,
+): ProjectPromptRow[] {
+  if ((input.questions === undefined) === (input.prompts === undefined))
+    throw new Error('VALIDATION_ERROR');
+  const primary = markets.find((m) => m.isPrimary) ?? markets[0];
+  const rows: ProjectPromptRow[] = input.prompts
+    ? input.prompts.map((p) => {
+        const id = marketId(p.country, p.language);
+        if (!markets.some((m) => m.marketId === id)) throw new Error('PROMPT_MARKET_INVALID');
+        return { text: p.text, marketId: id, source: p.source };
+      })
+    : (input.questions ?? []).map((text) => ({
+        text,
+        marketId: primary?.marketId ?? '',
+        source: null,
+      }));
+  if (new Set(rows.map((r) => normalizeText(r.text))).size !== rows.length)
+    throw new Error('DUPLICATE_INPUT');
+  if (rows.length < 3) throw new Error('PROMPT_COUNT');
+  if (rows.length > promptLimit) throw new Error('QUESTION_LIMIT');
+  return rows;
 }

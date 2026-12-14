@@ -175,4 +175,76 @@ describe('project markets', () => {
     expect(by[project.questions[0].id]).toEqual(['ja', 2392]);
     expect(by[project.questions[1].id]).toEqual(['de', 2276]);
   });
+
+  describe('prompts tagged with a market', () => {
+    const tagged = (n: number, country: string, language: string, source = 'ai', from = 0) =>
+      Array.from({ length: n }, (_, i) => ({
+        text: `Which ${country} tools suit team number ${String(from + i)}?`,
+        country,
+        language,
+        source,
+      }));
+    const send = (a: Awaited<ReturnType<typeof account>>, prompts: unknown, markets?: unknown) =>
+      a.call('POST', '/project', {
+        brandName: 'OrbitCal',
+        canonicalDomain: 'orbitcal.test',
+        competitors: [{ name: 'Other', canonicalDomain: null }],
+        prompts,
+        markets: markets ?? [
+          { country: 'DE', language: 'de', primary: true },
+          { country: 'FR', language: 'fr' },
+        ],
+        idempotencyKey: crypto.randomUUID(),
+      });
+
+    it('saves each prompt in its market with its source, and completes onboarding', async () => {
+      const a = await account('21');
+      const res = await send(a, [...tagged(4, 'DE', 'de'), ...tagged(3, 'FR', 'fr', 'user')]);
+      expect(res.status).toBe(201);
+      expect(res.json.data.questionIds).toHaveLength(7);
+      const rows = await a.env.DB.prepare(
+        `SELECT m.country||'-'||m.language AS market, p.source, count(*) AS n FROM prompts p
+         JOIN project_markets m ON m.id=p.market_id WHERE p.project_id=? GROUP BY 1,2 ORDER BY 1`,
+      )
+        .bind(res.json.data.projectId)
+        .all();
+      expect(rows.results).toEqual([
+        { market: 'DE-de', source: 'ai', n: 4 },
+        { market: 'FR-fr', source: 'user', n: 3 },
+      ]);
+      const done = await a.env.DB.prepare(
+        'SELECT onboarding_completed_at AS t FROM projects WHERE id=?',
+      )
+        .bind(res.json.data.projectId)
+        .first<{ t: number | null }>();
+      expect(done?.t).toBeGreaterThan(0);
+    });
+
+    it('rejects a prompt for an unselected market, repeats, too few and too many', async () => {
+      const a = await account('21');
+      const other = await send(a, [...tagged(3, 'DE', 'de'), ...tagged(1, 'ES', 'es')]);
+      expect([other.status, other.json.error.code]).toEqual([422, 'PROMPT_MARKET_INVALID']);
+      const same = tagged(3, 'DE', 'de');
+      const dup = await send(a, [...same, { ...same[0], country: 'FR', language: 'fr' }]);
+      expect([dup.status, dup.json.error.code]).toEqual([422, 'DUPLICATE_INPUT']);
+      const few = await send(a, tagged(2, 'DE', 'de'));
+      expect([few.status, few.json.error.code]).toEqual([422, 'PROMPT_COUNT']);
+      const many = await send(a, [...tagged(8, 'DE', 'de'), ...tagged(8, 'FR', 'fr')]);
+      expect([many.status, many.json.error.code]).toEqual([409, 'QUESTION_LIMIT']);
+      expect((await a.call('GET', '/project')).json.data.project).toBeNull();
+    });
+
+    it('caps by plan: starter 5, growth 15 across markets, and still takes the old body', async () => {
+      const starter = await account('11');
+      const six = await send(starter, tagged(6, 'US', 'en'), [{ country: 'US', language: 'en' }]);
+      expect(six.json.error.code).toBe('QUESTION_LIMIT');
+      const five = await send(starter, tagged(5, 'US', 'en'), [{ country: 'US', language: 'en' }]);
+      expect(five.status).toBe(201);
+      const growth = await account('21');
+      const fifteen = await send(growth, [...tagged(8, 'DE', 'de'), ...tagged(7, 'FR', 'fr')]);
+      expect(fifteen.status).toBe(201);
+      const old = await account('21');
+      expect((await old.create()).status).toBe(201);
+    });
+  });
 });
