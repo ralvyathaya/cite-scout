@@ -6,8 +6,11 @@ import testLimits from '../src/shared/geo-test-limits.json' with { type: 'json' 
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const hostname = 'staging.cite-scout.com';
-const webhookDomain = `${hostname}/api/webhooks/lemonsqueezy`;
-const webhookChildrenDomain = `${webhookDomain}/*`;
+const dodoWebhookPath = '/api/webhooks/dodo';
+const webhookDomains = {
+  lemonsqueezy: `${hostname}/api/webhooks/lemonsqueezy`,
+  dodo: `${hostname}${dodoWebhookPath}`,
+};
 const unprovisionedDatabase = '00000000-0000-0000-0000-000000000000';
 
 function readConfig(path) {
@@ -82,6 +85,9 @@ export function validateStaging(staging, production, allowUnprovisioned = false)
       throw new Error('STAGING_CREDENTIALS_MUST_USE_SECRETS');
     }
   }
+  if (staging.vars.BILLING_PROVIDER === 'dodo' && staging.vars.DODO_PAYMENTS_TEST_MODE !== 'true') {
+    throw new Error('STAGING_DODO_TEST_MODE_REQUIRED');
+  }
   const budget = Number(staging.vars.GEO_INTERNAL_TEST_SPEND_CAP_USD ?? '0');
   const override = (staging.vars.GEO_INTERNAL_TEST_LIMITS ?? '').trim();
   if (override) {
@@ -116,14 +122,32 @@ export function validateStaging(staging, production, allowUnprovisioned = false)
   }
 }
 
+function hasDestinationOverrides(destination) {
+  const overrides = destination.overrides ?? [];
+  return !Array.isArray(overrides) || overrides.length !== 0;
+}
+
 export function validateAccess(application, policies, ownerEmail, domain = hostname) {
+  const destinations = application?.destinations;
+  const overrides = destinations?.length === 1 ? destinations[0]?.overrides : undefined;
+  const dodoPublicOverride =
+    domain === hostname &&
+    Array.isArray(overrides) &&
+    overrides.length === 1 &&
+    overrides[0]?.behavior === 'public' &&
+    overrides[0].path_pattern === dodoWebhookPath;
+  const protectedDomain =
+    application?.domain || (dodoPublicOverride ? destinations[0].uri : undefined);
   if (
     application?.type !== 'self_hosted' ||
-    application.domain !== domain ||
+    protectedDomain !== domain ||
     application.options_preflight_bypass === true ||
     application.self_hosted_domains?.some((value) => value !== domain) ||
-    application.destinations?.some(
-      (destination) => destination.type !== 'public' || destination.uri !== domain,
+    destinations?.some(
+      (destination) =>
+        destination.type !== 'public' ||
+        destination.uri !== domain ||
+        (hasDestinationOverrides(destination) && !dodoPublicOverride),
     )
   ) {
     throw new Error('STAGING_ACCESS_MUST_PROTECT_ENTIRE_HOSTNAME');
@@ -142,18 +166,23 @@ export function validateAccess(application, policies, ownerEmail, domain = hostn
   ) {
     throw new Error('STAGING_ACCESS_OWNER_ONLY_POLICY_REQUIRED');
   }
+  return dodoPublicOverride;
 }
 
 export function validateWebhookAccess(application, policies) {
+  const domain = application?.domain;
   const policy = policies?.[0];
   const include = policy?.include?.[0];
   if (
     application?.type !== 'self_hosted' ||
-    application.domain !== webhookDomain ||
+    !Object.values(webhookDomains).includes(domain) ||
     application.options_preflight_bypass === true ||
-    application.self_hosted_domains?.some((domain) => domain !== webhookDomain) ||
+    application.self_hosted_domains?.some((candidate) => candidate !== domain) ||
     application.destinations?.some(
-      (destination) => destination.type !== 'public' || destination.uri !== webhookDomain,
+      (destination) =>
+        destination.type !== 'public' ||
+        destination.uri !== domain ||
+        hasDestinationOverrides(destination),
     ) ||
     !Array.isArray(policies) ||
     policies.length !== 1 ||
@@ -172,7 +201,7 @@ export function validateWebhookAccess(application, policies) {
   }
 }
 
-export async function verifyAccess(env, requireWebhook = false) {
+export async function verifyAccess(env, requiredProvider = null) {
   const accountId = env.CLOUDFLARE_ACCOUNT_ID;
   const appId = env.STAGING_ACCESS_APPLICATION_ID;
   const token = env.STAGING_ACCESS_READ_TOKEN;
@@ -221,7 +250,7 @@ export async function verifyAccess(env, requireWebhook = false) {
     request(`/${appId}/policies?per_page=100`),
     request('?per_page=1000'),
   ]);
-  validateAccess(application, policies, ownerEmail);
+  const dodoPublicOverride = validateAccess(application, policies, ownerEmail);
   if (!Array.isArray(applications)) {
     throw new Error('STAGING_ACCESS_VERIFICATION_INCOMPLETE');
   }
@@ -236,21 +265,35 @@ export async function verifyAccess(env, requireWebhook = false) {
         .filter((domain) => typeof domain === 'string')
         .some((domain) => domain === hostname || domain.startsWith(`${hostname}/`)),
   );
-  const webhook = overlapping.find((app) => app.domain === webhookDomain);
-  const children = overlapping.find((app) => app.domain === webhookChildrenDomain);
-  if (overlapping.length !== Number(Boolean(webhook)) + Number(Boolean(children))) {
+  const domains = [
+    ...Object.values(webhookDomains),
+    ...Object.values(webhookDomains).map((domain) => `${domain}/*`),
+  ];
+  const matched = new Set(overlapping.map((app) => app.domain));
+  if (
+    matched.size !== overlapping.length ||
+    [...matched].some((domain) => !domains.includes(domain))
+  ) {
     throw new Error('STAGING_ACCESS_OVERLAPPING_APPLICATION_REQUIRES_REVIEW');
   }
   for (const app of overlapping) {
     if (!/^[a-f\d-]{36}$/i.test(app.id ?? ''))
       throw new Error('STAGING_ACCESS_VERIFICATION_INCOMPLETE');
     const policies = await request(`/${app.id}/policies?per_page=100`);
-    if (app.domain === webhookDomain) validateWebhookAccess(app, policies);
-    else validateAccess(app, policies, ownerEmail, webhookChildrenDomain);
+    if (app.domain.endsWith('/*')) validateAccess(app, policies, ownerEmail, app.domain);
+    else validateWebhookAccess(app, policies);
   }
   // Access path policies can be inherited by child paths; keep those owner-only.
-  if (webhook && !children) throw new Error('STAGING_WEBHOOK_CHILDREN_OWNER_REQUIRED');
-  if (requireWebhook && !webhook) throw new Error('STAGING_WEBHOOK_ACCESS_REQUIRED');
+  for (const domain of Object.values(webhookDomains)) {
+    if (matched.has(domain) && !matched.has(`${domain}/*`))
+      throw new Error('STAGING_WEBHOOK_CHILDREN_OWNER_REQUIRED');
+  }
+  if (
+    requiredProvider &&
+    !matched.has(webhookDomains[requiredProvider]) &&
+    !(requiredProvider === 'dodo' && dodoPublicOverride)
+  )
+    throw new Error('STAGING_WEBHOOK_ACCESS_REQUIRED');
 }
 
 async function main() {
@@ -282,7 +325,12 @@ async function main() {
   } catch (error) {
     if (error.code !== 'ENOENT') throw new Error('STAGING_ACCESS_ENV_INVALID', { cause: error });
   }
-  await verifyAccess(process.env, staging.vars.BILLING_PLANS_ENABLED === 'true');
+  await verifyAccess(
+    process.env,
+    staging.vars.BILLING_PLANS_ENABLED === 'true'
+      ? (staging.vars.BILLING_PROVIDER ?? 'lemonsqueezy')
+      : null,
+  );
   console.log('Staging isolation and owner-only Cloudflare Access checks passed.');
 }
 

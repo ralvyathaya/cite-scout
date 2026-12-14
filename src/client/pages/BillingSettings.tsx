@@ -366,9 +366,7 @@ export function BillingPage() {
             </Button>
           )}
           <p className="text-xs leading-relaxed text-muted-foreground">
-            Checkout and the customer portal are hosted by Lemon Squeezy, the merchant of record.
-            CiteScout never stores card data. Returning from checkout does not by itself grant
-            access.
+            Your billing provider handles checkout, invoices, and subscription changes.
           </p>
         </CardContent>
       </Card>

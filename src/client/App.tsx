@@ -489,8 +489,8 @@ function Privacy() {
         are processed through DataForSEO.
       </p>
       <p>
-        Authentication emails are processed by Resend. Billing is processed by Lemon Squeezy.
-        CiteScout does not store payment-card data.
+        Resend processes authentication emails. Dodo Payments or Lemon Squeezy processes billing,
+        depending on your subscription. CiteScout does not store payment-card data.
       </p>
       <p>
         You can request account and product-data deletion from settings at any time. Minimal billing

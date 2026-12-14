@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { subscriptions } from '../../db/schema';
 import { syncSubscription } from '../billing-sync';
+import { syncDodoSubscription } from '../dodo-billing';
 import { readJson } from '../http';
 import { getConfig } from '../config';
 import { reconcileGeoSubmission } from '../v2/collectors';
@@ -60,7 +61,9 @@ operatorRoutes.post('/billing/reconcile', async (c) => {
     .get();
   if (!local)
     return c.json({ error: { code: 'NOT_FOUND', message: 'Subscription was not found.' } }, 404);
-  await syncSubscription(c.env, local.lemonSqueezySubscriptionId, local.userId);
+  if (local.billingProvider === 'dodo')
+    await syncDodoSubscription(c.env, local.lemonSqueezySubscriptionId);
+  else await syncSubscription(c.env, local.lemonSqueezySubscriptionId, local.userId);
   return c.json({ data: { reconciled: true, subscriptionId: local.lemonSqueezySubscriptionId } });
 });
 operatorRoutes.post('/geo/reconcile', async (c) => {

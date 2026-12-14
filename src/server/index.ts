@@ -5,6 +5,7 @@ import { getConfig } from './config';
 import { projectRoutes } from './routes/project';
 import { competitorRoutes, promptRoutes } from './routes/dashboard';
 import { billingRoutes, handleLemonWebhook } from './routes/billing';
+import { handleDodoWebhook } from './routes/dodo-webhook';
 import { loginRoutes } from './routes/login';
 import { scanRoutes } from './routes/scans';
 import { processDueScans } from './v2/scans';
@@ -166,6 +167,7 @@ app.route('/api/account', accountRoutes);
 app.route('/api/feedback', feedbackRoutes);
 app.route('/api/operator', operatorRoutes);
 app.post('/api/webhooks/lemonsqueezy', (c) => handleLemonWebhook(c.req.raw, c.env));
+app.post('/api/webhooks/dodo', (c) => handleDodoWebhook(c.req.raw, c.env));
 
 app.notFound((c) => {
   if (c.req.path.startsWith('/api/')) {
