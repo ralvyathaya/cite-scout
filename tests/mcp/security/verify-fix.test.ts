@@ -158,6 +158,22 @@ describe('mcp security: verify_fix cannot be aimed at private or foreign hosts',
     expect(fetched).toEqual([`https://www.${DOMAIN}/about`]);
   });
 
+  it('compares the brand name after the same cleaning the generator applies', async () => {
+    const a = await owner({ domain: DOMAIN, brand: 'File: Hub' });
+    const generated = await call(a.token, 'citescout_get_fix', { type: 'organization_jsonld' });
+    const name = (
+      JSON.parse(String(generated.data.content).replace(/<[^>]*>/g, '')) as { name: string }
+    ).name;
+    const page = `<script type="application/ld+json">{"@type":"Organization","name":"${name}","url":"https://${DOMAIN}"}</script>`;
+    const fetcher = vi.fn(() => Promise.resolve(html(page))) as unknown as typeof fetch;
+    const result = await verifyFix(
+      { env: enabled, userId: a.userId, projectId: a.projectId },
+      { type: 'organization_jsonld' },
+      { fetcher, resolver: publicDns },
+    );
+    expect(result.data.checks.find((c) => c.id === 'jsonld_name')?.ok).toBe(true);
+  });
+
   it('is limited to 10 checks per hour and counts before fetching', async () => {
     const { ctx } = await setup();
     const fetcher = vi.fn(() => Promise.resolve(html('x'))) as unknown as typeof fetch;

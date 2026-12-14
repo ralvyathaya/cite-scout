@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { belongsToDomain } from '../../../domain/geo-classification';
 import { PublicPageError, readPublicPage } from '../../../integrations/public-page';
-import { FIX_TYPES, type FixType } from '../../../shared/mcp-fixes';
+import { FIX_LIMITS, FIX_TYPES, type FixType } from '../../../shared/mcp-fixes';
 import { consumeRateLimit } from '../../rate-limit';
 import { resolveProject } from '../read/common';
 import { cleanText } from '../fixes/sanitize';
@@ -89,7 +89,11 @@ function fixChecks(
   }
   const nodes = page.html ? organizationNodes(jsonLdBlocks(page.html)) : [];
   const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase();
-  const nameOk = nodes.some((n) => typeof n.name === 'string' && norm(n.name) === norm(brand));
+  // The generator wrote the name through the same cleaner, so compare cleaned values on both sides.
+  const wanted = norm(cleanText(brand, FIX_LIMITS.brandName));
+  const nameOk = nodes.some(
+    (n) => typeof n.name === 'string' && norm(cleanText(n.name, FIX_LIMITS.brandName)) === wanted,
+  );
   const urlOk = nodes.some((n) => typeof n.url === 'string' && belongsToDomain(n.url, domain));
   return [
     reachable,
