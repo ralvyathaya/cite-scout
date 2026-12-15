@@ -21,6 +21,7 @@ import { WorkspaceHeading } from './WorkspaceHeading';
 import { Kpi, KpiRatio, KpiStrip, StateBlock } from '../../components/app';
 import type { WorkspaceContext } from './Workspace';
 import { useGuideMilestone } from './workspace-guide';
+import { actionSummary } from './action-copy';
 import './executive-report.css';
 
 const formatUtc = new Intl.DateTimeFormat('en', {
@@ -421,7 +422,7 @@ export function ExecutiveReport() {
                           </Link>
                         </p>
                         <p className={muted}>
-                          {priorities[action.priority]} priority · {action.reason}
+                          {priorities[action.priority]} priority · {actionSummary(action.reason)}
                         </p>
                         <Link
                           className={proofLink}

@@ -67,7 +67,7 @@ import { isPlaybookListState } from './playbook-navigation';
 import { WorkspaceModal, ChoiceButtons, ChoiceList, ActiveFilters } from './WorkspaceControls';
 import { GeoFollowUpDialog } from './GeoFollowUpDialog';
 import { MarketSettings } from './MarketSettings';
-import { actionCopy, contentBriefFor } from './action-copy';
+import { actionCopy, actionSummary, contentBriefFor } from './action-copy';
 import { AnswerMarkdown } from '../../components/AnswerMarkdown';
 import { EngineIcon } from '../../components/EngineIcon';
 import { BrandAvatar } from '../../components/brand-icons';
@@ -4200,7 +4200,7 @@ function GeoActionDetailPage({
                 <div className="space-y-1">
                   <h3 className="text-sm font-semibold">Why it matters</h3>
                   <p className="text-sm text-muted-foreground">
-                    {action.reason.split(' Missing checks:')[0]}
+                    {actionSummary(action.reason)}
                   </p>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
