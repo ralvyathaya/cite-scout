@@ -1,0 +1,13 @@
+{
+  "src/client/components/BrandLogo.tsx": 1,
+  "src/client/components/PricingPlans.tsx": 1,
+  "src/client/components/brand-icons.tsx": 23,
+  "src/client/pages/AppShell.tsx": 14,
+  "src/client/pages/BillingSettings.tsx": 2,
+  "src/client/pages/v2/ExecutiveReport.tsx": 1,
+  "src/client/pages/v2/GeoWorkspace.tsx": 8,
+  "src/client/pages/v2/TrialStatus.tsx": 1,
+  "src/client/pages/v2/Workspace.tsx": 12,
+  "src/client/pages/v2/WorkspaceHeading.tsx": 1,
+  "src/client/pages/v2/WorkspaceTools.tsx": 1
+}
