@@ -45,7 +45,7 @@ catch (error) { console.error(error.message); process.exitCode = 1; }`;
   return spawnSync(process.execPath, ['--input-type=module', '-e', program], { encoding: 'utf8' });
 }
 
-type RequiredProvider = 'lemonsqueezy' | 'dodo' | null;
+type RequiredProvider = 'dodo' | null;
 
 function checkRemoteAccess(response: string, requiredProvider: RequiredProvider = null) {
   const program = `import { verifyAccess } from './scripts/check-staging.mjs';
@@ -69,7 +69,7 @@ catch (error) { console.error(error.message); process.exitCode = 1; }`;
 function remoteTopology(
   extras: object[],
   webhookPolicies?: object[],
-  requiredProvider: RequiredProvider = 'lemonsqueezy',
+  requiredProvider: RequiredProvider = 'dodo',
   overrides?: object[],
 ) {
   const domain = 'staging.cite-scout.com';
@@ -225,10 +225,10 @@ describe('staging deployment guard', () => {
     expect(result.stderr).toContain('STAGING_ACCESS_MUST_PROTECT_ENTIRE_HOSTNAME');
   });
 
-  it('allows a separate Bypass only at the staging Lemon Squeezy callback', () => {
+  it('allows a separate Bypass only at the staging Dodo callback', () => {
     expect(
       checkWebhookAccess(
-        { type: 'self_hosted', domain: 'staging.cite-scout.com/api/webhooks/lemonsqueezy' },
+        { type: 'self_hosted', domain: 'staging.cite-scout.com/api/webhooks/dodo' },
         [{ decision: 'bypass', include: [{ everyone: {} }] }],
       ).status,
     ).toBe(0);
@@ -238,9 +238,9 @@ describe('staging deployment guard', () => {
     'staging.cite-scout.com',
     'staging.cite-scout.com/api/*',
     'staging.cite-scout.com/api/webhooks/*',
-    'staging.cite-scout.com/api/webhooks/lemonsqueezy/*',
+    'staging.cite-scout.com/api/webhooks/dodo/*',
     'staging.cite-scout.com/api/billing/checkout',
-    'cite-scout.com/api/webhooks/lemonsqueezy',
+    'cite-scout.com/api/webhooks/dodo',
   ])('rejects a broad or unrelated callback exception: %s', (domain) => {
     expect(
       checkWebhookAccess({ type: 'self_hosted', domain }, [
@@ -258,7 +258,7 @@ describe('staging deployment guard', () => {
       checkWebhookAccess(
         {
           type: 'self_hosted',
-          domain: 'staging.cite-scout.com/api/webhooks/lemonsqueezy',
+          domain: 'staging.cite-scout.com/api/webhooks/dodo',
           ...extra,
         },
         [{ decision: 'bypass', include: [{ everyone: {} }] }],
@@ -279,7 +279,7 @@ describe('staging deployment guard', () => {
   ])('rejects callback policies that do not match the reviewed exception: %j', (...policies) => {
     expect(
       checkWebhookAccess(
-        { type: 'self_hosted', domain: 'staging.cite-scout.com/api/webhooks/lemonsqueezy' },
+        { type: 'self_hosted', domain: 'staging.cite-scout.com/api/webhooks/dodo' },
         policies,
       ).stderr,
     ).toContain('STAGING_WEBHOOK_ACCESS_MUST_BE_EXACT_BYPASS');
@@ -289,7 +289,7 @@ describe('staging deployment guard', () => {
     const webhook = {
       id: 'c'.repeat(36),
       type: 'self_hosted',
-      domain: 'staging.cite-scout.com/api/webhooks/lemonsqueezy',
+      domain: 'staging.cite-scout.com/api/webhooks/dodo',
     };
     const children = { id: 'd'.repeat(36), type: 'self_hosted', domain: `${webhook.domain}/*` };
     expect(remoteTopology([webhook, children]).status).toBe(0);
@@ -316,7 +316,7 @@ describe('staging deployment guard', () => {
     };
     const children = { id: 'd'.repeat(36), type: 'self_hosted', domain: `${webhook.domain}/*` };
     expect(remoteTopology([webhook, children], undefined, 'dodo').status).toBe(0);
-    expect(remoteTopology([webhook, children]).stderr).toContain('STAGING_WEBHOOK_ACCESS_REQUIRED');
+    expect(remoteTopology([]).stderr).toContain('STAGING_WEBHOOK_ACCESS_REQUIRED');
     expect(remoteTopology([webhook], undefined, 'dodo').stderr).toContain(
       'STAGING_WEBHOOK_CHILDREN_OWNER_REQUIRED',
     );
@@ -327,9 +327,6 @@ describe('staging deployment guard', () => {
   it('accepts a single exact Dodo path override on the existing owner-only app', () => {
     const overrides = [dodoOverride];
     expect(remoteTopology([], undefined, 'dodo', overrides).status).toBe(0);
-    expect(remoteTopology([], undefined, 'lemonsqueezy', overrides).stderr).toContain(
-      'STAGING_WEBHOOK_ACCESS_REQUIRED',
-    );
   });
 
   it('checks the staging destination with a Dodo override when the legacy domain is absent', () => {

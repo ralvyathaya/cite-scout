@@ -541,7 +541,7 @@ v2Routes.post('/questions', async (c) => {
     sql(
       c.env,
       `INSERT INTO prompts(id,project_id,text,normalized_text,enabled,created_at,updated_at,market_id,source)
-    SELECT ?,?,?,?,1,?,?,(SELECT id FROM project_markets WHERE project_id=? AND country||'-'||language=? AND enabled=1),'user' WHERE ${m.guard} AND (SELECT count(*) FROM prompts WHERE project_id=? AND enabled=1 AND archived_at IS NULL)<min(?,(SELECT ${planLimitSql(c.env, 'promptLimit', true)} FROM projects p WHERE p.id='${m.project.id}'))`,
+    SELECT ?,?,?,?,1,?,?,(SELECT id FROM project_markets WHERE project_id=? AND country||'-'||language=? AND enabled=1),'user' WHERE ${m.guard} AND (SELECT count(*) FROM prompts WHERE project_id=? AND enabled=1 AND archived_at IS NULL)<min(?,(SELECT ${planLimitSql(c.env, 'promptLimit')} FROM projects p WHERE p.id='${m.project.id}'))`,
       id,
       m.project.id,
       input.text,
@@ -613,7 +613,7 @@ v2Routes.patch('/questions/:id', async (c) => {
     : sql(
         c.env,
         `UPDATE prompts SET enabled=?,archived_at=?,updated_at=? WHERE id=? AND ${m.guard}
-      AND (?<>1 OR (SELECT count(*) FROM prompts WHERE project_id=? AND id<>? AND enabled=1 AND archived_at IS NULL)<min(?,(SELECT ${planLimitSql(c.env, 'promptLimit', true)} FROM projects p WHERE p.id='${m.project.id}')))`,
+      AND (?<>1 OR (SELECT count(*) FROM prompts WHERE project_id=? AND id<>? AND enabled=1 AND archived_at IS NULL)<min(?,(SELECT ${planLimitSql(c.env, 'promptLimit')} FROM projects p WHERE p.id='${m.project.id}')))`,
         Number(input.action === 'resume'),
         input.action === 'archive' ? m.now : null,
         m.now,
@@ -672,7 +672,7 @@ v2Routes.post('/questions/:id/replacement', async (c) => {
     sql(
       c.env,
       `UPDATE prompts SET enabled=0,archived_at=?,updated_at=? WHERE id=? AND ${m.guard}
-      AND (?=0 OR (SELECT count(*) FROM prompts WHERE project_id=? AND enabled=1 AND archived_at IS NULL)<=(SELECT ${planLimitSql(c.env, 'promptLimit', true)} FROM projects p WHERE p.id='${m.project.id}'))`,
+      AND (?=0 OR (SELECT count(*) FROM prompts WHERE project_id=? AND enabled=1 AND archived_at IS NULL)<=(SELECT ${planLimitSql(c.env, 'promptLimit')} FROM projects p WHERE p.id='${m.project.id}'))`,
       m.now,
       m.now,
       q.id,

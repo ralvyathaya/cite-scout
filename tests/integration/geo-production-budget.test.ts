@@ -34,11 +34,11 @@ async function ready(engine: 'perplexity' | 'google_aio' = 'perplexity') {
   const owner = await seed(1, true, at);
   const env = withBindings({
     DEPLOYMENT_ENV: 'production',
-    LEMON_SQUEEZY_TEST_MODE: 'false',
-    LEMON_SQUEEZY_STORE_ID: '1',
-    LEMON_SQUEEZY_PRODUCT_ID: '2',
-    LEMON_SQUEEZY_VARIANT_ID: '3',
-    BILLING_PLAN_VARIANTS: JSON.stringify({ live: { starter: { month: '11', year: '12' } } }),
+    DODO_PAYMENTS_TEST_MODE: 'false',
+    DODO_PAYMENTS_BRAND_ID: '1',
+    DODO_PAYMENTS_PRODUCTS: JSON.stringify({
+      live: { starter: { month: 'pdt_11', year: 'pdt_12' } },
+    }),
     GEO_SCANS_ENABLED: 'true',
     V2_SCANS_ENABLED: 'true',
     EXTERNAL_INTEGRATIONS_ENABLED: 'true',
@@ -51,7 +51,7 @@ async function ready(engine: 'perplexity' | 'google_aio' = 'perplexity') {
   });
   projects.push({ env, id: owner.projectId });
   await env.DB.prepare(
-    "UPDATE subscriptions SET lemon_squeezy_store_id='1',lemon_squeezy_product_id='2',lemon_squeezy_variant_id='11',test_mode=0 WHERE user_id=?",
+    "UPDATE subscriptions SET dodo_brand_id='1',dodo_product_id='pdt_11',test_mode=0 WHERE user_id=?",
   )
     .bind(owner.userId)
     .run();

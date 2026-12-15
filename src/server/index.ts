@@ -4,7 +4,7 @@ import { createAuth } from './auth';
 import { getConfig } from './config';
 import { projectRoutes } from './routes/project';
 import { competitorRoutes, promptRoutes } from './routes/dashboard';
-import { billingRoutes, handleLemonWebhook } from './routes/billing';
+import { billingRoutes } from './routes/billing';
 import { handleDodoWebhook } from './routes/dodo-webhook';
 import { loginRoutes } from './routes/login';
 import { scanRoutes } from './routes/scans';
@@ -172,7 +172,6 @@ app.route('/api/feedback', feedbackRoutes);
 app.route('/api/operator', operatorRoutes);
 app.route('/api/mcp-tokens', mcpTokenRoutes);
 app.all('/mcp', (c) => handleMcpRequest(c.req.raw, c.env, c.executionCtx));
-app.post('/api/webhooks/lemonsqueezy', (c) => handleLemonWebhook(c.req.raw, c.env));
 app.post('/api/webhooks/dodo', (c) => handleDodoWebhook(c.req.raw, c.env));
 
 app.notFound((c) => {

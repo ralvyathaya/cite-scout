@@ -3,15 +3,9 @@ import { drizzle } from 'drizzle-orm/d1';
 import { billingWebhookReceipts, subscriptions, users } from '../db/schema';
 import { DodoPaymentsClient, type DodoSubscription } from '../integrations/dodo/client';
 import { verifyCheckoutIntent } from '../integrations/dodo/signature';
-import { LemonSqueezyClient } from '../integrations/lemonsqueezy/client';
 import { planPrice, type BillingInterval } from '../shared/plans';
 import { dodoPlanProducts, dodoProductPlan, subscriptionPlan } from './billing-plans';
-import {
-  retiredFingerprint,
-  retirementStatement,
-  subscriptionEnded,
-  validateSubscription,
-} from './billing-sync';
+import { retiredFingerprint, retirementStatement, subscriptionEnded } from './billing-sync';
 import { getConfig } from './config';
 
 export function dodoConfigured(env: CloudflareBindings) {
@@ -139,23 +133,10 @@ export async function previousSubscriptionState(
   previous: typeof subscriptions.$inferSelect,
   now = new Date(),
 ) {
-  const previousId = previous.lemonSqueezySubscriptionId;
-  if (previous.billingProvider === 'dodo') {
-    const remote = await verifiedDodoSubscription(env, previousId);
-    if (remote.customer.customer_id !== previous.lemonSqueezyCustomerId)
-      throw new Error('BILLING_OWNER_MISMATCH');
-    return { ...dodoSubscriptionState(remote, now), createdAt: new Date(remote.created_at) };
-  }
-  const remote = await new LemonSqueezyClient(env.LEMON_SQUEEZY_API_KEY).getSubscription(
-    previousId,
-  );
-  if (remote.id !== previousId) throw new Error('BILLING_ID_MISMATCH');
-  validateSubscription(env, remote);
-  return {
-    status: remote.attributes.status,
-    endsAt: remote.attributes.ends_at ? new Date(remote.attributes.ends_at) : null,
-    createdAt: new Date(remote.attributes.created_at),
-  };
+  const remote = await verifiedDodoSubscription(env, previous.dodoSubscriptionId);
+  if (remote.customer.customer_id !== previous.dodoCustomerId)
+    throw new Error('BILLING_OWNER_MISMATCH');
+  return { ...dodoSubscriptionState(remote, now), createdAt: new Date(remote.created_at) };
 }
 
 export async function syncDodoSubscription(
@@ -165,7 +146,7 @@ export async function syncDodoSubscription(
 ) {
   const db = drizzle(env.DB);
   const now = new Date();
-  const retired = retiredFingerprint('dodo', id);
+  const retired = retiredFingerprint(id);
   if (
     await db
       .select()
@@ -178,18 +159,13 @@ export async function syncDodoSubscription(
   const existing = await db
     .select()
     .from(subscriptions)
-    .where(
-      and(
-        eq(subscriptions.billingProvider, 'dodo'),
-        eq(subscriptions.lemonSqueezySubscriptionId, id),
-      ),
-    )
+    .where(eq(subscriptions.dodoSubscriptionId, id))
     .get();
   const config = getConfig(env);
   const testMode = config.DODO_PAYMENTS_TEST_MODE === 'true';
   const userId = existing?.userId ?? remote.metadata.citescout_user_id;
   if (!userId) throw new Error('MISSING_OWNER');
-  if (existing && existing.lemonSqueezyCustomerId !== remote.customer.customer_id)
+  if (existing && existing.dodoCustomerId !== remote.customer.customer_id)
     throw new Error('BILLING_OWNER_MISMATCH');
   if (
     !existing &&
@@ -201,7 +177,7 @@ export async function syncDodoSubscription(
   )
     throw new Error('BILLING_OWNER_MISMATCH');
   if (!(await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).get())) {
-    await retirementStatement(env.DB, id, now, 'dodo').run();
+    await retirementStatement(env.DB, id, now).run();
     return { retired: true };
   }
   const current =
@@ -215,14 +191,10 @@ export async function syncDodoSubscription(
     throw new Error('SUBSCRIPTION_REPLACEMENT_REFUSED');
   const stamp = receipt?.occurredAt ?? now;
   const values = {
-    // Keep the historical D1 column names so the provider migration is additive.
-    billingProvider: 'dodo' as const,
-    lemonSqueezySubscriptionId: id,
-    lemonSqueezyCustomerId: remote.customer.customer_id,
-    lemonSqueezyStoreId: remote.brand_id,
-    lemonSqueezyProductId: remote.product_id,
-    lemonSqueezyVariantId: remote.product_id,
-    lemonSqueezyOrderId: null,
+    dodoSubscriptionId: id,
+    dodoCustomerId: remote.customer.customer_id,
+    dodoBrandId: remote.brand_id,
+    dodoProductId: remote.product_id,
     cardBrand: null,
     cardLastFour: null,
     paymentProcessor: null,
@@ -239,8 +211,7 @@ export async function syncDodoSubscription(
         .where(
           and(
             eq(subscriptions.id, current.id),
-            eq(subscriptions.billingProvider, current.billingProvider),
-            eq(subscriptions.lemonSqueezySubscriptionId, current.lemonSqueezySubscriptionId),
+            eq(subscriptions.dodoSubscriptionId, current.dodoSubscriptionId),
             existing
               ? sql`(${subscriptions.providerUpdatedAt} IS NULL OR ${subscriptions.providerUpdatedAt} < ${stamp.getTime()})`
               : eq(subscriptions.updatedAt, current.updatedAt),
@@ -255,22 +226,14 @@ export async function syncDodoSubscription(
         .toSQL();
   const statements = [env.DB.prepare(write.sql).bind(...write.params)];
   if (current && !existing) {
-    const oldId = current.lemonSqueezySubscriptionId;
+    const oldId = current.dodoSubscriptionId;
     statements.push(
       env.DB.prepare(
         `INSERT OR IGNORE INTO billing_webhook_receipts
        (fingerprint,provider,event_name,resource_type,resource_id,received_at,processed_at)
-       SELECT ?,?,'subscription_retired','subscriptions',?,?,?
-       WHERE EXISTS (SELECT 1 FROM subscriptions WHERE user_id=? AND billing_provider='dodo' AND lemon_squeezy_subscription_id=?)`,
-      ).bind(
-        retiredFingerprint(current.billingProvider, oldId),
-        current.billingProvider,
-        oldId,
-        now.getTime(),
-        now.getTime(),
-        userId,
-        id,
-      ),
+       SELECT ?,'dodo','subscription_retired','subscriptions',?,?,?
+       WHERE EXISTS (SELECT 1 FROM subscriptions WHERE user_id=? AND dodo_subscription_id=?)`,
+      ).bind(retiredFingerprint(oldId), oldId, now.getTime(), now.getTime(), userId, id),
     );
   }
   if (receipt)
@@ -279,7 +242,7 @@ export async function syncDodoSubscription(
         `INSERT OR IGNORE INTO billing_webhook_receipts
      (fingerprint,provider,event_name,resource_type,resource_id,received_at,processed_at)
      SELECT ?,'dodo',?,'subscriptions',?,?,?
-     WHERE EXISTS (SELECT 1 FROM subscriptions WHERE user_id=? AND billing_provider='dodo' AND lemon_squeezy_subscription_id=? AND provider_updated_at>=?)`,
+     WHERE EXISTS (SELECT 1 FROM subscriptions WHERE user_id=? AND dodo_subscription_id=? AND provider_updated_at>=?)`,
       ).bind(
         receipt.fingerprint,
         receipt.eventName,
@@ -293,7 +256,7 @@ export async function syncDodoSubscription(
     );
   statements.push(
     env.DB.prepare(
-      `SELECT id FROM subscriptions WHERE user_id=? AND billing_provider='dodo' AND lemon_squeezy_subscription_id=? AND provider_updated_at>=?`,
+      `SELECT id FROM subscriptions WHERE user_id=? AND dodo_subscription_id=? AND provider_updated_at>=?`,
     ).bind(userId, id, stamp.getTime()),
   );
   const results = await env.DB.batch(statements);
@@ -305,8 +268,8 @@ export async function dodoPortalCustomer(
   env: CloudflareBindings,
   owned: typeof subscriptions.$inferSelect,
 ) {
-  const remote = await verifiedDodoSubscription(env, owned.lemonSqueezySubscriptionId);
-  if (owned.lemonSqueezyCustomerId !== remote.customer.customer_id || !subscriptionPlan(env, owned))
+  const remote = await verifiedDodoSubscription(env, owned.dodoSubscriptionId);
+  if (owned.dodoCustomerId !== remote.customer.customer_id || !subscriptionPlan(env, owned))
     throw new Error('BILLING_OWNER_MISMATCH');
   return remote.customer.customer_id;
 }

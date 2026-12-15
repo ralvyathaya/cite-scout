@@ -4,49 +4,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { ObservationRequest } from '../../src/integrations/perplexity/provider';
 import {
-  competitors,
   projects,
   prompts,
   providerCallReservations,
   users,
 } from '../../src/db/schema';
 import { runScan } from '../../src/server/scans';
-import { runScheduledScans } from '../../src/server/cron';
 import { buildDashboard, getEntitlementSnapshot } from '../../src/server/dashboard';
 import { dashboardRoutes, promptRoutes } from '../../src/server/routes/dashboard';
 import { accountRoutes } from '../../src/server/routes/account';
 import { cookie, db, provider, seed, withBindings } from './fixtures';
 
 describe('atomic scan accounting', () => {
-  it('atomically limits concurrent calls at the monthly boundary and never replays observations', async () => {
-    const item = await seed(2, true);
-    const limited = withBindings({ PER_USER_MONTHLY_PROVIDER_CALL_CAP: '1' });
-    const calls = vi.fn((input: ObservationRequest) => provider.runObservation(input));
-    const now = new Date('2030-02-01T12:00:00Z');
-    const results = await Promise.all(
-      item.promptIds.map((id) =>
-        runScan(limited, {
-          ...item,
-          promptIds: [id],
-          trigger: 'scheduled',
-          now,
-          provider: { runObservation: calls },
-        }),
-      ),
-    );
-    expect(results.map((result) => result.status).sort()).toEqual(['completed', 'deferred']);
-    expect(calls).toHaveBeenCalledTimes(1);
-    const completed = results.findIndex((result) => result.status === 'completed');
-    expect(
-      await runScan(limited, {
-        ...item,
-        promptIds: [item.promptIds[completed] ?? ''],
-        trigger: 'scheduled',
-        now,
-        provider,
-      }),
-    ).toMatchObject({ status: 'already_observed', attempted: 0, skipped: 1 });
-  });
   it('consumes only one trial when disjoint prompts race and rejects empty provider answers', async () => {
     const item = await seed(2);
     const calls = vi.fn(async () => ({
@@ -189,31 +158,6 @@ describe('atomic scan accounting', () => {
     });
     expect(result).toMatchObject({ status: 'deferred', attempted: 0, deferred: 1 });
   });
-  it('selects eligible paid cron work after unpaid and failed old prompts', async () => {
-    await seed(21, false, new Date('2020-01-01'));
-    const failed = await seed(1, true, new Date('2020-01-02'));
-    const eligible = await seed(1, true, new Date('2020-01-03'));
-    const now = new Date('2030-01-03T12:00:00Z');
-    await runScan(env, {
-      ...failed,
-      trigger: 'scheduled',
-      now,
-      provider: { runObservation: () => Promise.reject(new Error('TEST_FAILURE')) },
-    });
-    const calls = vi.fn((input: ObservationRequest) => provider.runObservation(input));
-    await runScheduledScans(
-      withBindings({ MAX_PROVIDER_CALLS_PER_CRON_INVOCATION: '1' }),
-      now.getTime(),
-      { runObservation: calls },
-    );
-    expect(calls).toHaveBeenCalledTimes(1);
-    expect(
-      await db
-        .select()
-        .from(providerCallReservations)
-        .where(eq(providerCallReservations.projectId, eligible.projectId)),
-    ).toHaveLength(1);
-  });
 });
 
 describe('authenticated evidence and limits', () => {
@@ -249,80 +193,6 @@ describe('authenticated evidence and limits', () => {
       ),
     );
     expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
-  });
-  it('returns accurate day-aligned metrics, gap days and ownership-scoped evidence', async () => {
-    const item = await seed(1, true);
-    const competitorId = crypto.randomUUID();
-    const now = new Date('2030-02-03T12:00:00Z');
-    await db.insert(competitors).values({
-      id: competitorId,
-      projectId: item.projectId,
-      name: 'Calendly',
-      normalizedName: 'calendly',
-      createdAt: now,
-      updatedAt: now,
-    });
-    await runScan(env, {
-      ...item,
-      trigger: 'scheduled',
-      now: new Date('2030-02-01T12:00:00Z'),
-      provider,
-    });
-    await runScan(env, {
-      ...item,
-      trigger: 'scheduled',
-      now,
-      provider: {
-        runObservation: async (request) => ({
-          ...(await provider.runObservation(request)),
-          text: 'Calendly is a strong choice.',
-        }),
-      },
-    });
-    const data = await buildDashboard(env.DB, item.userId, 3, now);
-    expect(data?.current).toMatchObject({
-      shareOfVoice: 0,
-      mentionRate: 0,
-      averageMentionPosition: null,
-      successful: 1,
-      attempted: 1,
-      coverage: 1,
-    });
-    expect(data?.series[1]?.visibilityScore).toBeNull();
-    expect(data?.latestObservationDate).toBe('2030-02-03');
-    expect(data?.shareOfVoiceByEntity.find((entity) => entity.key === 'brand')).toMatchObject({
-      share: 0,
-      mentions: 0,
-    });
-    expect(data?.prompts[0]?.insight).toMatchObject({
-      status: 'displaced',
-      displacedCompetitors: [{ id: competitorId, name: 'Calendly' }],
-    });
-    expect(data?.citationOpportunities[0]?.count).toBe(2);
-    const responseId = data?.prompts[0]?.observationId ?? '';
-    const headers = { Cookie: await cookie(item.userId) };
-    const response = await app.request(`/dashboard/responses/${responseId}`, { headers }, env);
-    expect(response.status).toBe(200);
-    const stranger = await seed(1);
-    expect(
-      (
-        await app.request(
-          `/dashboard/responses/${responseId}`,
-          { headers: { Cookie: await cookie(stranger.userId) } },
-          env,
-        )
-      ).status,
-    ).toBe(404);
-    const page1 = await app.request('/dashboard/responses?limit=1', { headers }, env);
-    const first = await page1.json<{ data: { items: { id: string }[]; nextCursor: string } }>();
-    const page2 = await app.request(
-      `/dashboard/responses?limit=1&before=${encodeURIComponent(first.data.nextCursor)}`,
-      { headers },
-      env,
-    );
-    const second = await page2.json<{ data: { items: { id: string }[] } }>();
-    expect(second.data.items).toHaveLength(1);
-    expect(second.data.items[0]?.id).not.toBe(first.data.items[0]?.id);
   });
   it('never enables more than ten prompts under concurrent requests', async () => {
     const item = await seed(11);

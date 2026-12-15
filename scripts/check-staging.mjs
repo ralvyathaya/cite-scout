@@ -8,7 +8,6 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const hostname = 'staging.cite-scout.com';
 const dodoWebhookPath = '/api/webhooks/dodo';
 const webhookDomains = {
-  lemonsqueezy: `${hostname}/api/webhooks/lemonsqueezy`,
   dodo: `${hostname}${dodoWebhookPath}`,
 };
 const unprovisionedDatabase = '00000000-0000-0000-0000-000000000000';
@@ -85,7 +84,10 @@ export function validateStaging(staging, production, allowUnprovisioned = false)
       throw new Error('STAGING_CREDENTIALS_MUST_USE_SECRETS');
     }
   }
-  if (staging.vars.BILLING_PROVIDER === 'dodo' && staging.vars.DODO_PAYMENTS_TEST_MODE !== 'true') {
+  if (
+    staging.vars.BILLING_PLANS_ENABLED === 'true' &&
+    staging.vars.DODO_PAYMENTS_TEST_MODE !== 'true'
+  ) {
     throw new Error('STAGING_DODO_TEST_MODE_REQUIRED');
   }
   const budget = Number(staging.vars.GEO_INTERNAL_TEST_SPEND_CAP_USD ?? '0');
@@ -325,12 +327,7 @@ async function main() {
   } catch (error) {
     if (error.code !== 'ENOENT') throw new Error('STAGING_ACCESS_ENV_INVALID', { cause: error });
   }
-  await verifyAccess(
-    process.env,
-    staging.vars.BILLING_PLANS_ENABLED === 'true'
-      ? (staging.vars.BILLING_PROVIDER ?? 'lemonsqueezy')
-      : null,
-  );
+  await verifyAccess(process.env, staging.vars.BILLING_PLANS_ENABLED === 'true' ? 'dodo' : null);
   console.log('Staging isolation and owner-only Cloudflare Access checks passed.');
 }
 

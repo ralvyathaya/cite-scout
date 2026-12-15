@@ -193,7 +193,7 @@ describe('database constraints and ownership', () => {
       env.DB.prepare(
         'INSERT INTO billing_webhook_receipts (fingerprint,provider,event_name,resource_type,received_at) VALUES (?,?,?,?,?)',
       )
-        .bind('fingerprint-once', 'lemonsqueezy', 'subscription_created', 'subscriptions', NOW)
+        .bind('fingerprint-once', 'dodo', 'subscription_created', 'subscriptions', NOW)
         .run();
 
     await insert();

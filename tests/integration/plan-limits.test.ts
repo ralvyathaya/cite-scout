@@ -12,7 +12,6 @@ import {
 } from '../../src/server/v2/geo-store';
 import { seedGeoEvidence } from './geo-fixtures';
 import { processGeoAnalysis, queueGeoAnalysis } from '../../src/server/v2/analysis';
-import { processDueScans } from '../../src/server/v2/scans';
 
 const at = new Date('2026-10-23T12:00:00Z');
 const bindings = () =>
@@ -32,15 +31,13 @@ const bindings = () =>
         typesafe: 0.01,
       },
     }),
-    LEMON_SQUEEZY_TEST_MODE: 'false',
-    LEMON_SQUEEZY_STORE_ID: '1',
-    LEMON_SQUEEZY_PRODUCT_ID: '2',
-    LEMON_SQUEEZY_VARIANT_ID: '3',
-    BILLING_PLAN_VARIANTS: JSON.stringify({
+    DODO_PAYMENTS_TEST_MODE: 'false',
+    DODO_PAYMENTS_BRAND_ID: '1',
+    DODO_PAYMENTS_PRODUCTS: JSON.stringify({
       live: {
-        starter: { month: '11', year: '12' },
-        growth: { month: '21', year: '22' },
-        pro: { month: '31', year: '32' },
+        starter: { month: 'pdt_11', year: 'pdt_12' },
+        growth: { month: 'pdt_21', year: 'pdt_22' },
+        pro: { month: 'pdt_31', year: 'pdt_32' },
       },
     }),
     GEO_SCANS_ENABLED: 'true',
@@ -55,9 +52,9 @@ async function subscriber(count: number, variant = '11', test = false) {
   const owner = await seed(count, true, at),
     env = bindings();
   await env.DB.prepare(
-    "UPDATE subscriptions SET lemon_squeezy_store_id='1',lemon_squeezy_product_id='2',lemon_squeezy_variant_id=?,test_mode=? WHERE user_id=?",
+    "UPDATE subscriptions SET dodo_brand_id='1',dodo_product_id=?,test_mode=? WHERE user_id=?",
   )
-    .bind(variant, Number(test), owner.userId)
+    .bind('pdt_' + variant, Number(test), owner.userId)
     .run();
   return { owner, env };
 }
@@ -73,7 +70,7 @@ const settings = {
 describe('public plan monitoring limits', () => {
   it('does not let prompt replacement bypass a downgrade and retains the old prompt', async () => {
     const { env, owner } = await subscriber(6, '21');
-    await env.DB.prepare("UPDATE subscriptions SET lemon_squeezy_variant_id='11' WHERE user_id=?")
+    await env.DB.prepare("UPDATE subscriptions SET dodo_product_id='pdt_11' WHERE user_id=?")
       .bind(owner.userId)
       .run();
     const app = new Hono<{ Bindings: CloudflareBindings }>().route('/api/v2', v2Routes);
@@ -147,50 +144,6 @@ describe('public plan monitoring limits', () => {
         .id,
     ).toBe(daily.id);
   });
-  it('preserves legacy daily monitoring and monthly allowance despite saved GEO settings', async () => {
-    const { env, owner } = await subscriber(3, '3');
-    await env.DB.prepare(
-      "INSERT INTO competitors(id,project_id,name,normalized_name,created_at,updated_at) VALUES(?,?,'Rival','rival',?,?)",
-    )
-      .bind(crypto.randomUUID(), owner.projectId, at.getTime(), at.getTime())
-      .run();
-    await env.DB.prepare('UPDATE projects SET v2_enabled_at=? WHERE id=?')
-      .bind(at.getTime(), owner.projectId)
-      .run();
-    await env.DB.prepare(
-      "INSERT INTO geo_settings(project_id,engines_json,daily_enabled,language_code,location_code,device,updated_at) VALUES(?, ?, 1,'en',2840,'desktop',?)",
-    )
-      .bind(owner.projectId, '["perplexity"]', at.getTime())
-      .run();
-    expect((await projectPayload(env, owner.userId)).usage.monthlyLimit).toBe(
-      Math.min(350, Number(env.PER_USER_MONTHLY_PROVIDER_CALL_CAP)),
-    );
-    await processDueScans(env, 0, at);
-    await processDueScans(env, 0, at);
-    const run = await env.DB.prepare("SELECT id FROM scan_runs WHERE project_id=? AND phase='paid'")
-      .bind(owner.projectId)
-      .first<{ id: string }>();
-    assert(run);
-    expect(
-      await env.DB.prepare(
-        "SELECT count(*) AS n FROM scan_run_items WHERE run_id=? AND status='pending'",
-      )
-        .bind(run.id)
-        .first('n'),
-    ).toBe(3);
-    const app = new Hono<{ Bindings: CloudflareBindings }>().route('/api/v2', v2Routes);
-    const response = await app.request(
-      '/api/v2/scans',
-      {
-        method: 'POST',
-        headers: { Cookie: await cookie(owner.userId), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'today' }),
-      },
-      { ...env, EXTERNAL_INTEGRATIONS_ENABLED: 'false' },
-    );
-    expect(response.status).not.toBe(409);
-    expect(await response.text()).not.toContain('GEO_RUN_REQUIRED');
-  });
   it.each([
     ['11', 5, 15],
     ['12', 5, 15],
@@ -219,11 +172,6 @@ describe('public plan monitoring limits', () => {
       expect(await paidAccess(env, owner.userId)).toBe(false);
       expect((await geoAllowance(env, owner.userId, at)).reason).toBe('PAID_ACCESS_REQUIRED');
     }
-  });
-  it('does not grant legacy Perplexity subscriptions multi-engine GEO', async () => {
-    const { env, owner } = await subscriber(1, '3');
-    expect(await paidAccess(env, owner.userId)).toBe(true);
-    expect((await geoAllowance(env, owner.userId, at)).reason).toBe('PAID_ACCESS_REQUIRED');
   });
   it('preserves downgrade history and blocks new work until active prompts fit the plan', async () => {
     const { env, owner } = await subscriber(6);
@@ -279,7 +227,7 @@ describe('public plan monitoring limits', () => {
     const { env, owner } = await subscriber(1);
     await saveGeoSettings(env, owner.userId, settings, at);
     const run = await startGeoRun(env, owner.userId, { requestId: crypto.randomUUID() }, at);
-    await env.DB.prepare("UPDATE subscriptions SET lemon_squeezy_variant_id='3' WHERE user_id=?")
+    await env.DB.prepare("UPDATE subscriptions SET dodo_product_id='pdt_3' WHERE user_id=?")
       .bind(owner.userId)
       .run();
     const item = run.items[0];

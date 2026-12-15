@@ -6,15 +6,13 @@ import { readCurrentGeoContexts, saveGeoSettings } from '../../src/server/v2/geo
 
 const bindings = () =>
   withBindings({
-    LEMON_SQUEEZY_TEST_MODE: 'false',
-    LEMON_SQUEEZY_STORE_ID: '1',
-    LEMON_SQUEEZY_PRODUCT_ID: '2',
-    LEMON_SQUEEZY_VARIANT_ID: '3',
-    BILLING_PLAN_VARIANTS: JSON.stringify({
+    DODO_PAYMENTS_TEST_MODE: 'false',
+    DODO_PAYMENTS_BRAND_ID: '1',
+    DODO_PAYMENTS_PRODUCTS: JSON.stringify({
       live: {
-        starter: { month: '11', year: '12' },
-        growth: { month: '21', year: '22' },
-        pro: { month: '31', year: '32' },
+        starter: { month: 'pdt_11', year: 'pdt_12' },
+        growth: { month: 'pdt_21', year: 'pdt_22' },
+        pro: { month: 'pdt_31', year: 'pdt_32' },
       },
     }),
   });
@@ -51,9 +49,9 @@ async function account(variant: string) {
   const env = bindings(),
     owner = await seed(0, true);
   await env.DB.prepare(
-    "UPDATE subscriptions SET lemon_squeezy_store_id='1',lemon_squeezy_product_id='2',lemon_squeezy_variant_id=?,test_mode=0 WHERE user_id=?",
+    "UPDATE subscriptions SET dodo_brand_id='1',dodo_product_id=?,test_mode=0 WHERE user_id=?",
   )
-    .bind(variant, owner.userId)
+    .bind('pdt_' + variant, owner.userId)
     .run();
   await env.DB.prepare('DELETE FROM projects WHERE id=?').bind(owner.projectId).run();
   const headers = { Cookie: await cookie(owner.userId), 'Content-Type': 'application/json' };
@@ -87,9 +85,7 @@ describe('project markets', () => {
     expect(created.status).toBe(201);
     const got = await call('GET', '/project/markets');
     expect(got.json.data).toMatchObject({ limit: 2, planId: 'growth' });
-    expect(
-      got.json.data.markets.map((m) => [m.marketId, m.isPrimary, m.locationCode]),
-    ).toEqual([
+    expect(got.json.data.markets.map((m) => [m.marketId, m.isPrimary, m.locationCode])).toEqual([
       ['FR-fr', true, 2250],
       ['DE-de', false, 2276],
     ]);
@@ -176,9 +172,7 @@ describe('project markets', () => {
     const markets = (await call('GET', '/project/markets')).json.data.markets;
     const jp = markets.find((m) => m.marketId === 'JP-ja');
     const [first, second] = project.questions;
-    await env.DB.prepare('UPDATE prompts SET market_id=? WHERE id=?')
-      .bind(jp?.id, first?.id)
-      .run();
+    await env.DB.prepare('UPDATE prompts SET market_id=? WHERE id=?').bind(jp?.id, first?.id).run();
     await saveGeoSettings(env, owner.userId, {
       engines: ['perplexity'],
       dailyEnabled: false,
