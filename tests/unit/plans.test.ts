@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { billingSelectionSchema, legacyPlan, publicPlans, planPrice } from '../../src/shared/plans';
+import {
+  billingSelectionSchema,
+  legacyPlan,
+  marketLimit,
+  publicPlans,
+  planPrice,
+} from '../../src/shared/plans';
 import { billingVariantId, subscriptionPlan } from '../../src/server/billing-plans';
 
 const bindings = {
@@ -43,6 +49,11 @@ describe('commercial plan contract', () => {
     expect(legacyPlan.promptLimit).toBe(10);
     expect(legacyPlan.monthlyPriceUsd).toBe(19);
     expect(legacyPlan.engines).toEqual(['perplexity']);
+  });
+  it('allows 1, 2 and 5 markets on Starter, Growth and Pro; unknown plans get 1', () => {
+    expect(publicPlans.map((p) => marketLimit(p.id))).toEqual([1, 2, 5]);
+    expect(marketLimit(legacyPlan.id)).toBe(1);
+    expect(marketLimit(undefined)).toBe(1);
   });
   it('accepts an explicit selection, never a client price or provider variant', () => {
     expect(billingSelectionSchema.safeParse({ planId: 'growth', interval: 'year' }).success).toBe(

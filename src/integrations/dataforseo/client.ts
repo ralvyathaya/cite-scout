@@ -1,4 +1,5 @@
 import type { GeoCapture, GeoRequestContext } from '../../shared/geo';
+import { marketForContext } from '../market-locale';
 import { DataForSeoError, dataForSeoTask, normalizeDataForSeo } from './capture';
 export { DataForSeoError } from './capture';
 
@@ -108,6 +109,10 @@ export async function submitDataForSeo(
   priority: 1 | 2 = 1,
 ): Promise<{ taskId: string; raw: unknown; cost: number | null }> {
   const providerPath = path(context);
+  // chatgpt_search has no per-engine market flag; any supported market is accepted.
+  const engine =
+    context.engine === 'chatgpt_search' ? null : (context.engine as 'google_aio' | 'bing_copilot');
+  if (!marketForContext(context, engine)) throw new DataForSeoError('UNSUPPORTED_LOCALE');
   const raw = await request(
     login,
     password,

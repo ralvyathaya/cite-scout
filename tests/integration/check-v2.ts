@@ -32,6 +32,8 @@ for (const name of [
   '0009_geo_daily_outcomes',
   '0010_tough_gamma_corps',
   '0011_onboarding_suggestions',
+  '0012_geo_trial',
+  '0013_project_markets',
 ]) {
   if (name === '0002_citescout_v2')
     db.exec(`

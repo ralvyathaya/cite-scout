@@ -493,6 +493,21 @@ export class GeoFixtureWorkspace {
               this.at.getTime() - Number(url.searchParams.get('days')) * DAY),
       );
     if (route === '/project' && method === 'GET') return this.project;
+    if (route === '/project/markets' && method === 'GET')
+      return {
+        markets: [
+          {
+            id: 'fixture-market-us-en',
+            marketId: 'US-en',
+            country: 'US',
+            language: 'en',
+            isPrimary: true,
+          },
+        ],
+        limit: 1,
+        planId: null,
+        contextVersion: this.project.project?.contextVersion ?? 1,
+      };
     if (route === '/geo/trial' && method === 'GET') {
       return {
         state: 'unavailable',

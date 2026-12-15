@@ -152,8 +152,9 @@
   display: none;
 }
 .auth-verification {
-  margin-inline: auto;
+  width: 100%;
   max-width: 100%;
+  min-height: 0;
 }
 .auth-message {
   font-size: 14px;
