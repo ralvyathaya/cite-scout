@@ -116,6 +116,16 @@ CiteScout uses `POST https://api.perplexity.ai/v1/agent` with bearer authenticat
 
 The stable instruction is neutral; tracked brands and competitors are never injected. Retries are bounded to timeout, 408, 429, and transient 5xx errors.
 
+## Claude (Anthropic Messages API)
+
+Claude (`claude_web_search`) uses `POST https://api.anthropic.com/v1/messages` with `claude-sonnet-5-5` and the web search tool. It is in every public plan, like the OpenAI Web Search API, and is **off by default** in every environment. In production it is available only when all three of these hold; otherwise Settings shows it as unavailable with the server's reason:
+
+1. `ANTHROPIC_API_KEY` is a Worker secret: `npx wrangler secret put ANTHROPIC_API_KEY --config wrangler.production.jsonc`.
+2. `GEO_CLAUDE_ENABLED` is `"true"` in `wrangler.production.jsonc` `vars`.
+3. `GEO_PRODUCTION_COST_POLICY` has a `requestCeilingsUsd.anthropic_messages` entry, the USD reserved per Claude request (for example `0.25`). Each request counts against the policy's global and per-project monthly USD and request caps, like every other collector.
+
+The recorded cost is an estimate (`anthropic-sonnet-5-5-web-search-2026-10-20`, never an invoice): US$2 per million input tokens, US$10 per million output tokens, US$0.01 per web search. Output is capped at 4096 tokens. Staging keeps the owner-test path: `GEO_INTERNAL_TEST_USER_ID`, `GEO_INTERNAL_TEST_ANTHROPIC_REQUEST_CAP` and `GEO_INTERNAL_TEST_ANTHROPIC_MAX_COST_USD`. Claude never runs in local development.
+
 ## Better Auth, Resend, and Turnstile
 
 Better Auth uses the Drizzle adapter and D1 core tables. Magic links are hashed, single-use, and expire. Production cookies are Secure, HttpOnly, and SameSite Lax. Configure a verified Resend domain and use its address in `RESEND_FROM_EMAIL`.
