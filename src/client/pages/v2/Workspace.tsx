@@ -293,8 +293,8 @@ export function V2Shell() {
     );
   }
   const navItem =
-    'workspace-nav-link flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sidebar-ring';
-  const navColors = 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground';
+    'workspace-nav-link text-nav flex min-h-11 items-center gap-2.5 rounded-md px-2.5 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring';
+  const navColors = 'text-text-secondary hover:bg-surface-hover hover:text-foreground';
   function renderNavLink({ label, path, Icon }: (typeof workspaceLinks)[number], height: string) {
     const current = pathname === path || pathname.startsWith(`${path}/`);
     const isSection = label === 'Monitoring' && monitoring;
@@ -311,7 +311,7 @@ export function V2Shell() {
         title={label}
         className={`${navItem} ${height} ${navColors}`}
       >
-        <Icon className="size-[18px] shrink-0" aria-hidden="true" />
+        <Icon className="size-4 shrink-0" aria-hidden="true" />
         <span className="workspace-nav-label">{label}</span>
       </Link>
     );
@@ -322,7 +322,7 @@ export function V2Shell() {
       onClick={() => {
         setMobileOpen(false);
       }}
-      className="workspace-sidebar-brand flex h-10 min-w-0 items-center rounded-md"
+      className="workspace-sidebar-brand flex h-10 min-w-0 items-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       aria-label="CiteScout home"
     >
       <BrandLogo className="[&_img]:size-7 [&_span]:text-xl" />
@@ -351,7 +351,7 @@ export function V2Shell() {
         }}
         title="Workspace settings"
         aria-label="Workspace settings"
-        className="workspace-sidebar-project flex min-h-[54px] shrink-0 items-center gap-2.5 rounded-xl border bg-card p-2.5 transition-colors hover:border-sidebar-ring/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring"
+        className="workspace-sidebar-project flex min-h-12 shrink-0 items-center gap-2.5 rounded-md border border-transparent px-2.5 py-1.5 transition-colors hover:border-border hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <BrandAvatar
           neutral
@@ -359,10 +359,10 @@ export function V2Shell() {
           domain={project?.canonicalDomain ?? 'cite-scout.com'}
         />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium leading-5">
+          <span className="text-nav block truncate text-foreground">
             {project?.brandName ?? 'Your workspace'}
           </span>
-          <span className="block truncate text-[11px] leading-[14px] text-muted-foreground">
+          <span className="text-meta block truncate text-muted-foreground">
             {project?.canonicalDomain ?? 'Complete project setup'}
           </span>
         </span>
@@ -402,7 +402,7 @@ export function V2Shell() {
             </div>
           )}
           {workspaceLinks.slice(2, 4).map((item) => renderNavLink(item, 'lg:min-h-9'))}
-          <p className="workspace-nav-group-label mt-4 px-2.5 pb-1 text-xs font-medium text-muted-foreground">
+          <p className="workspace-nav-group-label text-meta mt-4 px-2.5 pb-1 text-muted-foreground">
             Opportunities
           </p>
           {workspaceLinks.slice(4).map((item) => renderNavLink(item, 'lg:min-h-9'))}
@@ -415,10 +415,10 @@ export function V2Shell() {
               onClick={() => {
                 setMobileOpen(false);
               }}
-              className="workspace-sidebar-usage mt-5 block rounded-md border bg-background p-2.5 text-xs hover:border-sidebar-ring/40"
+              className="workspace-sidebar-usage text-meta mt-5 block rounded-md border border-transparent p-2.5 text-text-secondary transition-colors hover:border-border hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate font-medium">{plan.name} plan</span>
+                <span className="min-w-0 truncate text-foreground">{plan.name} plan</span>
                 <span className="text-muted-foreground">{monthlyPercent}%</span>
               </div>
               <div aria-hidden="true" className="my-2 h-1 overflow-hidden rounded-full bg-muted">
@@ -427,7 +427,7 @@ export function V2Shell() {
                   style={{ width: `${String(Math.min(monthlyPercent, 100))}%` }}
                 />
               </div>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-muted-foreground">
                 {usage.month.toLocaleString()} / {usage.monthlyLimit.toLocaleString()} checks this
                 month
               </p>
@@ -442,23 +442,23 @@ export function V2Shell() {
               type="button"
               aria-label="Account"
               variant="ghost"
-              className="workspace-sidebar-account h-9 w-full justify-start gap-2.5 px-0 text-left hover:bg-sidebar-accent"
+              className="workspace-sidebar-account h-10 w-full justify-start gap-2.5 px-1.5 text-left hover:bg-background"
               disabled={action.busy}
             >
               <span
-                className="grid size-8 shrink-0 place-items-center rounded-full bg-sidebar-accent text-xs font-semibold"
+                className="text-meta grid size-7 shrink-0 place-items-center rounded-full bg-surface-hover text-text-secondary"
                 aria-hidden="true"
               >
                 {email ? email.slice(0, 2).toUpperCase() : <UserRound className="size-4" />}
               </span>
               <span className="min-w-0 flex-1">
                 {email && (
-                  <span className="block truncate text-xs" title={email}>
+                  <span className="text-meta block truncate text-foreground" title={email}>
                     {email}
                   </span>
                 )}
                 <span
-                  className={email ? 'block text-[11px] text-muted-foreground' : 'block text-sm'}
+                  className={email ? 'text-meta block text-muted-foreground' : 'text-nav block'}
                 >
                   Account
                 </span>
@@ -470,10 +470,10 @@ export function V2Shell() {
             side="top"
             align="start"
             sideOffset={8}
-            className="z-[60] min-w-[var(--radix-dropdown-menu-trigger-width)] rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-lg"
+            className="z-[60] min-w-[var(--radix-dropdown-menu-trigger-width)] rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-sm"
           >
             <DropdownMenu.Item
-              className="flex min-h-10 cursor-default items-center gap-2.5 rounded-sm px-2.5 outline-none data-[highlighted]:bg-muted"
+              className="flex min-h-10 cursor-default items-center gap-2.5 rounded-md px-2.5 outline-none data-[highlighted]:bg-surface-hover"
               onSelect={() => void signOut()}
             >
               <LogOut className="size-4" aria-hidden="true" />
@@ -518,7 +518,7 @@ export function V2Shell() {
                 className="w-11 justify-center px-0 text-muted-foreground sm:w-9 lg:w-auto lg:px-2.5"
                 ariaLabel="Help & feedback"
               >
-                <CircleHelp className="size-[18px]" aria-hidden="true" />
+                <CircleHelp className="size-4" aria-hidden="true" />
                 <span className="hidden lg:inline">Help &amp; feedback</span>
               </FeedbackButton>
             </div>
@@ -534,7 +534,7 @@ export function V2Shell() {
             {sidebar}
           </aside>
         )}
-        <DialogContent className="workspace-theme inset-y-0 left-0 top-0 flex h-svh w-72 max-w-[calc(100%-3rem)] translate-x-0 translate-y-0 flex-col gap-5 rounded-none bg-[var(--shell)] p-4 text-foreground sm:max-w-72">
+        <DialogContent className="workspace-theme inset-y-0 left-0 top-0 flex h-svh w-72 max-w-[calc(100%-3rem)] translate-x-0 translate-y-0 flex-col gap-5 rounded-none border-r bg-sidebar p-4 text-foreground sm:max-w-72">
           <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
           <DialogDescription className="sr-only">
             Navigate your CiteScout workspace.
@@ -548,12 +548,12 @@ export function V2Shell() {
               id="main"
               ref={main}
               tabIndex={-1}
-              className="mx-auto max-w-[1440px] space-y-4 px-4 py-5 outline-none sm:px-6 sm:py-6"
+              className="mx-auto max-w-[1440px] space-y-4 p-4 outline-none md:p-6"
             >
               {fixture.requested && (
                 <div
                   role="status"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+                  className="text-meta flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-warning"
                 >
                   <span className="font-medium">
                     Fixture workspace — synthetic data · no provider calls
@@ -562,7 +562,7 @@ export function V2Shell() {
                     Exit fixture
                   </Button>
                   {!fixture.enabled && (
-                    <span className="w-full text-xs">
+                    <span className="w-full">
                       This local fixture is unavailable in this environment. Live requests remain
                       blocked.
                     </span>
@@ -570,7 +570,10 @@ export function V2Shell() {
                 </div>
               )}
               {resource.error && (
-                <div className="flex items-center gap-3 text-sm" role="status">
+                <div
+                  className="text-body flex items-center gap-3 text-text-secondary"
+                  role="status"
+                >
                   Showing the last loaded workspace.
                   <Button size="sm" variant="outline" onClick={() => void resource.reload()}>
                     Retry

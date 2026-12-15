@@ -301,7 +301,7 @@ body:has(.workspace-theme) {
 }
 
 .workspace-shell {
-  --workspace-topbar-height: 56px;
+  --workspace-topbar-height: 48px;
   background: var(--shell);
 }
 
@@ -330,15 +330,11 @@ body:has(.workspace-theme) {
   min-width: 0;
 }
 .workspace-topbar-tools button:is(:hover, [data-state='open']) {
-  background-color: var(--sidebar-accent);
+  background-color: var(--surface-hover);
 }
 .workspace-theme .workspace-topbar-tools button[data-variant='outline']:not(:hover) {
   border-color: var(--border);
-  background: color-mix(in srgb, var(--card) 38%, var(--shell));
-}
-.workspace-sidebar-project {
-  background-color: color-mix(in srgb, var(--card) 32%, var(--shell));
-  border-color: var(--border);
+  background: var(--background);
 }
 .workspace-panel {
   /* Content is the card surface (#fff); header and side nav share --shell. */
@@ -349,7 +345,7 @@ body:has(.workspace-theme) {
 }
 .workspace-nav-link[data-selected='true'] {
   background-color: var(--sidebar-selected);
-  color: var(--foreground);
+  color: var(--accent-foreground);
   font-weight: 500;
 }
 
@@ -642,18 +638,13 @@ body:has([data-guide-target='/app/playbook']) .workspace-nav-link[href='/app/pla
   letter-spacing: -0.025em;
 }
 
+/* Every app page title uses the text-page-title scale (24/32, 600, -0.02em). */
 .workspace-theme h1 {
   font-family: 'Switzer', ui-sans-serif, system-ui, sans-serif;
-  font-size: 1.5rem;
-  font-weight: 600;
-  letter-spacing: -0.035em;
-  line-height: 1.2;
-}
-
-@media (min-width: 640px) {
-  .workspace-theme h1 {
-    font-size: 1.75rem;
-  }
+  font-size: var(--text-page-title);
+  font-weight: var(--text-page-title--font-weight);
+  letter-spacing: var(--text-page-title--letter-spacing);
+  line-height: var(--text-page-title--line-height);
 }
 
 .workspace-theme :is(h2, h3) {
@@ -684,15 +675,20 @@ body:has([data-guide-target='/app/playbook']) .workspace-nav-link[href='/app/pla
   margin-bottom: -1px;
   border-bottom: 2px solid transparent;
   padding: 0.5rem 0.125rem;
-  color: var(--muted-foreground);
+  color: var(--text-secondary);
   font-weight: 500;
 }
 .workspace-tabs a:hover {
   color: var(--foreground);
 }
+.workspace-tabs a:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: calc(var(--radius) - 4px);
+}
 .workspace-tabs a:is([aria-current='page'], [aria-current='location']) {
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--accent-foreground);
 }
 .workspace-theme svg.lucide {
   stroke-width: 1.75;
@@ -802,8 +798,7 @@ body:has([data-guide-target='/app/playbook']) .workspace-nav-link[href='/app/pla
 }
 
 .setup-overlay {
-  backdrop-filter: blur(8px);
-  background: rgb(20 27 42 / 34%);
+  background: rgb(17 24 39 / 40%);
 }
 
 .setup-dialog {
