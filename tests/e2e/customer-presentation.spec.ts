@@ -328,7 +328,7 @@ test('workspace and public pages keep consistent local fonts, including portals'
   await page.goto('/app/settings');
   const heading = page.getByRole('heading', { name: 'Settings', exact: true });
   await expect(heading).toHaveCSS('font-family', /Switzer/);
-  await expect(heading).toHaveCSS('font-weight', '650');
+  await expect(heading).toHaveCSS('font-weight', '600');
   expect(
     await page.evaluate(async () => {
       const faces = await Promise.all([

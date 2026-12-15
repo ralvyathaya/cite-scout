@@ -282,7 +282,7 @@ test('the outer workspace header aligns with the brand and sidebar selection sta
   expect(brand.y + brand.height / 2).toBeCloseTo(control.y + control.height / 2, 0);
   expect(panel.y).toBeGreaterThan(control.y + control.height);
   const current = sidebar.getByRole('link', { name: 'Overview' });
-  await expect(current).toHaveCSS('background-color', 'rgb(223, 229, 236)');
+  await expect(current).toHaveCSS('background-color', 'rgb(239, 245, 255)');
   await expect(current).toHaveCSS('box-shadow', 'none');
   await collapse.click();
   const expand = sidebar.getByRole('button', { name: 'Expand sidebar' });
