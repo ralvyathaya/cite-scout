@@ -31,7 +31,6 @@ import { api, useResource } from './api';
 import { marketTag, promptMarketId, type ProjectMarketsPayload } from './project-markets';
 import { GeoMonitor } from './GeoWorkspace';
 import { WorkspaceHeading } from './WorkspaceHeading';
-import { MonitoringNavigation } from './MonitoringNavigation';
 import { ActiveFilters, ChoiceButtons, ChoiceList, WorkspaceModal } from './WorkspaceControls';
 import type { WorkspaceContext } from './Workspace';
 import {
@@ -1122,7 +1121,6 @@ export function PromptWorkspace({
           compact
           heading={<WorkspaceHeading title="Prompts" />}
           promptActions={actions}
-          navigation={<MonitoringNavigation />}
           monitoringSettings={settings}
           dataError={dataError}
           retryData={retryPromptData}
@@ -1140,7 +1138,6 @@ export function PromptWorkspace({
             {actions}
             {legacyMonitor}
           </WorkspaceHeading>
-          <MonitoringNavigation />
           {dataError && (
             <div className="flex flex-wrap items-center gap-2 text-body text-danger">
               <p role="alert">{dataError.message}</p>
