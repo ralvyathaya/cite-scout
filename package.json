@@ -12,6 +12,7 @@
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "test:e2e": "playwright test",
+    "snap:app": "playwright test --config playwright.visual.config.ts",
     "typecheck": "tsc -b --pretty false",
     "check:v2": "tsx tests/integration/check-v2.ts",
     "lint": "eslint . --max-warnings 0",
