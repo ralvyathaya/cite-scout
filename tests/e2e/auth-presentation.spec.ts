@@ -138,7 +138,10 @@ test('email sign-in still requires verification and blocks an expired token', as
   await page.addInitScript(() => {
     window.turnstile = {
       render(container, options) {
-        container.style.width = options.size === 'compact' ? '150px' : '300px';
+        container.dataset.size = options.size;
+        container.dataset.theme = options.theme;
+        container.style.width = options.size === 'flexible' ? '100%' : '150px';
+        if (options.size === 'flexible') container.style.minWidth = '300px';
         const verify = document.createElement('button');
         verify.type = 'button';
         verify.textContent = 'Complete synthetic verification';
@@ -149,7 +152,10 @@ test('email sign-in still requires verification and blocks an expired token', as
         expire.type = 'button';
         expire.textContent = 'Expire synthetic verification';
         expire.addEventListener('click', options['expired-callback']);
-        container.append(verify, expire);
+        const frameContent = document.createElement('div');
+        frameContent.style.lineHeight = 'normal';
+        frameContent.append(verify, expire);
+        container.append(frameContent);
         return 'synthetic-widget';
       },
     };
@@ -174,9 +180,28 @@ test('email sign-in still requires verification and blocks an expired token', as
   const submit = page.getByRole('button', { name: 'Email my secure link', exact: true });
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
   await expect(submit).toBeDisabled();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
-    true,
-  );
+  const widget = page.locator('.auth-verification');
+  const email = page.getByLabel('Work email', { exact: true });
+  await expect(widget).toHaveAttribute('data-size', 'flexible');
+  await expect(widget).toHaveAttribute('data-theme', 'light');
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 720 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    const [field, verification, button] = await Promise.all([
+      email.boundingBox(),
+      widget.boundingBox(),
+      submit.boundingBox(),
+    ]);
+    if (!field || !verification || !button) throw new Error('Expected visible sign-in controls');
+    expect(field.width).toBeLessThanOrEqual(380);
+    expect(verification.x).toBeCloseTo(field.x, 0);
+    expect(verification.width).toBeCloseTo(field.width, 0);
+    expect(button.x).toBeCloseTo(field.x, 0);
+    expect(button.width).toBeCloseTo(field.width, 0);
+  }
+  await page.setViewportSize({ width: 320, height: 720 });
   await page.getByRole('button', { name: 'Complete synthetic verification' }).click();
   await expect(submit).toBeEnabled();
   await page.getByRole('button', { name: 'Expire synthetic verification' }).click();
@@ -192,6 +217,12 @@ test('email sign-in still requires verification and blocks an expired token', as
       callbackURL: '/app/overview',
     },
   ]);
+
+  await page.setViewportSize({ width: 280, height: 720 });
+  await page.goto('/login?mode=signup');
+  await expect(widget).toHaveAttribute('data-size', 'compact');
+  await expect(submit).toBeDisabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test('unavailable sign-in configuration is readable at 320px and cannot submit', async ({
