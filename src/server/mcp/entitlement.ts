@@ -7,11 +7,7 @@ export interface McpEntitlement {
   reasons: string[];
 }
 
-/**
- * The ONE place MCP asks "may this user use the MCP tools?". Today it wraps the Lemon Squeezy
- * based paidAccess/userPlan. When billing moves to Dodo, change only this function.
- * v1 rule: paid only.
- */
+/** MCP uses the same paid-access and plan rules as the dashboard. */
 export async function mcpEntitlement(
   env: CloudflareBindings,
   userId: string,

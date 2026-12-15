@@ -45,7 +45,8 @@ describe('MCP personal access tokens', () => {
       tokenId: summary.id,
       scopes: ['read'],
     });
-    expect(await verifyMcpToken(env.DB, `${token.slice(0, -1)}0`)).toBeNull();
+    const wrongToken = `${token.slice(0, -1)}${token.endsWith('0') ? '1' : '0'}`;
+    expect(await verifyMcpToken(env.DB, wrongToken)).toBeNull();
     expect(await verifyMcpToken(env.DB, 'not-a-token')).toBeNull();
     expect(await verifyMcpToken(env.DB, '')).toBeNull();
     expect(await revokeMcpToken(env.DB, userId, summary.id)).toBe(true);
