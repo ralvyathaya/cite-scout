@@ -20,7 +20,7 @@ One TypeScript repository and one Cloudflare Worker deployment:
 - Better Auth magic links, Resend, and Turnstile
 - Perplexity Agent API behind `ObservationProvider`
 - Optional native DataForSEO task collectors; Clef Flash through Workers AI, explicit Clef alternative and optional Jev classifier
-- Lemon Squeezy hosted checkout, signed webhooks, and Customer Portal
+- Hosted checkout, signed webhooks, and customer portals for Dodo Payments and Lemon Squeezy
 - Five-minute Cron Trigger for bounded scheduling, saved-task polling and processing
 - Vitest, Cloudflare Vitest plugin, and Playwright
 
@@ -176,7 +176,19 @@ does not save/replace a project or start checks; **Start again** resets the form
 Both the UI and suggestions endpoint restrict review mode to the active staging owner.
 See [suggestion methodology, limits and AI change review](docs/validation/2026-10-17-onboarding-suggestions.md).
 
-## Lemon Squeezy setup
+## Dodo Payments setup
+
+1. In Dodo test mode, create recurring USD products for the [plans you intend to sell](src/shared/plans.ts). Match the listed price and billing interval. Use zero trial days and no product-level discounts or purchasing power parity.
+2. Set `DODO_PAYMENTS_TEST_MODE=true`, `DODO_PAYMENTS_BRAND_ID`, and `DODO_PAYMENTS_BUSINESS_ID`. Add `DODO_PAYMENTS_PRODUCTS` as a JSON string, such as `{"test":{"starter":{"month":"pdt_TEST_STARTER_MONTH","year":"pdt_TEST_STARTER_YEAR"}}}`. Only mapped options are available for new checkout.
+3. Store `DODO_PAYMENTS_API_KEY` and `DODO_PAYMENTS_WEBHOOK_KEY` as Worker secrets. Register `POST https://YOUR_APP/api/webhooks/dodo` in that Dodo environment. Enable `subscription.active`, `subscription.updated`, `subscription.renewed`, `subscription.on_hold`, `subscription.paused`, `subscription.unpaused`, `subscription.plan_changed`, `subscription.cancelled`, `subscription.failed`, `subscription.expired`, `payment.succeeded`, and `refund.succeeded`. Enable `subscription.past_due` if it is available for the account.
+4. Apply the D1 migration before deploying the Worker. Staging requires test mode. On the existing staging Access application, open **Destinations → Manage public paths** and add the exact pattern `/api/webhooks/dodo`. An exact-path Bypass application paired with an owner-only rule for `/api/webhooks/dodo/*` also works. Keep the existing Lemon Squeezy callback and secrets on environments that still serve legacy accounts.
+5. Select `BILLING_PROVIDER=dodo` and enable `BILLING_PLANS_ENABLED` for test checkout. Verify payment, webhook delivery, monitoring access, and the customer portal before switching production to the live Dodo credentials and `live` product map. Keep the provider keys and product IDs separate across environments.
+
+Checkout redirects only show confirmation in progress. Verified subscription state controls monitoring access. Existing subscribers continue to use their original provider. Review the [Lemon Squeezy transition schedule](https://docs.lemonsqueezy.com/migration) before planning their cutover.
+
+See the [Dodo checkout API](https://docs.dodopayments.com/api-reference/checkout-sessions/create) and [Dodo webhook events](https://docs.dodopayments.com/developer-resources/webhooks/intents/webhook-events-guide).
+
+## Legacy Lemon Squeezy setup
 
 1. Activate a Lemon Squeezy store and choose test mode.
 2. Create one recurring product variant at **$19 USD/month**, with no Lemon Squeezy free trial.
@@ -195,7 +207,7 @@ Portal URLs are fetched on demand and never persisted because they expire.
 
 ## Billing reconciliation
 
-Use the operator-protected reconciliation endpoint with `Authorization: Bearer $OPERATOR_SECRET` and either an internal user ID or Lemon Squeezy subscription ID. It retrieves current provider state, validates configured IDs/mode, and will not reassign ownership. Normal users cannot access it.
+Use the operator-protected reconciliation endpoint with `Authorization: Bearer $OPERATOR_SECRET` and either an internal user ID or provider subscription ID. It retrieves current state from the subscription's provider and validates the configured IDs, mode, and ownership.
 
 ## Cost controls
 

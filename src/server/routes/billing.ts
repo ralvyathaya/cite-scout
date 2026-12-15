@@ -7,6 +7,7 @@ import { recordPayment } from '../v2/payments';
 import { billingWebhookReceipts, subscriptions } from '../../db/schema';
 import { getEntitlement } from '../../domain/entitlements';
 import { safeRedirect } from '../../domain/redirects';
+import { signCheckoutIntent } from '../../integrations/dodo/signature';
 import { LemonSqueezyClient } from '../../integrations/lemonsqueezy/client';
 import {
   lemonWebhookSchema,
@@ -21,7 +22,19 @@ import {
   syncSubscription,
   validateSubscription,
 } from '../billing-sync';
-import { billingCatalogConfigured, billingVariantId, subscriptionPlan } from '../billing-plans';
+import {
+  billingCatalogConfigured,
+  billingVariantId,
+  dodoPlanProducts,
+  subscriptionPlan,
+} from '../billing-plans';
+import {
+  dodoClient,
+  dodoConfigured,
+  dodoPortalCustomer,
+  previousSubscriptionState,
+  verifyDodoCheckoutProduct,
+} from '../dodo-billing';
 import { readJson, requireSession } from '../http';
 
 export const billingRoutes = new Hono<{ Bindings: CloudflareBindings }>();
@@ -38,11 +51,17 @@ billingRoutes.get('/status', async (c) => {
     .get();
   const config = getConfig(c.env);
   const plan = subscriptionPlan(config, subscription ?? null);
-  const configured = billingConfigured(c.env);
+  const dodo = config.BILLING_PROVIDER === 'dodo';
+  const configured = dodo ? dodoConfigured(c.env) : billingConfigured(c.env);
   const plansEnabled = config.BILLING_PLANS_ENABLED === 'true';
+  const products = dodo ? dodoPlanProducts(config) : {};
   const ready =
     configured &&
-    (plansEnabled ? billingCatalogConfigured(config) : Boolean(config.LEMON_SQUEEZY_VARIANT_ID));
+    (dodo
+      ? plansEnabled
+      : plansEnabled
+        ? billingCatalogConfigured(config)
+        : Boolean(config.LEMON_SQUEEZY_VARIANT_ID));
   const checkoutAvailable = ready && (!subscription || subscriptionEnded(subscription));
   const now = new Date();
   return c.json({
@@ -54,7 +73,8 @@ billingRoutes.get('/status', async (c) => {
         (['month', 'year'] as const).map((interval) => ({
           planId: value.id,
           interval,
-          available: plansEnabled && checkoutAvailable,
+          available:
+            plansEnabled && checkoutAvailable && (!dodo || Boolean(products[value.id]?.[interval])),
         })),
       ),
       allowance: plan
@@ -65,7 +85,11 @@ billingRoutes.get('/status', async (c) => {
           }
         : null,
       checkoutAvailable,
-      portalAvailable: configured && Boolean(plan),
+      portalAvailable:
+        Boolean(plan) &&
+        (subscription?.billingProvider === 'dodo'
+          ? dodoConfigured(c.env)
+          : billingConfigured(c.env)),
       availabilityMessage: ready
         ? null
         : 'Billing is not available yet. Contact support@cite-scout.com for help.',
@@ -83,7 +107,12 @@ billingRoutes.post('/checkout', async (c) => {
   if (!session)
     return c.json({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' } }, 401);
   const plansEnabled = config.BILLING_PLANS_ENABLED === 'true';
-  if (!billingConfigured(c.env) || (plansEnabled && !billingCatalogConfigured(config)))
+  const dodo = config.BILLING_PROVIDER === 'dodo';
+  if (
+    dodo
+      ? !plansEnabled || !dodoConfigured(c.env)
+      : !billingConfigured(c.env) || (plansEnabled && !billingCatalogConfigured(config))
+  )
     return c.json(
       {
         error: {
@@ -117,7 +146,9 @@ billingRoutes.post('/checkout', async (c) => {
     );
   const variantId =
     plansEnabled && selection.success
-      ? billingVariantId(config, selection.data)
+      ? dodo
+        ? dodoPlanProducts(config)[selection.data.planId]?.[selection.data.interval]
+        : billingVariantId(config, selection.data)
       : config.LEMON_SQUEEZY_VARIANT_ID;
   if (!variantId)
     return c.json(
@@ -140,6 +171,43 @@ billingRoutes.post('/checkout', async (c) => {
       },
       409,
     );
+  const redirectUrl = safeRedirect('/app/billing?checkout=complete', c.env.APP_URL);
+  if (dodo) {
+    try {
+      if (current && !subscriptionEnded(await previousSubscriptionState(c.env, current)))
+        return c.json(
+          {
+            error: {
+              code: 'ALREADY_SUBSCRIBED',
+              message: 'Manage your existing subscription in the billing portal.',
+            },
+          },
+          409,
+        );
+      const client = dodoClient(c.env);
+      await verifyDodoCheckoutProduct(c.env, client, variantId);
+      const proof = await signCheckoutIntent(c.env.BETTER_AUTH_SECRET, [
+        session.user.id,
+        variantId,
+        config.DODO_PAYMENTS_BRAND_ID,
+        config.DODO_PAYMENTS_TEST_MODE === 'true',
+      ]);
+      const url = await client.createCheckout({
+        productId: variantId,
+        email: session.user.email,
+        returnUrl: redirectUrl,
+        metadata: { citescout_user_id: session.user.id, citescout_checkout_proof: proof },
+      });
+      return c.json({ data: { url } });
+    } catch {
+      return c.json(
+        {
+          error: { code: 'CHECKOUT_UNAVAILABLE', message: 'Checkout is temporarily unavailable.' },
+        },
+        502,
+      );
+    }
+  }
   const client = new LemonSqueezyClient(c.env.LEMON_SQUEEZY_API_KEY);
   const url = await client.createCheckout({
     storeId: c.env.LEMON_SQUEEZY_STORE_ID,
@@ -147,7 +215,7 @@ billingRoutes.post('/checkout', async (c) => {
     email: session.user.email,
     userId: session.user.id,
     testMode: config.LEMON_SQUEEZY_TEST_MODE === 'true',
-    redirectUrl: safeRedirect('/app/billing?checkout=complete', c.env.APP_URL),
+    redirectUrl,
   });
   return c.json({ data: { url } });
 });
@@ -157,11 +225,6 @@ billingRoutes.post('/portal', async (c) => {
   const session = await requireSession(c, createAuth(c.env));
   if (!session)
     return c.json({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' } }, 401);
-  if (!billingConfigured(c.env))
-    return c.json(
-      { error: { code: 'BILLING_UNAVAILABLE', message: 'Billing is not available yet.' } },
-      503,
-    );
   const db = drizzle(c.env.DB);
   const owned = await db
     .select()
@@ -173,6 +236,31 @@ billingRoutes.post('/portal', async (c) => {
       { error: { code: 'NO_SUBSCRIPTION', message: 'No subscription is linked to this account.' } },
       404,
     );
+  if (owned.billingProvider === 'dodo' ? !dodoConfigured(c.env) : !billingConfigured(c.env))
+    return c.json(
+      { error: { code: 'BILLING_UNAVAILABLE', message: 'Billing is not available yet.' } },
+      503,
+    );
+  if (owned.billingProvider === 'dodo') {
+    try {
+      const customerId = await dodoPortalCustomer(c.env, owned);
+      const url = await dodoClient(c.env).createPortal(
+        customerId,
+        safeRedirect('/app/billing', c.env.APP_URL),
+      );
+      return c.json({ data: { url } });
+    } catch {
+      return c.json(
+        {
+          error: {
+            code: 'PORTAL_UNAVAILABLE',
+            message: 'Billing portal is temporarily unavailable.',
+          },
+        },
+        502,
+      );
+    }
+  }
   const fresh = await new LemonSqueezyClient(c.env.LEMON_SQUEEZY_API_KEY).getSubscription(
     owned.lemonSqueezySubscriptionId,
   );

@@ -170,6 +170,9 @@ export const subscriptions = sqliteTable(
     userId: text('user_id')
       .notNull()
       .references(() => users.id),
+    billingProvider: text('billing_provider', { enum: ['lemonsqueezy', 'dodo'] })
+      .notNull()
+      .default('lemonsqueezy'),
     lemonSqueezySubscriptionId: text('lemon_squeezy_subscription_id').notNull().unique(),
     lemonSqueezyCustomerId: text('lemon_squeezy_customer_id').notNull(),
     lemonSqueezyOrderId: text('lemon_squeezy_order_id'),

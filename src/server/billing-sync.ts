@@ -47,14 +47,18 @@ export function retirementStatement(
   binding: D1Database,
   id: string,
   now: Date,
+  provider: 'lemonsqueezy' | 'dodo' = 'lemonsqueezy',
 ): D1PreparedStatement {
   return binding
     .prepare(
       `INSERT OR IGNORE INTO billing_webhook_receipts
     (fingerprint,provider,event_name,resource_type,resource_id,received_at,processed_at)
-    VALUES (?,'lemonsqueezy','subscription_retired','subscriptions',?,?,?)`,
+    VALUES (?,?,'subscription_retired','subscriptions',?,?,?)`,
     )
-    .bind(`retired:${id}`, id, now.getTime(), now.getTime());
+    .bind(retiredFingerprint(provider, id), provider, id, now.getTime(), now.getTime());
+}
+export function retiredFingerprint(provider: 'lemonsqueezy' | 'dodo', id: string) {
+  return provider === 'dodo' ? `retired:dodo:${id}` : `retired:${id}`;
 }
 interface Receipt {
   fingerprint: string;
@@ -97,7 +101,12 @@ export async function syncSubscription(
   const existing = await db
     .select()
     .from(subscriptions)
-    .where(eq(subscriptions.lemonSqueezySubscriptionId, id))
+    .where(
+      and(
+        eq(subscriptions.billingProvider, 'lemonsqueezy'),
+        eq(subscriptions.lemonSqueezySubscriptionId, id),
+      ),
+    )
     .get();
   if (existing && ownerId && existing.userId !== ownerId) throw new Error('BILLING_OWNER_MISMATCH');
   const userId = existing?.userId ?? ownerId;
@@ -124,6 +133,8 @@ export async function syncSubscription(
   const current =
     existing ??
     (await db.select().from(subscriptions).where(eq(subscriptions.userId, userId)).get());
+  if (current && current.billingProvider !== 'lemonsqueezy')
+    throw new Error('SUBSCRIPTION_REPLACEMENT_REFUSED');
   if (current && current.lemonSqueezySubscriptionId !== id) {
     const seen = await db
       .select()
@@ -183,6 +194,7 @@ export async function syncSubscription(
           and(
             eq(subscriptions.id, current.id),
             eq(subscriptions.userId, userId),
+            eq(subscriptions.billingProvider, 'lemonsqueezy'),
             eq(subscriptions.lemonSqueezySubscriptionId, current.lemonSqueezySubscriptionId),
             unchanged
               ? sql`(${subscriptions.providerUpdatedAt} IS NULL OR ${subscriptions.providerUpdatedAt} < ${values.providerUpdatedAt.getTime()})`

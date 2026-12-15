@@ -45,7 +45,9 @@ catch (error) { console.error(error.message); process.exitCode = 1; }`;
   return spawnSync(process.execPath, ['--input-type=module', '-e', program], { encoding: 'utf8' });
 }
 
-function checkRemoteAccess(response: string, requireWebhook = false) {
+type RequiredProvider = 'lemonsqueezy' | 'dodo' | null;
+
+function checkRemoteAccess(response: string, requiredProvider: RequiredProvider = null) {
   const program = `import { verifyAccess } from './scripts/check-staging.mjs';
 globalThis.fetch = async (url) => { ${response} };
 try { await verifyAccess({
@@ -53,7 +55,7 @@ try { await verifyAccess({
   STAGING_ACCESS_APPLICATION_ID: 'b'.repeat(36),
   STAGING_ACCESS_READ_TOKEN: 'test-only-token',
   STAGING_ACCESS_OWNER_EMAIL: 'owner@example.com',
-}, ${String(requireWebhook)}); } catch (error) { console.error(error.message); process.exitCode = 1; }`;
+}, ${JSON.stringify(requiredProvider)}); } catch (error) { console.error(error.message); process.exitCode = 1; }`;
   return spawnSync(process.execPath, ['--input-type=module', '-e', program], { encoding: 'utf8' });
 }
 
@@ -64,8 +66,19 @@ catch (error) { console.error(error.message); process.exitCode = 1; }`;
   return spawnSync(process.execPath, ['--input-type=module', '-e', program], { encoding: 'utf8' });
 }
 
-function remoteTopology(extras: object[], webhookPolicies?: object[], requireWebhook = true) {
-  const root = { id: 'b'.repeat(36), type: 'self_hosted', domain: 'staging.cite-scout.com' };
+function remoteTopology(
+  extras: object[],
+  webhookPolicies?: object[],
+  requiredProvider: RequiredProvider = 'lemonsqueezy',
+  overrides?: object[],
+) {
+  const domain = 'staging.cite-scout.com';
+  const root = {
+    id: 'b'.repeat(36),
+    type: 'self_hosted',
+    domain,
+    ...(overrides ? { destinations: [{ type: 'public', uri: domain, overrides }] } : {}),
+  };
   const ownerPolicies = [
     { decision: 'allow', include: [{ email: { email: 'owner@example.com' } }] },
   ];
@@ -77,7 +90,7 @@ function remoteTopology(extras: object[], webhookPolicies?: object[], requireWeb
       : url.endsWith('?per_page=1000') ? apps : root;
     return Response.json({ success: true, result });
   `,
-    requireWebhook,
+    requiredProvider,
   );
 }
 
@@ -288,11 +301,78 @@ describe('staging deployment guard', () => {
   });
 
   it('rejects extra overlapping Access apps and requires a callback before enabling checkout', () => {
-    expect(remoteTopology([], undefined, false).status).toBe(0);
+    expect(remoteTopology([], undefined, null).status).toBe(0);
     expect(remoteTopology([]).stderr).toContain('STAGING_WEBHOOK_ACCESS_REQUIRED');
     expect(
       remoteTopology([{ id: 'c'.repeat(36), domain: 'staging.cite-scout.com/api/*' }]).stderr,
     ).toContain('STAGING_ACCESS_OVERLAPPING_APPLICATION_REQUIRES_REVIEW');
+  });
+
+  it('requires the selected Dodo callback and keeps its child paths owner-only', () => {
+    const webhook = {
+      id: 'c'.repeat(36),
+      type: 'self_hosted',
+      domain: 'staging.cite-scout.com/api/webhooks/dodo',
+    };
+    const children = { id: 'd'.repeat(36), type: 'self_hosted', domain: `${webhook.domain}/*` };
+    expect(remoteTopology([webhook, children], undefined, 'dodo').status).toBe(0);
+    expect(remoteTopology([webhook, children]).stderr).toContain('STAGING_WEBHOOK_ACCESS_REQUIRED');
+    expect(remoteTopology([webhook], undefined, 'dodo').stderr).toContain(
+      'STAGING_WEBHOOK_CHILDREN_OWNER_REQUIRED',
+    );
+  });
+
+  const dodoOverride = { behavior: 'public', path_pattern: '/api/webhooks/dodo' };
+
+  it('accepts a single exact Dodo path override on the existing owner-only app', () => {
+    const overrides = [dodoOverride];
+    expect(remoteTopology([], undefined, 'dodo', overrides).status).toBe(0);
+    expect(remoteTopology([], undefined, 'lemonsqueezy', overrides).stderr).toContain(
+      'STAGING_WEBHOOK_ACCESS_REQUIRED',
+    );
+  });
+
+  it('checks the staging destination with a Dodo override when the legacy domain is absent', () => {
+    expect(
+      checkAccess(
+        {
+          type: 'self_hosted',
+          destinations: [
+            { type: 'public', uri: 'staging.cite-scout.com', overrides: [dodoOverride] },
+          ],
+        },
+        [{ decision: 'allow', include: [{ email: { email: 'owner@example.com' } }] }],
+      ).status,
+    ).toBe(0);
+  });
+
+  it.each([
+    [{ behavior: 'public', path_pattern: '/*' }],
+    [{ behavior: 'public', path_pattern: '/api/webhooks/dodo/*' }],
+    [{ behavior: 'public', path_pattern: '/api/webhooks/dodo/' }],
+    [dodoOverride, { behavior: 'public', path_pattern: '/app' }],
+  ])('rejects any other public path override on the owner-only app', (...overrides) => {
+    expect(remoteTopology([], undefined, 'dodo', overrides).stderr).toContain(
+      'STAGING_ACCESS_MUST_PROTECT_ENTIRE_HOSTNAME',
+    );
+  });
+
+  it('rejects a public path override on a child Access app', () => {
+    const children = {
+      id: 'd'.repeat(36),
+      type: 'self_hosted',
+      domain: 'staging.cite-scout.com/api/webhooks/dodo/*',
+      destinations: [
+        {
+          type: 'public',
+          uri: 'staging.cite-scout.com/api/webhooks/dodo/*',
+          overrides: [{ behavior: 'public', path_pattern: '/api/webhooks/dodo/*' }],
+        },
+      ],
+    };
+    expect(remoteTopology([children], undefined, 'dodo', [dodoOverride]).stderr).toContain(
+      'STAGING_ACCESS_MUST_PROTECT_ENTIRE_HOSTNAME',
+    );
   });
 
   it.each([
