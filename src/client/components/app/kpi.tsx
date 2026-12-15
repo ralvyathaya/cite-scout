@@ -77,6 +77,16 @@ function Kpi({
   );
 }
 
+/** A "value / total" KPI value: the total is shown smaller and muted next to the value. */
+function KpiRatio({ value, total }: { value: React.ReactNode; total: React.ReactNode }) {
+  return (
+    <>
+      {value}
+      <span className="text-section-title font-normal text-muted-foreground"> / {total}</span>
+    </>
+  );
+}
+
 export interface KpiStripProps extends React.ComponentProps<'dl'> {
   children: React.ReactNode;
 }
@@ -97,4 +107,4 @@ function KpiStrip({ className, children, ...props }: KpiStripProps) {
   );
 }
 
-export { Kpi, KpiStrip };
+export { Kpi, KpiRatio, KpiStrip };
