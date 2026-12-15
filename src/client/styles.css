@@ -626,9 +626,8 @@ body:has(.workspace-form-actions) .workspace-guide-dock {
 body:has([data-guide-target='/app/questions']) .workspace-nav-link[href='/app/questions'],
 body:has([data-guide-target='/app/sources']) .workspace-nav-link[href='/app/sources'],
 body:has([data-guide-target='/app/playbook']) .workspace-nav-link[href='/app/playbook'] {
-  background: var(--accent);
-  color: var(--primary);
-  box-shadow: inset 0 0 0 2px var(--primary);
+  background: var(--surface-selected);
+  color: var(--accent-foreground);
 }
 
 .font-display {
@@ -660,7 +659,7 @@ body:has([data-guide-target='/app/playbook']) .workspace-nav-link[href='/app/pla
   color: var(--muted-foreground);
 }
 .workspace-theme tbody tr:hover {
-  background: var(--surface-hover);
+  background: var(--surface-subtle);
 }
 .workspace-tabs {
   display: flex;

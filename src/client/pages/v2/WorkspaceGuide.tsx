@@ -157,7 +157,7 @@ export function WorkspaceGuide({
         {modal ? (
           <DialogTitle>Getting started</DialogTitle>
         ) : (
-          <h2 className="text-sm font-semibold">Getting started</h2>
+          <h2 className="text-body font-semibold text-foreground">Getting started</h2>
         )}
         <div className="ml-auto flex items-center gap-1">
           <Button
@@ -201,7 +201,7 @@ export function WorkspaceGuide({
       <div className="min-h-0 overflow-y-auto overscroll-contain p-4">
         {tip && tipIndex !== null ? (
           <div className="space-y-3">
-            <p className="text-xs text-muted-foreground" role="status">
+            <p className="text-meta text-muted-foreground" role="status">
               Tip {tipIndex + 1} of {tips.length}
             </p>
             <Link
@@ -210,11 +210,11 @@ export function WorkspaceGuide({
               onClick={() => {
                 close(false, tip.to);
               }}
-              className="font-semibold text-primary underline-offset-4 hover:underline"
+              className="font-medium text-primary underline-offset-4 hover:underline"
             >
               {tip.title}
             </Link>
-            <p className="text-sm leading-relaxed">{tip.body}</p>
+            <p className="text-body text-text-secondary">{tip.body}</p>
             <div className="flex flex-wrap items-center justify-end gap-1">
               <Button variant="ghost" className="mr-auto" onClick={closeTips}>
                 Skip tips
@@ -241,7 +241,7 @@ export function WorkspaceGuide({
           </div>
         ) : (
           <>
-            <p className="text-xs text-muted-foreground">{completed} of 4 complete</p>
+            <p className="text-meta text-muted-foreground">{completed} of 4 complete</p>
             <progress
               className="workspace-guide-progress my-3 h-1.5 w-full"
               max={4}

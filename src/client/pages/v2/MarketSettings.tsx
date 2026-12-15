@@ -30,10 +30,10 @@ export function MarketSettings({ onChanged }: { onChanged?: () => void }) {
   if (!stored) {
     return (
       <section className="space-y-2 border-t pt-4" aria-labelledby="market-settings-title">
-        <h2 id="market-settings-title" className="text-base font-semibold">
+        <h2 id="market-settings-title" className="text-section-title text-foreground">
           Markets
         </h2>
-        <p className="text-sm text-muted-foreground" role={markets.error ? 'alert' : 'status'}>
+        <p className="text-body text-text-secondary" role={markets.error ? 'alert' : 'status'}>
           {markets.error ? markets.error.message : 'Loading markets.'}
         </p>
       </section>
@@ -67,10 +67,10 @@ export function MarketSettings({ onChanged }: { onChanged?: () => void }) {
 
   return (
     <section className="space-y-3 border-t pt-4" aria-labelledby="market-settings-title">
-      <h2 id="market-settings-title" className="text-base font-semibold">
+      <h2 id="market-settings-title" className="text-section-title text-foreground">
         Markets
       </h2>
-      <p className="text-sm text-muted-foreground">
+      <p className="text-body text-text-secondary">
         Each market is a country and a language. Changing markets starts a new comparison series.
       </p>
       <div className="onb-root">
@@ -83,7 +83,8 @@ export function MarketSettings({ onChanged }: { onChanged?: () => void }) {
                 key={id}
                 type="button"
                 size="sm"
-                variant={i === 0 ? 'default' : 'outline'}
+                variant="outline"
+                className="aria-pressed:bg-surface-selected aria-pressed:text-accent-foreground"
                 aria-pressed={i === 0}
                 onClick={() => {
                   setChosen(withPrimary(chosen, id));
@@ -96,7 +97,7 @@ export function MarketSettings({ onChanged }: { onChanged?: () => void }) {
         )}
       </div>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-body text-danger">
           {error}
         </p>
       )}
