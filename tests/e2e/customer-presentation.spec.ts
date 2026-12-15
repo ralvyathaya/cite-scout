@@ -216,7 +216,9 @@ test('playbook distinguishes an empty task list from unavailable tasks', async (
   await expect(page.getByText(/No tasks in this view\./)).toBeVisible();
   unavailable = true;
   await page.reload();
-  await expect(page.getByRole('alert')).toContainText('Saved tasks unavailable.');
+  await expect(page.getByRole('alert').filter({ hasText: 'Saved tasks unavailable.' })).toHaveCount(
+    1,
+  );
   await expect(page.getByText(/Tasks are unavailable right now/)).toBeVisible();
   await expect(page.getByText(/No tasks in this view\.|0 tasks in this view/)).toHaveCount(0);
   expect(mutations).toEqual([]);

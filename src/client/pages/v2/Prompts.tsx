@@ -964,7 +964,7 @@ export function PromptWorkspace({
         {!visible.length && (
           <StateBlock
             variant="empty"
-            title="No prompts in this view"
+            title="No prompts in this view."
             description="Try another filter or add a prompt."
           />
         )}
