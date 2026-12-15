@@ -348,6 +348,12 @@ body:has(.workspace-theme) {
   color: var(--accent-foreground);
   font-weight: 500;
 }
+/* With the subgroup open, the current child carries the fill; the parent keeps only its color. */
+.workspace-shell:not([data-compact-sidebar='true'])
+  .workspace-nav-section:has(+ .workspace-nav-subgroup)
+  .workspace-nav-link[data-selected='true']:not([aria-current], :hover) {
+  background-color: transparent;
+}
 
 @media (min-width: 640px) {
   .workspace-topbar-tools {
@@ -410,24 +416,26 @@ body:has(.workspace-theme) {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 18px;
+  padding: 12px 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
-  transition: border-color 150ms;
+  transition: background-color 150ms;
 }
 .workspace-answer-link:hover {
-  border-color: var(--primary);
+  background: var(--surface-subtle);
+}
+.workspace-answer-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .workspace-start {
   display: grid;
   align-items: center;
   gap: 1.5rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--card);
-  padding: clamp(1rem, 2vw, 2rem);
+  /* No outer frame: the prompt list inside is the one bordered container. */
+  padding-block: 8px;
   overflow-wrap: anywhere;
 }
 @media (min-width: 900px) {

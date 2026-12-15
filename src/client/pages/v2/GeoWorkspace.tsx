@@ -2053,7 +2053,7 @@ export function GeoOverview({
         retryData={refreshEvidence}
       >
         <div
-          className="grid grid-cols-2 gap-x-2 gap-y-3 py-1 lg:flex lg:gap-0 lg:divide-x lg:divide-border"
+          className="-mx-3 grid grid-cols-2 gap-x-2 gap-y-3 py-1 lg:mx-0 lg:flex lg:gap-0 lg:divide-x lg:divide-border"
           aria-label="Monitoring summary"
         >
           {metrics.map(({ metric, label, eligible, count }) => (
@@ -2302,7 +2302,7 @@ export function GeoOverview({
                     key={observation.id}
                     type="button"
                     aria-pressed={proof?.id === observation.id}
-                    className={`block w-full px-2 py-3 text-left text-sm ${proof?.id === observation.id ? 'bg-surface-selected' : 'hover:bg-surface-subtle'}`}
+                    className={`block w-full px-2 py-3 text-left text-sm ${proof?.id === observation.id ? 'bg-surface-selected [&_.text-muted-foreground]:text-text-secondary' : 'hover:bg-surface-subtle'}`}
                     onClick={() => {
                       setSelected(observation.id);
                     }}
@@ -2503,7 +2503,7 @@ export function GeoObservations() {
                     {answers.map((observation) => (
                       <tr
                         key={observation.id}
-                        className={`border-t align-top ${preview?.id === observation.id ? 'xl:bg-surface-selected' : 'hover:bg-surface-subtle'}`}
+                        className={`border-t align-top ${preview?.id === observation.id ? 'xl:bg-surface-selected xl:[&_.text-muted-foreground]:text-text-secondary' : 'hover:bg-surface-subtle'}`}
                       >
                         <td className="px-3 py-2.5">
                           <div className="answer-preview line-clamp-2 break-words text-foreground">
@@ -5228,7 +5228,7 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
                   return (
                     <label
                       key={engine}
-                      className={`flex min-w-0 items-start gap-2.5 border-b px-2 py-3 ${checked ? 'bg-surface-selected' : 'hover:bg-surface-subtle'}`}
+                      className={`flex min-w-0 items-start gap-2.5 border-b px-2 py-3 ${checked ? 'bg-surface-selected [&_.text-muted-foreground]:text-text-secondary' : 'hover:bg-surface-subtle'}`}
                     >
                       <input
                         type="checkbox"

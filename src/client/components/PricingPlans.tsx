@@ -111,7 +111,11 @@ export function PricingPlans({
                 <Button
                   className="mt-auto w-full"
                   variant={
-                    selected || (!selectedPlan && plan.id === 'growth') ? 'default' : 'outline'
+                    // An unavailable plan renders as a disabled outline, so the one filled
+                    // button is always an action the user can take.
+                    available && (selected || (!selectedPlan && plan.id === 'growth'))
+                      ? 'default'
+                      : 'outline'
                   }
                   disabled={busy || !available}
                   aria-busy={pending || undefined}

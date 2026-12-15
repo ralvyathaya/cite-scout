@@ -315,7 +315,7 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
             {questions.slice(0, 8).map((q) => (
               <div
                 key={q.id}
-                className={`rounded-md px-2 py-3 ${selectedRow?.id === q.id ? 'bg-surface-selected' : 'hover:bg-surface-subtle'}`}
+                className={`rounded-md px-2 py-3 ${selectedRow?.id === q.id ? 'bg-surface-selected [&_.text-muted-foreground]:text-text-secondary' : 'hover:bg-surface-subtle'}`}
               >
                 <button
                   type="button"
