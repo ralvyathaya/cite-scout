@@ -80,6 +80,7 @@ describe('app UI guard', () => {
   it('scans app files and skips landing, login and onboarding', () => {
     const files = scanned.flatMap(appFiles);
     expect(files).toContain('src/client/components/ui/button.tsx');
+    expect(files).toContain('src/client/components/app/kpi.tsx');
     expect(files.some((file) => /marketing\/|onboarding|login/i.test(file))).toBe(false);
   });
 });

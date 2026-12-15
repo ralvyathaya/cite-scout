@@ -111,3 +111,53 @@ A unit test (tests/unit/ui-guard.test.ts or similar) scans app files (src/client
 - Type scale: `text-page-title`, `text-section-title`, `text-body`, `text-table`, `text-nav`, `text-meta`, `text-kpi` (size, line height, tracking and weight; add the color class).
 - Landing, login and onboarding keep v1 token values through `body:has(.auth-page, .landing, .site-header, .site-footer)` in styles.css, and v1 disabled/ghost-hover button and input states through a scoped block in `src/client/pages/login.css`.
 - Guard: `tests/unit/ui-guard.test.ts` with `tests/unit/ui-guard-allowlist.json`. Lower a file's count when you fix it; the test fails if a count grows or is higher than the real count.
+
+## P3 shared components (usage)
+
+Import from `@/client/components/app`. Presentation only: pass values you already have, no fetching inside.
+
+- `KpiStrip` (a `<dl>`) holds `Kpi` items in one row split by 1px dividers, two per row under 768px. Do not wrap each Kpi in a Card.
+  `Kpi` props: `label`, `value?`, `missingReason?`, `delta?`, `deltaTone?: 'neutral' | 'success' | 'warning' | 'danger' | 'info'`, `footnote?`, `className?`. The value is `text-kpi text-foreground tabular-nums` (never brand blue). `null`, `undefined`, `false` or `''` renders an em dash plus `missingReason` and hides the delta; `0` is a real value.
+
+  ```tsx
+  <KpiStrip>
+    <Kpi label="Visibility" value={visibility} delta="+4 pts" deltaTone="success" />
+    <Kpi label="Citations" value={citations ?? null} missingReason="No scans yet" />
+  </KpiStrip>
+  ```
+
+- `Section` props: `title?`, `description?`, `actions?`, `bordered?` (default false), `headingLevel?: 2 | 3`, plus `<section>` attributes. The title is `text-section-title` and labels the section. Use `bordered` only when the content has no border of its own.
+- `StateBlock` props: `variant: 'empty' | 'loading' | 'paused' | 'error' | 'success'`, `title?`, `description?` (one sentence), `primaryAction?`, `secondaryAction?` (pass your own Buttons), `rows?` (loading skeleton rows, default 3), `className?`. Error is `role="alert"`, the rest `role="status"`. Loading renders Skeleton rows with `aria-busy` and no actions; its `title` becomes the screen-reader label.
+
+  ```tsx
+  <StateBlock
+    variant="error"
+    title="Could not load this project"
+    description="Check your connection and try again."
+    primaryAction={<Button onClick={retry}>Try again</Button>}
+  />
+  ```
+
+- Tables: use `ui/table` as is (the header is already `bg-surface-subtle text-meta`, cells are 40px, the table is `text-table tabular-nums`) plus `dataTableClasses`: `row` (hover `bg-surface-subtle`, not `surface-hover`, so muted text keeps contrast), `numeric` (`text-right tabular-nums`, on both TableHead and TableCell), `date` (`whitespace-nowrap tabular-nums`) and `shell`. `DataTableShell` is the bordered frame; skip it inside a bordered Section.
+
+  ```tsx
+  <DataTableShell>
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Prompt</TableHead>
+          <TableHead className={dataTableClasses.numeric}>Mentions</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((row) => (
+          <TableRow key={row.id} className={dataTableClasses.row}>
+            …
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  </DataTableShell>
+  ```
+
+- `cn()` in `src/client/lib/utils.ts` now treats the type scale as a font size, so `cn('text-meta text-muted-foreground')` keeps both. Before P3, tailwind-merge dropped the type-scale class whenever a text color came after it in the same `cn()` call (for example `text-meta` in `TableHead` and `TableCaption`).
