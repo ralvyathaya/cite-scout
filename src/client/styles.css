@@ -246,7 +246,8 @@ body:has(.workspace-theme) {
   border-color: var(--workspace-frame-border);
 }
 .workspace-panel {
-  background: var(--background);
+  /* Content is the card surface (#fff); header and side nav share --shell. */
+  background: var(--card);
 }
 .workspace-sidebar-toggle {
   color: var(--muted-foreground);
