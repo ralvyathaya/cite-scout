@@ -3427,11 +3427,11 @@ export function GeoDiagnoses() {
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="min-w-0 overflow-hidden rounded-lg border bg-card">
           {analyses.loading ? (
-            <StateBlock variant="loading" title="" className="p-4" />
+            <StateBlock variant="loading" title="Loading saved diagnoses…" className="p-4" />
           ) : analyses.error || !analyses.data ? (
             <StateBlock
               variant="error"
-              title="Saved diagnoses are unavailable"
+              title="Saved diagnoses are unavailable."
               description="Refresh saved diagnoses to try again."
               secondaryAction={
                 <Link className="text-sm text-primary hover:underline" to="/app/observations">
@@ -4487,7 +4487,7 @@ export function GeoCompetitors() {
       </div>
       <div className="overflow-hidden rounded-lg border bg-card">
         {loading ? (
-          <StateBlock variant="loading" title="" className="p-4" />
+          <StateBlock variant="loading" title="Loading competitor comparisons…" className="p-4" />
         ) : unavailable ? (
           <StateBlock
             variant="error"
