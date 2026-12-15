@@ -95,7 +95,7 @@ export function PricingPlans({
                 {[
                   `${String(plan.promptLimit)} active buyer prompts`,
                   `${String(plan.dailyChecks)} checks per day`,
-                  '3 AI search engines',
+                  `${String(plan.engines.length)} AI search engines`,
                   'One brand workspace',
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-2">
@@ -146,7 +146,7 @@ export function PricingPlans({
           Every plan includes Answers, Sources, Competitors, Diagnoses, Action Playbook and
           comparable follow-up measurements.
         </p>
-        <p>Perplexity · OpenAI Web Search API · Google AI Overviews</p>
+        <p>Perplexity · OpenAI Web Search API · Google AI Overviews · Claude</p>
         <p className="text-xs">
           One check = one prompt on one engine. Manual and scheduled checks share the daily
           allowance; no rollover. Prices exclude applicable taxes.
