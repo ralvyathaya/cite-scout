@@ -2476,25 +2476,25 @@ export function GeoObservations() {
                 : 'No saved answers in this period and scope.'}
             </Empty>
           ) : (
-            <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+            <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
               <DataTableShell className="min-w-0">
                 <table className="answers-table w-full table-fixed text-left text-table">
                   <caption className="sr-only">Saved answers in the selected scope</caption>
                   <thead className="bg-surface-subtle text-meta text-muted-foreground">
                     <tr>
-                      <th scope="col" className="w-[34%] px-3 py-2.5">
+                      <th scope="col" className="w-[38%] px-3 py-2.5">
                         Answer
                       </th>
-                      <th scope="col" className="w-[24%] px-3 py-2.5">
+                      <th scope="col" className="w-[22%] px-3 py-2.5">
                         Prompt
                       </th>
-                      <th scope="col" className="w-[17%] px-3 py-2.5">
+                      <th scope="col" className="w-[15%] px-3 py-2.5">
                         Engine
                       </th>
-                      <th scope="col" className="w-[12%] px-3 py-2.5">
+                      <th scope="col" className="w-[11%] px-3 py-2.5">
                         Capture
                       </th>
-                      <th scope="col" className="w-[13%] px-3 py-2.5">
+                      <th scope="col" className="w-[14%] px-3 py-2.5">
                         Captured
                       </th>
                     </tr>
@@ -2515,7 +2515,7 @@ export function GeoObservations() {
                               'Answer text unavailable.'
                             )}
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs *:mt-0! *:min-h-0!">
                             <Link
                               className="font-medium text-primary hover:underline"
                               to={`/app/observations/${encodeURIComponent(observation.id)}?${filter.params}`}
@@ -2810,16 +2810,28 @@ function AnalysisCard({ analysis, returnTo }: { analysis: GeoAnalysis; returnTo?
         <>
           <div className="grid gap-3 rounded-lg bg-surface-subtle p-4 text-sm sm:grid-cols-2">
             <p>
-              Answer relevance: <strong>{analysisLabels[classification.answerQuality]}</strong>
+              Answer relevance:{' '}
+              <strong className="font-medium text-foreground">
+                {analysisLabels[classification.answerQuality]}
+              </strong>
             </p>
             <p>
-              Your brand: <strong>{analysisLabels[classification.brandPresence]}</strong>
+              Your brand:{' '}
+              <strong className="font-medium text-foreground">
+                {analysisLabels[classification.brandPresence]}
+              </strong>
             </p>
             <p>
-              Recommendation: <strong>{analysisLabels[classification.brandStance]}</strong>
+              Recommendation:{' '}
+              <strong className="font-medium text-foreground">
+                {analysisLabels[classification.brandStance]}
+              </strong>
             </p>
             <p>
-              Source support: <strong>{analysisLabels[classification.evidenceSupport]}</strong>
+              Source support:{' '}
+              <strong className="font-medium text-foreground">
+                {analysisLabels[classification.evidenceSupport]}
+              </strong>
             </p>
           </div>
           {classification.scope === 'partial' && (
@@ -2846,7 +2858,9 @@ function AnalysisCard({ analysis, returnTo }: { analysis: GeoAnalysis; returnTo?
             {analysis.diagnoses.map((diagnosis, index) => (
               <div key={`${diagnosis.type}-${String(index)}`} className="border-t pt-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
-                  <strong>{findingTitles[diagnosis.type]}</strong>
+                  <strong className="font-medium text-foreground">
+                    {findingTitles[diagnosis.type]}
+                  </strong>
                   <Badge variant="outline">
                     {
                       {
@@ -4515,19 +4529,19 @@ export function GeoCompetitors() {
             <caption className="sr-only">Competitor comparisons in loaded analyzed answers</caption>
             <thead className="bg-surface-subtle text-meta text-muted-foreground">
               <tr>
-                <th scope="col" className={`${cell} w-[30%]`}>
+                <th scope="col" className={`${cell} w-[28%]`}>
                   Prompt
                 </th>
-                <th scope="col" className={`${cell} w-[18%]`}>
+                <th scope="col" className={`${cell} w-[17%]`}>
                   Your brand
                 </th>
-                <th scope="col" className={`${cell} w-[24%]`}>
+                <th scope="col" className={`${cell} w-[22%]`}>
                   Competitors
                 </th>
                 <th scope="col" className={`${cell} w-[17%]`}>
                   Engine &amp; captured
                 </th>
-                <th scope="col" className={`${cell} w-[11%]`}>
+                <th scope="col" className={`${cell} w-[16%]`}>
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
@@ -4620,7 +4634,11 @@ export function GeoCompetitors() {
                       <WorkspaceModal
                         title="Comparison details"
                         trigger={
-                          <Button variant="ghost" size="sm">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-auto min-h-8 px-0 text-xs hover:bg-transparent hover:underline"
+                          >
                             Comparison details
                           </Button>
                         }
@@ -4917,7 +4935,7 @@ export function GeoBilling() {
               />
             ) : allowance.data ? (
               <>
-                <dl className="mt-4 grid gap-5 sm:grid-cols-2">
+                <dl className="mt-4 grid gap-5 sm:grid-cols-2 sm:[&_dt]:min-h-10">
                   <div>
                     <dt className={small}>Monitoring attempts today</dt>
                     <dd className="mt-1 text-kpi text-foreground tabular-nums">
