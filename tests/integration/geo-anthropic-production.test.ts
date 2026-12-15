@@ -89,7 +89,7 @@ describe('Claude for production customers', () => {
     const owner = await customer(env);
     const outbound = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('UNEXPECTED'));
     const saved = saveGeoSettings(env, owner.userId, settings, at);
-    if (overrides.GEO_PRODUCTION_COST_POLICY) {
+    if ('GEO_PRODUCTION_COST_POLICY' in overrides) {
       await saved;
       await expect(
         startGeoRun(env, owner.userId, { requestId: crypto.randomUUID() }, at),
