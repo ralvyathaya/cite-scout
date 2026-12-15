@@ -1,13 +1,13 @@
+import { fixtureRequested, fixtureStorageKey } from '../../lib/fixture-session';
 import { fixtureDisposition, GeoFixtureWorkspace } from './geo-fixture';
-const storageKey = 'citescout-fixture-workspace';
 let workspace: GeoFixtureWorkspace | undefined;
 export function fixtureMode() {
   if (new URLSearchParams(window.location.search).get('fixture') === '1')
-    sessionStorage.setItem(storageKey, '1');
-  return fixtureDisposition(window.location.hostname, sessionStorage.getItem(storageKey) === '1');
+    sessionStorage.setItem(fixtureStorageKey, '1');
+  return fixtureDisposition(window.location.hostname, fixtureRequested());
 }
 export function leaveFixture() {
-  sessionStorage.removeItem(storageKey);
+  sessionStorage.removeItem(fixtureStorageKey);
   sessionStorage.removeItem('citescout-geo-run');
   window.location.assign('/');
 }

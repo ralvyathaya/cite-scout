@@ -1,12 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
+import { fixtureRequested } from './fixture-session';
 import { configContext, type PublicConfig } from './public-config';
 
 export function PublicConfigProvider({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const enabled =
     pathname !== '/login' &&
-    (!pathname.startsWith('/app') || /^\/app\/(?:onboarding|settings)\/?$/u.test(pathname));
+    (!pathname.startsWith('/app') ||
+      (/^\/app\/(?:onboarding|settings)\/?$/u.test(pathname) && !fixtureRequested()));
   const [config, setConfig] = useState<PublicConfig | null>(null);
 
   useEffect(() => {
@@ -24,5 +26,7 @@ export function PublicConfigProvider({ children }: { children: ReactNode }) {
     };
   }, [enabled]);
 
-  return <configContext.Provider value={config}>{children}</configContext.Provider>;
+  return (
+    <configContext.Provider value={enabled ? config : null}>{children}</configContext.Provider>
+  );
 }
