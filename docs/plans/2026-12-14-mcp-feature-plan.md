@@ -32,19 +32,18 @@ The smaller v1 from `2026-12-14-mcp-plan-review.md` section 4 was built: paid us
 - Directory and registry listings, Cursor install link.
 - `set_brand`, `set_prompts`, `suggest_prompts`, FAQ JSON-LD fix.
 
-### Owner decisions still open
+### Owner decisions for the staging pilot
 
 | # | Decision | State |
 |---|---|---|
-| Q1 | Paid only or free snapshot | v1 is paid only. Free snapshot waits for your answer. |
-| Q4 | When scans go live for customers | Not decided. Until then the tools show empty data. |
-| Q5 | Pricing and scan pack | Not decided. v1 needs no price change. |
-| Q6 | Domain ownership proof | Not built. `verify_fix` only reads the brand's own domain, 10 per hour. |
-| URL | Public URL for MCP | Docs use `https://<your-citescout-domain>/mcp`. Not decided. |
-| Staging | Deploy to staging and try a real client | Not done. |
-| Flag | Set `MCP_ENABLED=true` anywhere | Not done. Also needs `GEO_PAGE_CHECKS_ENABLED` for `verify_fix`. |
+| Q1 | Paid only or free snapshot | MCP is included in paid plans. The demo uses sample data. Public live trials wait. |
+| Q4 | Live scans | Staging only for the pilot. Enable one owner-approved workspace with a hard check and spend cap. |
+| Q5 | Pricing and scan pack | USD 19 for 100 checks, manually purchased, expiring after 12 months. Checkout and implementation are deferred. |
+| Q6 | Domain ownership proof | Allow live checks on a manually verified owner domain during the pilot. Keep `verify_fix` off until that constraint is enforced for the tool. |
+| URL | Public URL for MCP | `https://cite-scout.com/mcp`. |
+| Flag | Set `MCP_ENABLED=true` | Off by default. Production activation requires a separate release decision. |
 
-Q2 (one brand) and Q7 (no competitor scans) were adopted as the plan proposed. Q3 is open only for the announced URL.
+The pilot supports one brand per account. Competitors are comparison data and are excluded as scan targets.
 
 ### Migration numbering
 
@@ -289,7 +288,7 @@ MCP is a new way to use the product, not a new product. The cost of a call is al
 | **Starter** 29 | all read tools, fixes with full content | 15 checks/day (existing), 5 prompts | |
 | **Growth** 79 | same | 45 checks/day, 15 prompts | |
 | **Pro** 149 | same + higher MCP rate limits and `verify_fix` 100/day | 90 checks/day, 30 prompts | |
-| **Scan pack (add-on)** | 15 USD per 100 extra checks (proposal) | Any paid plan | Credits expire after 12 months, used only after the daily plan allowance is gone |
+| **Scan pack (add-on)** | USD 19 per 100 extra checks | Any paid plan | One-time purchase. Credits expire after 12 months. No automatic overage. |
 
 Why: (1) the plan numbers already exist and are understood; (2) free first scan is the "2-minute first run" that sells; (3) locking fix **content** (not the diagnosis) gives a clear upgrade moment without hiding that the problem is real.
 
@@ -303,7 +302,7 @@ Why: (1) the plan numbers already exist and are understood; (2) free first scan 
 | Worker requests for polling | Cloudflare | Poll hint in tool output (suggest 5-10 s), rate limit. Low. |
 | Dodo fees | payments | Out of scope here. |
 
-**Margin rule (proposal):** price per check in the add-on must be at least 3x the average provider cost per check. **I do not have the real cost per check.** The owner or the cost workers must supply it from `geo_provider_requests` data before the pack price is final. The 15 USD per 100 figure assumes about 0.05 USD per check; treat it as a placeholder.
+Before activating checkout for the pack, verify a contribution margin of at least 60% using actual provider and processing cost per check, other variable costs, and payment fees. Use `geo_provider_requests` to reconcile provider costs. One check is one prompt on one engine.
 
 ### 5.4 Metering and billing mechanics
 
@@ -432,7 +431,7 @@ Sizes: S = under 1 day, M = 1-3 days, L = 3-6 days (one worker). Owners are file
 | Q2 | **One brand per account, or many brands (agencies)?** Today the schema allows one (`projects_user_id_unique`). | Ship v1 with one brand; design tokens to be bound to a brand id so many brands can come in v2 (needs a migration and UI work, L-size). |
 | Q3 | **Final public URL for MCP** (path on the app domain or `mcp.` subdomain)? Changing later breaks installs. | `https://<app-domain>/mcp` now, add the subdomain as an alias only if branding needs it. |
 | Q4 | **When do GEO scans go live for real customers?** `GEO_SCANS_ENABLED` and provider caps are off/0 now. MCP cannot sell without it. | Turn on for a small allow-list during MCP beta with caps from the cost workers. |
-| Q5 | **Pricing:** accept section 5.2 (MCP included in plans, 100-check pack at 15 USD, no auto overage)? Need real cost per check. | Accept the shape. Fill the real cost per check from `geo_provider_requests` before fixing the pack price. |
+| Q5 | **Pricing** | MCP is included in paid plans. The planned pack is USD 19 for 100 checks with no automatic overage. Verify the margin before opening checkout. |
 | Q6 | **Who is allowed to scan a domain?** Anyone can type any brand. Do we require proof of ownership (DNS record or file) before full fixes and `verify_fix`? | Not for free snapshot and read tools. Required (simple meta tag or `/.well-known` file check) before `verify_fix` and before paid-plan scans of a domain. |
 | Q7 | **Do we let MCP create scans of competitors' domains?** | No. Competitors are names only; scans always target the user's own brand. |
 

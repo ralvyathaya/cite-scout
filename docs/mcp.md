@@ -1,6 +1,6 @@
 # CiteScout MCP server
 
-Status: built, **off by default** (`MCP_ENABLED=false`). Nothing is enabled in production. The public URL is an owner decision (see "Open decisions").
+Status: built, **off by default** (`MCP_ENABLED=false`). Production access is pending release.
 
 ## What it does
 
@@ -11,10 +11,10 @@ It needs an active paid CiteScout plan.
 ## URL
 
 ```
-https://<your-citescout-domain>/mcp
+https://cite-scout.com/mcp
 ```
 
-Placeholder. The path is `/mcp` on the app domain. The final public URL is not decided yet. Replace `<your-citescout-domain>` in every snippet below.
+This is the planned production endpoint. Replace `<your-citescout-domain>` in the examples with the host where CiteScout MCP is enabled.
 
 ## Create a token
 
@@ -70,7 +70,7 @@ Verified against the [Codex MCP docs](https://learn.chatgpt.com/docs/extend/mcp?
 }
 ```
 
-**Not verified.** The Cursor docs page redirected away from the origin I could fetch, so I could not read it. `url` plus `headers` is the common MCP config shape and the `${env:NAME}` form comes from memory of Cursor's docs. If Cursor shows the variable as plain text, paste the token directly in the user-level file only.
+Cursor resolves `${env:CITESCOUT_TOKEN}` from the environment of the running Cursor process. If using a shell variable, quit Cursor and launch it from that shell. Keep credentials out of the project config. [Cursor support on header interpolation](https://forum.cursor.com/t/config-interpolation-env-name-not-working-in-headers-for-remote-mcp-servers/156069)
 
 ### Antigravity
 
@@ -87,7 +87,7 @@ Open the Agent panel, menu "...", MCP Servers, Manage MCP Servers, View raw conf
 }
 ```
 
-Restart Antigravity. Source: a third-party install guide ([GitHub MCP server guide](https://github.com/github/github-mcp-server/blob/main/docs/installation-guides/install-antigravity.md)), not a Google page. It says `serverUrl` and `url` both work. It gives the config file as `~/.gemini/config/mcp_config.json` (an older guide says `~/.gemini/antigravity/mcp_config.json`), so use "View raw config" to open the right file. Whether environment variables are expanded is **not verified**, so put the token in the user-level file.
+Use **View raw config** to open the file used by your installation. Google documents `~/.gemini/config/mcp_config.json` for user settings and `.agents/mcp_config.json` for workspace settings. Keep the token in the user-level file. [Google Antigravity MCP documentation](https://antigravity.google/docs/mcp/)
 
 ### Other clients (generic)
 
@@ -152,13 +152,13 @@ Settings, **Connected AI tools**, revoke next to the token. It stops working at 
 ## Known limitations
 
 - Paid plans only. No free trial access.
-- Shows data from scans you already run in the dashboard. It cannot start one. If scans are off on the deployment, results are empty.
+- Reads reports already collected in the dashboard. Start new scans from the dashboard when monitoring is available.
 - Only two fix types: `llms_txt` and `organization_jsonld`.
 - One brand per account.
 - Personal access tokens only. No OAuth, no one-click install links, no directory listing.
 - Not tested with real clients end to end. Tests use the official MCP SDK client against the handler.
 - Failed sign-in attempts are not rate limited per IP. Tokens are 256-bit random, so guessing is not practical, but each bad attempt costs one database read.
 
-## Open decisions
+## Release scope
 
-Public URL, when to set `MCP_ENABLED=true`, staging, scan go-live and pricing are owner decisions. See `docs/plans/2026-12-14-mcp-feature-plan.md`, section "Decisions and build status".
+MCP access is included in paid CiteScout plans. Public trial scans and checkout are closed during the staging pilot. The planned scan pack is USD 19 for 100 checks, purchased manually. It is a future billing feature. See [the release plan](plans/2026-12-14-mcp-feature-plan.md) for the scan and domain verification policy.

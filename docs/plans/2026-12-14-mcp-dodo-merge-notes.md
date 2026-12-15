@@ -49,6 +49,12 @@ Only 2 files conflict. Both are mechanical. 6 other files that you expected to c
 
 If PR #25 merges first and MCP is re-chained later, the same steps apply with MCP as the side that merges second. If MCP merges first, Dodo's `_journal.json` entry is the one that moves, and the idx must still be 14 before 15, so Dodo would need `idx 14` inserted before the MCP entry.
 
+## Existing staging database
+
+Staging recorded the Dodo column under `0012_dodo_billing.sql` before the final migration numbering. Check the target database's migration ledger and `subscriptions.billing_provider` before applying migrations. If the earlier SQL matches the canonical migration and the column matches its type, default, and nullability, record `0014_dodo_billing.sql` as already applied in staging while retaining the old ledger row. Take a D1 restore bookmark first. Apply the remaining migrations with the staging config, then check that `0013_project_markets.sql`, `0014_dodo_billing.sql`, and `0015_mcp_tokens.sql` are all recorded.
+
+New databases and databases without the earlier Dodo migration use the normal migration command.
+
 ## What was checked in the trial merge
 
 - After steps 3 to 5: `drizzle-kit generate` reported no schema changes.
