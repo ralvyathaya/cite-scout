@@ -33,12 +33,15 @@ const engines = [
   { name: 'Google AI Overviews', icon: 'google', mentions: 86, competitor: 115 },
 ];
 
+// The strip lists every supported engine; the sample numbers above cover only three of them.
+const supportedEngines = [...engines, { name: 'Claude', icon: 'claude' }];
+
 export function EngineStrip() {
   return (
     <section className="engine-strip" aria-label="AI search engines in preview">
       <p>AI visibility · In preview</p>
       <ul>
-        {engines.map(({ name, icon }) => (
+        {supportedEngines.map(({ name, icon }) => (
           <li key={icon}>
             <img src={`/engines/${icon}.svg`} alt="" width="25" height="25" />
             {name}

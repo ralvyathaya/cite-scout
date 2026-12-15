@@ -22,7 +22,8 @@ export interface BillingPlan {
   dailyChecks: number;
   engines: readonly GeoEngine[];
 }
-const engines = ['perplexity', 'openai_web_search', 'google_aio'] as const;
+// Claude gets the same plan treatment as OpenAI; it stays unavailable until GEO_CLAUDE_ENABLED and its key are set.
+const engines = ['perplexity', 'openai_web_search', 'google_aio', 'claude_web_search'] as const;
 export const publicPlans = [
   {
     id: 'starter',

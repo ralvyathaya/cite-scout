@@ -29,13 +29,14 @@ export async function reserveGeoProviderRequest(env: CloudflareBindings, input: 
   const internal = config.DEPLOYMENT_ENV === 'staging' && !trialId;
   const production = config.DEPLOYMENT_ENV === 'production' || Boolean(trialId);
   const policy = production ? readProductionCostPolicy(config.GEO_PRODUCTION_COST_POLICY) : null;
+  // Claude runs for production customers under the cost policy, or for the staging owner test.
   if (
     input.collector === 'anthropic_messages' &&
-    (!internal ||
-      config.GEO_CLAUDE_ENABLED !== 'true' ||
+    (config.GEO_CLAUDE_ENABLED !== 'true' ||
       !config.ANTHROPIC_API_KEY?.trim() ||
-      !internalTestUserId(env, at) ||
-      config.GEO_INTERNAL_TEST_ANTHROPIC_REQUEST_CAP <= 0)
+      (internal
+        ? !internalTestUserId(env, at) || config.GEO_INTERNAL_TEST_ANTHROPIC_REQUEST_CAP <= 0
+        : !production))
   )
     throw new Error('GEO_CLAUDE_DISABLED');
   if (
