@@ -5214,55 +5214,49 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
             <legend className="text-sm font-medium text-foreground">AI answer engines</legend>
             <p className={small}>{value.engines.length} of 4 engine slots selected.</p>
             <div className="grid border-t md:grid-cols-2 md:gap-x-6">
-              {engines
-                .filter(
-                  (engine) =>
-                    engine !== 'claude_web_search' ||
-                    capabilities.data?.engines[engine]?.enabled === true ||
-                    stored.engines.includes(engine),
-                )
-                .map((engine) => {
-                  const capability = capabilities.data?.engines[engine];
-                  const checked = value.engines.includes(engine);
-                  const outsidePlan = Boolean(plan && !plan.engines.includes(engine));
-                  return (
-                    <label
-                      key={engine}
-                      className={`flex min-w-0 items-start gap-2.5 border-b px-2 py-3 ${checked ? 'bg-surface-selected [&_.text-muted-foreground]:text-text-secondary' : 'hover:bg-surface-subtle'}`}
-                    >
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 size-4 shrink-0 accent-primary"
-                        aria-label={geoSurfaces[engine].label}
-                        checked={checked}
-                        disabled={
-                          !checked &&
-                          (!capability?.available || value.engines.length >= 4 || outsidePlan)
-                        }
-                        onChange={(event) => {
-                          change({
-                            engines: event.target.checked
-                              ? [...value.engines, engine]
-                              : value.engines.filter((item) => item !== engine),
-                          });
-                        }}
-                      />
-                      <EngineIcon engine={engine} className="size-4" />
-                      <span className="min-w-0">
-                        <span className="block text-sm font-medium text-foreground">
-                          {geoSurfaces[engine].label}
-                        </span>
-                        <span className={`block ${small}`}>
-                          {capability?.available
-                            ? outsidePlan
-                              ? 'Outside your current plan'
-                              : 'Available for monitoring'
-                            : 'Currently unavailable'}
-                        </span>
+              {engines.map((engine) => {
+                const capability = capabilities.data?.engines[engine];
+                const checked = value.engines.includes(engine);
+                const outsidePlan = Boolean(plan && !plan.engines.includes(engine));
+                return (
+                  <label
+                    key={engine}
+                    title={capability?.reason ?? undefined}
+                    className={`flex min-w-0 items-start gap-2.5 border-b px-2 py-3 ${checked ? 'bg-surface-selected [&_.text-muted-foreground]:text-text-secondary' : 'hover:bg-surface-subtle'}`}
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 size-4 shrink-0 accent-primary"
+                      aria-label={geoSurfaces[engine].label}
+                      checked={checked}
+                      disabled={
+                        !checked &&
+                        (!capability?.available || value.engines.length >= 4 || outsidePlan)
+                      }
+                      onChange={(event) => {
+                        change({
+                          engines: event.target.checked
+                            ? [...value.engines, engine]
+                            : value.engines.filter((item) => item !== engine),
+                        });
+                      }}
+                    />
+                    <EngineIcon engine={engine} className="size-4" />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium text-foreground">
+                        {geoSurfaces[engine].label}
                       </span>
-                    </label>
-                  );
-                })}
+                      <span className={`block ${small}`}>
+                        {capability?.available
+                          ? outsidePlan
+                            ? 'Outside your current plan'
+                            : 'Available for monitoring'
+                          : 'Currently unavailable'}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
             </div>
             {unavailable.length > 0 && (
               <p className="rounded-md border border-warning-border bg-warning-bg p-3 text-sm text-warning">
