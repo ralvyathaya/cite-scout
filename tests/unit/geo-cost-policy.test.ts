@@ -25,6 +25,15 @@ describe('production cost policy validation', () => {
   ])('fails closed for %s', (value) => {
     expect(readProductionCostPolicy(value)).toBeNull();
   });
+  it('accepts a Claude request ceiling and rejects a zero one', () => {
+    const claude = { ...policy, requestCeilingsUsd: { anthropic_messages: 0.25 } };
+    expect(readProductionCostPolicy(JSON.stringify(claude))).toEqual(claude);
+    expect(
+      readProductionCostPolicy(
+        JSON.stringify({ ...policy, requestCeilingsUsd: { anthropic_messages: 0 } }),
+      ),
+    ).toBeNull();
+  });
   it('accepts explicit versioned limits without assuming a search tariff', () => {
     expect(readProductionCostPolicy(JSON.stringify(policy))).toEqual(policy);
     expect(

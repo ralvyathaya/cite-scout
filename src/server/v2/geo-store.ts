@@ -33,7 +33,7 @@ import { readProductionCostPolicy } from '../../shared/geo-cost-policy';
 import { geoTrialConfigured, geoTrialForRunSql } from './geo-trial-policy';
 import { userPlan } from './read-model';
 import { utcDate } from '../../domain/normalization';
-import { geoCollectorConfigured } from './geo-readiness';
+import { claudeBudgetReady, geoCollectorConfigured } from './geo-readiness';
 import { redactProviderData } from '../../integrations/provider-redaction';
 
 const COOLDOWN = 300_000;
@@ -735,9 +735,7 @@ export async function startGeoRun(
     throw new Error('ENGINE_NOT_SELECTED');
   if (
     engines.includes('claude_web_search') &&
-    (!geoCollectorConfigured(env, 'anthropic_messages') ||
-      config.GEO_INTERNAL_TEST_ANTHROPIC_REQUEST_CAP <= 0 ||
-      config.GEO_INTERNAL_TEST_ANTHROPIC_MAX_COST_USD <= 0)
+    (!geoCollectorConfigured(env, 'anthropic_messages') || !claudeBudgetReady(env))
   )
     throw new Error('GEO_CLAUDE_DISABLED');
   const { versioned, contexts: selectedContexts } = await currentContexts(

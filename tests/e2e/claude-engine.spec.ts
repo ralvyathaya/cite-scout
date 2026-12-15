@@ -24,19 +24,23 @@ async function workspace(page: Page, claude = false, legacy = false, enabled = f
   return { fixture, writes };
 }
 
-test('disabled Claude is hidden in settings, legacy capabilities are safe, and four slots remain', async ({
+test('unavailable Claude is listed but not selectable, legacy capabilities are safe, and four slots remain', async ({
   page,
 }) => {
   await workspace(page, false, true);
   await page.goto('/app/settings#monitoring');
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
   await expect(page.getByRole('form', { name: 'Monitoring configuration' })).toBeVisible();
-  await expect(page.getByRole('checkbox', { name: 'Claude Web Search API' })).toHaveCount(0);
+  const claude = page.getByRole('checkbox', { name: 'Claude', exact: true });
+  await expect(claude).toBeVisible();
+  await expect(claude).toBeDisabled();
+  await expect(claude).not.toBeChecked();
   await expect(page.getByText('4 of 4 engine slots selected.')).toBeVisible();
   const openai = page.getByRole('checkbox', { name: 'OpenAI Web Search API', exact: true });
   await expect(openai).toBeDisabled();
   await page.getByRole('checkbox', { name: 'Perplexity', exact: true }).uncheck();
   await expect(openai).toBeEnabled();
+  await expect(claude).toBeDisabled();
   await openai.check();
   await expect(page.getByRole('checkbox', { name: 'Perplexity', exact: true })).toBeDisabled();
   await page.goto('/app/questions');
@@ -50,7 +54,7 @@ test('enabled Claude shares four slots and cancelling keeps the saved selection'
   const { writes } = await workspace(page, true, false, true);
   await page.goto('/app/settings#monitoring');
   const form = page.getByRole('form', { name: 'Monitoring configuration' });
-  const claude = form.getByRole('checkbox', { name: 'Claude Web Search API', exact: true });
+  const claude = form.getByRole('checkbox', { name: 'Claude', exact: true });
   const openai = form.getByRole('checkbox', { name: 'OpenAI Web Search API', exact: true });
   await expect(claude).toBeChecked();
   await expect(openai).toBeDisabled();
@@ -81,7 +85,7 @@ test('stored Claude evidence renders across monitoring, sources, analysis, compe
     ),
   ).toBe(true);
   await page.goto('/app/observations?engine=claude_web_search');
-  await expect(page.getByRole('table').getByText('Claude Web Search API').first()).toBeVisible();
+  await expect(page.getByRole('table').getByText('Claude', { exact: true }).first()).toBeVisible();
   await page.goto(`/app/observations/${observation.id}?engine=claude_web_search`);
   await expect(page.getByRole('heading', { name: 'Answer details', exact: true })).toBeVisible();
   await expect(page.locator('#original-evidence strong').first()).toHaveText('Rival');
@@ -119,6 +123,6 @@ test('local Claude fixture is visibly synthetic and makes no provider calls', as
   });
   await page.goto('/app/observations?fixture=1&claudeFixture=1&engine=claude_web_search');
   await expect(page.getByText(/synthetic data/i, { exact: false }).first()).toBeVisible();
-  await expect(page.getByRole('table').getByText('Claude Web Search API').first()).toBeVisible();
+  await expect(page.getByRole('table').getByText('Claude', { exact: true }).first()).toBeVisible();
   expect(providerCalls).toEqual([]);
 });

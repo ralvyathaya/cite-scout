@@ -13,7 +13,7 @@ export type GeoCollector =
   'perplexity_api' | 'openai_responses' | 'serpapi' | 'dataforseo_standard' | 'anthropic_messages';
 export const geoSurfaces = {
   claude_web_search: {
-    label: 'Claude Web Search API',
+    label: 'Claude',
     surface: 'claude_web_search',
     collector: 'anthropic_messages',
     reportsModel: true,
