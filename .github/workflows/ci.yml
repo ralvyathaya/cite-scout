@@ -42,7 +42,7 @@ jobs:
           import { readFileSync, writeFileSync } from 'node:fs';
           import { randomBytes } from 'node:crypto';
           const vars = readFileSync('.dev.vars.example', 'utf8').replace(
-            /^(BETTER_AUTH_SECRET|TURNSTILE_SECRET_KEY|LEMON_SQUEEZY_WEBHOOK_SECRET)=.*$/gm,
+            /^(BETTER_AUTH_SECRET|TURNSTILE_SECRET_KEY)=.*$/gm,
             (_, key) => key + '=' + randomBytes(32).toString('hex'),
           );
           writeFileSync('.dev.vars', vars);
