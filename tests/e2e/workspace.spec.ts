@@ -339,7 +339,7 @@ test('unpaid checkout return does not unlock monitoring', async ({ page }) => {
     await page.getByRole('button', { name: 'Open navigation' }).click();
   await page
     .getByRole('navigation', { name: 'Application', exact: true })
-    .getByRole('link', { name: 'Monitoring', exact: true })
+    .getByRole('link', { name: 'Prompts', exact: true })
     .click();
   await expect(page.getByRole('button', { name: 'Monitor Prompts', exact: true })).toBeDisabled();
 });
