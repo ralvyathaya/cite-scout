@@ -5,7 +5,8 @@ import { configContext, type PublicConfig } from './public-config';
 export function PublicConfigProvider({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const enabled =
-    pathname !== '/login' && (!pathname.startsWith('/app') || pathname === '/app/onboarding');
+    pathname !== '/login' &&
+    (!pathname.startsWith('/app') || /^\/app\/(?:onboarding|settings)\/?$/u.test(pathname));
   const [config, setConfig] = useState<PublicConfig | null>(null);
 
   useEffect(() => {
