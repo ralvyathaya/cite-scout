@@ -21,5 +21,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src/client", "src/domain", "src/shared", "tests/unit", "tests/e2e"]
+  "include": ["src/client", "src/domain", "src/shared", "tests/unit", "tests/e2e", "tests/visual"]
 }
