@@ -61,7 +61,9 @@ import { WorkspaceSearch, WorkspaceNotifications } from './WorkspaceTools';
 import { WorkspaceGuide, WorkspaceGuideSlot } from './WorkspaceGuide';
 import { usesLegacyMonitoring } from '../../lib/monitoring-activity';
 import { notify } from '../../lib/notify';
+import { usePublicConfig } from '../../lib/public-config';
 import { usePageTitle } from '../../use-page-title';
+import { AiTools } from '../settings/AiTools';
 import type { GeoSettings } from '../../../shared/geo';
 import type {
   V2HistoryPayload,
@@ -1451,13 +1453,15 @@ const settingsTabs = [
   ['#subscription', 'Billing & usage'],
   ['#account', 'Account'],
 ] as const;
+const aiToolsTab = ['#ai-tools', 'AI tools'] as const;
 
 export function V2Settings() {
   const fixture = fixtureMode();
   const { hash, pathname, search } = useLocation();
   const { data, reload } = useOutletContext<WorkspaceContext>();
+  const tabs = usePublicConfig()?.mcpAvailable ? [...settingsTabs, aiToolsTab] : settingsTabs;
   const activeTab =
-    settingsTabs.find(([target]) => target === hash)?.[0] ??
+    tabs.find(([target]) => target === hash)?.[0] ??
     (new URLSearchParams(search).has('checkout') ? '#subscription' : '#brand-context');
   const showBrand = activeTab === '#brand-context';
   const showMonitoring = activeTab === '#monitoring';
@@ -1479,7 +1483,7 @@ export function V2Settings() {
     <section className="space-y-4">
       <WorkspaceHeading title="Settings" />
       <nav aria-label="Settings sections" className="workspace-tabs">
-        {settingsTabs.map(([target, label]) => (
+        {tabs.map(([target, label]) => (
           <Link
             key={target}
             to={{ pathname, search, hash: target }}
@@ -1660,6 +1664,11 @@ export function V2Settings() {
             )}
           </div>
         </section>
+      )}
+      {activeTab === '#ai-tools' && (
+        <div id="ai-tools" className="max-w-3xl">
+          <AiTools />
+        </div>
       )}
       {activeTab === '#account' && (
         <section id="account" className={`${box} max-w-3xl scroll-mt-20 space-y-4`}>

@@ -27,8 +27,6 @@ import { Separator } from '@/client/components/ui/separator';
 import { Skeleton } from '@/client/components/ui/skeleton';
 import { usePageTitle } from '@/client/use-page-title';
 import { PageState } from './AppShell';
-import { AiTools } from './settings/AiTools';
-import { usePublicConfig } from '@/client/lib/public-config';
 import { useDashboardContext } from './dashboard-context';
 import { fmtPercent } from './dashboard-view';
 
@@ -393,7 +391,6 @@ export function BillingPage() {
 
 export function SettingsPage() {
   const dashboard = useDashboardContext();
-  const mcpAvailable = usePublicConfig()?.mcpAvailable === true;
   usePageTitle('Settings');
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -508,8 +505,6 @@ export function SettingsPage() {
             </p>
           </CardContent>
         </Card>
-
-        {mcpAvailable && <AiTools />}
 
         <Card className="border-destructive/30">
           <CardHeader>
