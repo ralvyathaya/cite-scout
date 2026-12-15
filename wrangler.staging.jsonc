@@ -8,7 +8,7 @@
   "assets": {
     "directory": "./dist/client",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"],
+    "run_worker_first": ["/api/*", "/mcp"],
     "binding": "ASSETS",
   },
   "d1_databases": [
@@ -40,6 +40,7 @@
     ],
   },
   "vars": {
+    "MCP_ENABLED": "false",
     "APP_URL": "https://staging.cite-scout.com",
     "APP_ENV": "production",
     "DEPLOYMENT_ENV": "staging",

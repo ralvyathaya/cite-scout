@@ -35,6 +35,7 @@ for (const name of [
   '0012_geo_trial',
   '0013_project_markets',
   '0014_dodo_billing',
+  '0015_mcp_tokens',
 ]) {
   if (name === '0002_citescout_v2')
     db.exec(`

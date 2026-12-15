@@ -117,6 +117,7 @@ export async function seedGeoEvidence(
     presence?: GeoClassification['brandPresence'];
     stance?: GeoClassification['brandStance'];
   } = {},
+  sources?: GeoObservation['capture']['sources'],
 ) {
   await env.DB.prepare(
     'INSERT OR IGNORE INTO competitors(id,project_id,name,normalized_name,canonical_domain,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',
@@ -162,7 +163,7 @@ export async function seedGeoEvidence(
         raw: { fixture: true },
         model: engine === 'perplexity' ? 'fixture-model' : (item.context.requestedModel ?? null),
         modelReported: engine === 'perplexity' || Boolean(item.context.requestedModel),
-        sources: [
+        sources: sources ?? [
           {
             id: 'source-1',
             url: 'https://reddit.com/r/tools/thread',

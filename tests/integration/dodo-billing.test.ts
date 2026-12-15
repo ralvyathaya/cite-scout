@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { billingWebhookReceipts, productEvents, subscriptions } from '../../src/db/schema';
 import { signCheckoutIntent } from '../../src/integrations/dodo/signature';
 import { deleteAccountData } from '../../src/server/account-deletion';
+import { mcpEntitlement } from '../../src/server/mcp/entitlement';
 import { billingRoutes } from '../../src/server/routes/billing';
 import { handleDodoWebhook } from '../../src/server/routes/dodo-webhook';
 import { paidProjectSql, planLimitSql } from '../../src/server/scan-policy';
@@ -171,6 +172,12 @@ describe('Dodo billing', () => {
       .bind(Date.now(), projectId)
       .first();
     expect(eligibility).toEqual({ allowed: 1 });
+    await expect(mcpEntitlement(stage, userId)).resolves.toEqual({
+      plan: { id: 'starter', name: 'Starter' },
+      paid: true,
+      allowed: true,
+      reasons: [],
+    });
   });
 
   it('creates a hosted checkout only for a verified selected product and signs account metadata', async () => {

@@ -71,6 +71,8 @@ const configSchema = z.object({
   OPERATOR_SECRET: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
+  MCP_ENABLED: z.enum(['true', 'false']).default('false'),
+  MCP_ALLOWED_HOSTS: z.string().optional(),
 });
 
 export function getConfig(env: CloudflareBindings) {
