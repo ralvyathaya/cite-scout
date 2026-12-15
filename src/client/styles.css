@@ -158,9 +158,13 @@
   background: #18181b;
   color: #fafafa;
   padding: 10px 14px;
+  opacity: 0;
+  pointer-events: none;
   transform: translateY(-160%);
 }
 .skip-link:focus {
+  opacity: 1;
+  pointer-events: auto;
   transform: translateY(0);
 }
 @media (prefers-reduced-motion: reduce) {
