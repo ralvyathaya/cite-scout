@@ -19,7 +19,7 @@ This is the planned production endpoint. Replace `<your-citescout-domain>` in th
 ## Create a token
 
 1. Sign in to CiteScout and finish brand setup (a token is tied to your one brand).
-2. Open Settings, card **Connected AI tools**. The card and the token API (`/api/mcp-tokens`) exist only when MCP is enabled on the deployment; with `MCP_ENABLED` off both return 404.
+2. Open **Settings → AI tools**. The tab and the token API (`/api/mcp-tokens`) are available when MCP is enabled.
 3. Name the token (for example "Claude Code laptop") and create it.
 4. Copy it now. It is shown once. CiteScout stores only a hash.
 
@@ -136,7 +136,7 @@ None of them takes a user or brand id. Your token decides which brand you see.
 
 ## Revoke a token
 
-Settings, **Connected AI tools**, revoke next to the token. It stops working at once. If a token leaks, revoke it and create a new one. Deleting your account removes all tokens and audit rows.
+Open **Settings → AI tools** and select **Revoke** next to the token. It stops working at once. If a token leaks, revoke it and create a new one. Deleting your account removes all tokens and audit rows.
 
 ## Limits
 
