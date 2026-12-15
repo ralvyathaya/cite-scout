@@ -266,6 +266,15 @@ const shots: Shot[] = [
   },
   ...appRoutes.map(([name, path]): Shot => ({ name, scenario: 'seeded', path })),
   {
+    // The drawer only exists below 1024px; wider shots show the sidebar instead.
+    name: 'nav-drawer',
+    scenario: 'seeded',
+    path: '/app/observations',
+    steps: async (page) => {
+      if ((page.viewportSize()?.width ?? 1440) < 1024) await click(page, 'Open navigation');
+    },
+  },
+  {
     name: 'settings-monitoring',
     scenario: 'seeded',
     path: '/app/settings#monitoring',
