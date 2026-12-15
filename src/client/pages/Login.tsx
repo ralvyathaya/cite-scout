@@ -115,10 +115,12 @@ export function Login() {
             unavailable();
             return;
           }
-          widgetId.current = window.turnstile.render(widget.current, {
+          const container = widget.current;
+          widgetId.current = window.turnstile.render(container, {
             sitekey: data.turnstileSiteKey,
             action: 'magic_link',
-            size: 'flexible',
+            theme: 'light',
+            size: (container.parentElement?.clientWidth ?? 300) < 300 ? 'compact' : 'flexible',
             callback: setTurnstileToken,
             'expired-callback': () => {
               setTurnstileToken('');
