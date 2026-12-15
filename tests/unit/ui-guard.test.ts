@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { geoEngineSchema } from '../../src/shared/geo';
@@ -13,6 +13,17 @@ const root = join(import.meta.dirname, '..', '..');
 const scanned = ['src/client/pages', 'src/client/components'];
 // Landing, login and onboarding keep their own look and are out of scope.
 const excluded = /(^|\/)(marketing\/|[^/]*onboarding[^/]*$|[^/]*login[^/]*$|AuthShell\.tsx$)/i;
+// Files the guard skips on purpose, each with its reason.
+const excludedFiles = new Set([
+  // Third-party logo colors (engine and brand marks) must keep their own hex values.
+  'src/client/components/brand-icons.tsx',
+  // Wordmark shared with the landing page header; its weight is part of the landing look.
+  'src/client/components/BrandLogo.tsx',
+  // Unrouted (WorkspaceRoutes mounts V2Shell and GeoBilling); owner to decide deletion.
+  'src/client/pages/AppShell.tsx',
+  'src/client/pages/BillingSettings.tsx',
+  'src/client/pages/settings/AiTools.tsx',
+]);
 const shadowAllowed = /\/ui\/(dialog|alert-dialog|popover|select|tooltip)\.tsx$/;
 
 const rules: { name: string; pattern: RegExp; applies?: (file: string) => boolean }[] = [
@@ -43,7 +54,7 @@ const rules: { name: string; pattern: RegExp; applies?: (file: string) => boolea
 function appFiles(dir: string): string[] {
   return readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' })
     .map((name) => `${dir}/${name.split(sep).join('/')}`)
-    .filter((file) => /\.tsx?$/.test(file) && !excluded.test(file));
+    .filter((file) => /\.tsx?$/.test(file) && !excluded.test(file) && !excludedFiles.has(file));
 }
 
 function violations(): Record<string, number> {
@@ -82,6 +93,8 @@ describe('app UI guard', () => {
     expect(files).toContain('src/client/components/ui/button.tsx');
     expect(files).toContain('src/client/components/app/kpi.tsx');
     expect(files.some((file) => /marketing\/|onboarding|login/i.test(file))).toBe(false);
+    // Drop an exclusion once its file is deleted.
+    for (const file of excludedFiles) expect(existsSync(join(root, file)), file).toBe(true);
   });
 });
 
