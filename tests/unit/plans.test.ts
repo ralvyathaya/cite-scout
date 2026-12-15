@@ -41,7 +41,12 @@ describe('commercial plan contract', () => {
       ['pro', 149, 1490, 30, 90],
     ]);
     for (const plan of publicPlans) {
-      expect(plan.engines).toEqual(['perplexity', 'openai_web_search', 'google_aio']);
+      expect(plan.engines).toEqual([
+        'perplexity',
+        'openai_web_search',
+        'google_aio',
+        'claude_web_search',
+      ]);
       expect(planPrice(plan, 'year')).toBe(plan.monthlyPriceUsd * 10);
     }
     expect(legacyPlan.promptLimit).toBe(10);

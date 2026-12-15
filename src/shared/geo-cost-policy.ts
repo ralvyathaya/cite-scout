@@ -13,6 +13,7 @@ const policySchema = z
       .object({
         perplexity_api: usd,
         openai_responses: usd,
+        anthropic_messages: usd,
         serpapi: usd,
         workers_ai: usd,
         typesafe: usd,

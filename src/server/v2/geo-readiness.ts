@@ -1,16 +1,18 @@
 import { getConfig, internalTestUserId } from '../config';
 import { geoSurfaces, type GeoEngine, type GeoCollector } from '../../shared/geo';
 import { utcDate } from '../../domain/normalization';
+import { readProductionCostPolicy } from '../../shared/geo-cost-policy';
 const secretReady = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
 export function geoCollectorConfigured(env: CloudflareBindings, collector: GeoCollector): boolean {
   switch (collector) {
     case 'anthropic_messages': {
       const config = getConfig(env);
+      // Production customers, or the staging owner test. Never local.
       return (
         config.GEO_CLAUDE_ENABLED === 'true' &&
-        config.DEPLOYMENT_ENV === 'staging' &&
-        Boolean(internalTestUserId(env)) &&
-        secretReady(config.ANTHROPIC_API_KEY)
+        secretReady(config.ANTHROPIC_API_KEY) &&
+        (config.DEPLOYMENT_ENV === 'production' ||
+          (config.DEPLOYMENT_ENV === 'staging' && Boolean(internalTestUserId(env))))
       );
     }
     case 'perplexity_api':
@@ -22,6 +24,15 @@ export function geoCollectorConfigured(env: CloudflareBindings, collector: GeoCo
     case 'dataforseo_standard':
       return secretReady(env.DATAFORSEO_LOGIN) && secretReady(env.DATAFORSEO_PASSWORD);
   }
+}
+/** Claude spends only under an explicit ceiling: the production cost policy, or the staging owner-test caps. */
+export function claudeBudgetReady(env: CloudflareBindings): boolean {
+  const config = getConfig(env);
+  return config.DEPLOYMENT_ENV === 'production'
+    ? readProductionCostPolicy(config.GEO_PRODUCTION_COST_POLICY)?.requestCeilingsUsd
+        .anthropic_messages !== undefined
+    : config.GEO_INTERNAL_TEST_ANTHROPIC_REQUEST_CAP > 0 &&
+        config.GEO_INTERNAL_TEST_ANTHROPIC_MAX_COST_USD > 0;
 }
 export function geoCapabilities(env: CloudflareBindings) {
   const config = getConfig(env);
@@ -54,7 +65,10 @@ export function geoCapabilities(env: CloudflareBindings) {
       }[collector];
       const reason = !enabled
         ? 'This engine is not enabled. Saved answers remain available.'
-        : collector === 'anthropic_messages' && config.GEO_INTERNAL_TEST_ANTHROPIC_MAX_COST_USD <= 0
+        : collector === 'anthropic_messages' &&
+            (config.DEPLOYMENT_ENV === 'production'
+              ? !claudeBudgetReady(env)
+              : config.GEO_INTERNAL_TEST_ANTHROPIC_MAX_COST_USD <= 0)
           ? 'This engine has no request budget.'
           : paused
             ? 'Monitoring is paused by the operator.'
