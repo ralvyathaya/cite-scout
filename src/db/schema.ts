@@ -174,15 +174,10 @@ export const subscriptions = sqliteTable(
     userId: text('user_id')
       .notNull()
       .references(() => users.id),
-    billingProvider: text('billing_provider', { enum: ['lemonsqueezy', 'dodo'] })
-      .notNull()
-      .default('lemonsqueezy'),
-    lemonSqueezySubscriptionId: text('lemon_squeezy_subscription_id').notNull().unique(),
-    lemonSqueezyCustomerId: text('lemon_squeezy_customer_id').notNull(),
-    lemonSqueezyOrderId: text('lemon_squeezy_order_id'),
-    lemonSqueezyStoreId: text('lemon_squeezy_store_id').notNull(),
-    lemonSqueezyProductId: text('lemon_squeezy_product_id').notNull(),
-    lemonSqueezyVariantId: text('lemon_squeezy_variant_id').notNull(),
+    dodoSubscriptionId: text('dodo_subscription_id').notNull().unique(),
+    dodoCustomerId: text('dodo_customer_id').notNull(),
+    dodoBrandId: text('dodo_brand_id').notNull(),
+    dodoProductId: text('dodo_product_id').notNull(),
     status: text('status', {
       enum: ['on_trial', 'active', 'paused', 'past_due', 'unpaid', 'cancelled', 'expired'],
     }).notNull(),
@@ -200,14 +195,14 @@ export const subscriptions = sqliteTable(
   },
   (table) => [
     uniqueIndex('subscriptions_user_unique').on(table.userId),
-    index('subscriptions_customer_idx').on(table.lemonSqueezyCustomerId),
+    index('subscriptions_customer_idx').on(table.dodoCustomerId),
     index('subscriptions_status_ends_idx').on(table.status, table.endsAt),
   ],
 );
 
 export const billingWebhookReceipts = sqliteTable('billing_webhook_receipts', {
   fingerprint: text('fingerprint').primaryKey(),
-  provider: text('provider').notNull().default('lemonsqueezy'),
+  provider: text('provider').notNull().default('dodo'),
   eventName: text('event_name').notNull(),
   resourceType: text('resource_type').notNull(),
   resourceId: text('resource_id'),

@@ -103,12 +103,9 @@ export async function handleDodoWebhook(
         const owned = await drizzle(env.DB)
           .select()
           .from(subscriptions)
-          .where(eq(subscriptions.lemonSqueezySubscriptionId, subscriptionId))
+          .where(eq(subscriptions.dodoSubscriptionId, subscriptionId))
           .get();
-        if (
-          owned?.billingProvider !== 'dodo' ||
-          owned.lemonSqueezyCustomerId !== payment.customer.customer_id
-        )
+        if (owned?.dodoCustomerId !== payment.customer.customer_id)
           throw new Error('BILLING_OWNER_MISMATCH');
         await recordPayment(
           env,
@@ -127,7 +124,6 @@ export async function handleDodoWebhook(
             created_at: payment.created_at,
           },
           receipt.fingerprint,
-          'dodo',
         );
       }
       return Response.json({ data: { processed: true, ...result } });

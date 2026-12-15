@@ -1,15 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { subscriptions } from '../db/schema';
-import { LemonSqueezyClient } from '../integrations/lemonsqueezy/client';
-import { retiredFingerprint, validateSubscription } from './billing-sync';
+import { retiredFingerprint } from './billing-sync';
 import { dodoSubscriptionState, verifiedDodoSubscription } from './dodo-billing';
 
-export async function deleteAccountData(
-  env: CloudflareBindings,
-  userId: string,
-  client = new LemonSqueezyClient(env.LEMON_SQUEEZY_API_KEY),
-): Promise<boolean> {
+export async function deleteAccountData(env: CloudflareBindings, userId: string): Promise<boolean> {
   const current = await drizzle(env.DB)
     .select()
     .from(subscriptions)
@@ -17,38 +12,21 @@ export async function deleteAccountData(
     .get();
   const statements: D1PreparedStatement[] = [];
   if (current) {
-    const id = current.lemonSqueezySubscriptionId;
-    if (current.billingProvider === 'dodo') {
-      const remote = await verifiedDodoSubscription(env, id);
-      if (remote.customer.customer_id !== current.lemonSqueezyCustomerId)
-        throw new Error('BILLING_OWNER_MISMATCH');
-      if (!['cancelled', 'expired'].includes(dodoSubscriptionState(remote).status))
-        throw new Error('ACTIVE_SUBSCRIPTION');
-    } else {
-      const remote = await client.getSubscription(id);
-      if (remote.id !== id) throw new Error('BILLING_ID_MISMATCH');
-      validateSubscription(env, remote);
-      if (!['cancelled', 'expired'].includes(remote.attributes.status))
-        throw new Error('ACTIVE_SUBSCRIPTION');
-    }
-    const fingerprint = retiredFingerprint(current.billingProvider, id);
+    const id = current.dodoSubscriptionId;
+    const remote = await verifiedDodoSubscription(env, id);
+    if (remote.customer.customer_id !== current.dodoCustomerId)
+      throw new Error('BILLING_OWNER_MISMATCH');
+    if (!['cancelled', 'expired'].includes(dodoSubscriptionState(remote).status))
+      throw new Error('ACTIVE_SUBSCRIPTION');
+    const fingerprint = retiredFingerprint(id);
     const now = Date.now();
     statements.push(
       env.DB.prepare(
         `INSERT OR IGNORE INTO billing_webhook_receipts
       (fingerprint,provider,event_name,resource_type,resource_id,received_at,processed_at)
-      SELECT ?,?,'subscription_retired','subscriptions',?,?,?
+      SELECT ?,'dodo','subscription_retired','subscriptions',?,?,?
       WHERE EXISTS (SELECT 1 FROM subscriptions WHERE id = ? AND user_id = ? AND updated_at = ?)`,
-      ).bind(
-        fingerprint,
-        current.billingProvider,
-        id,
-        now,
-        now,
-        current.id,
-        userId,
-        current.updatedAt.getTime(),
-      ),
+      ).bind(fingerprint, id, now, now, current.id, userId, current.updatedAt.getTime()),
     );
     statements.push(
       env.DB.prepare(
