@@ -7,16 +7,15 @@ import { mcpEntitlement } from '../../src/server/mcp/entitlement';
 import { billingRoutes } from '../../src/server/routes/billing';
 import { handleDodoWebhook } from '../../src/server/routes/dodo-webhook';
 import { paidProjectSql, planLimitSql } from '../../src/server/scan-policy';
-import { billingEnv, cookie, db, seed, subscription } from './fixtures';
+import { cookie, db, seed, withBindings } from './fixtures';
 
 const api = 'https://test.dodopayments.com';
 const brand = 'brand_citescout_test';
 const business = 'bus_citescout_test';
 const productId = 'pdt_starter_month';
 const webhookKey = 'dodo-webhook-test-key';
-const dodoEnv = {
-  ...billingEnv,
-  BILLING_PROVIDER: 'dodo',
+const dodoEnv = withBindings({
+  EXTERNAL_INTEGRATIONS_ENABLED: 'true',
   BILLING_PLANS_ENABLED: 'true',
   DODO_PAYMENTS_TEST_MODE: 'true',
   DODO_PAYMENTS_API_KEY: 'dodo_test_example',
@@ -27,7 +26,7 @@ const dodoEnv = {
     test: { starter: { month: productId } },
     live: { starter: { month: 'pdt_live_starter_month' } },
   }),
-};
+});
 
 function billing(path: string, sessionCookie: string, body?: object, env = dodoEnv) {
   return billingRoutes.fetch(
@@ -152,11 +151,8 @@ describe('Dodo billing', () => {
     expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe('manual');
   });
 
-  it('recognizes Dodo subscriptions without any Lemon Squeezy bindings', async () => {
-    const stage = { ...dodoEnv };
-    for (const key of Object.keys(stage)) {
-      if (key.startsWith('LEMON_SQUEEZY_')) Reflect.deleteProperty(stage, key);
-    }
+  it('recognizes Dodo subscriptions for status, scan eligibility and MCP', async () => {
+    const stage = dodoEnv;
     const { userId, projectId } = await seed(0);
     const remote = await canonical(userId);
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json(remote));
@@ -197,7 +193,7 @@ describe('Dodo billing', () => {
         await billing('/checkout', session, selection, {
           ...dodoEnv,
           DODO_PAYMENTS_TEST_MODE: 'false',
-        })
+        } as CloudflareBindings)
       ).status,
     ).toBe(503);
     expect(fetcher).not.toHaveBeenCalled();
@@ -308,28 +304,6 @@ describe('Dodo billing', () => {
     expect(await (await billing('/status', session)).json()).toMatchObject({
       data: { entitlement: { canScan: false } },
     });
-  });
-
-  it('keeps Lemon Squeezy subscribers on their own portal when Dodo is selected', async () => {
-    const { userId } = await seed(0, true);
-    const session = await cookie(userId);
-    const saved = await db
-      .select()
-      .from(subscriptions)
-      .where(eq(subscriptions.userId, userId))
-      .get();
-    if (!saved) throw new Error('Missing legacy subscription');
-    const fetcher = vi.mocked(globalThis.fetch);
-    expect(
-      (await billing('/checkout', session, { planId: 'starter', interval: 'month' })).status,
-    ).toBe(409);
-    expect(fetcher).not.toHaveBeenCalled();
-    const remote = subscription(saved.lemonSqueezySubscriptionId);
-    fetcher.mockResolvedValueOnce(Response.json({ data: remote }));
-    expect(await (await billing('/portal', session, {})).json()).toEqual({
-      data: { url: remote.attributes.urls.customer_portal },
-    });
-    expect(fetcher.mock.calls[0]?.[0]).toContain('api.lemonsqueezy.com');
   });
 
   it('records a canonical payment once and marks a later refund', async () => {

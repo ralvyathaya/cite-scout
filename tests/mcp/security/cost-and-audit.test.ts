@@ -78,7 +78,7 @@ describe('mcp security: no way to start a scan or spend provider money', () => {
 
   it('MCP code imports no provider, collector, scan, billing or AI module', () => {
     const forbidden =
-      /(collector|geo-store|\/scans|v2\/scans|geo-routes|dataforseo|perplexity|openai|anthropic|workers-ai|lemonsqueezy|dodo|billing|queueGeoPageCheck|processGeo|startGeoRun|startScan)/iu;
+      /(collector|geo-store|\/scans|v2\/scans|geo-routes|dataforseo|perplexity|openai|anthropic|workers-ai|dodo|billing|queueGeoPageCheck|processGeo|startGeoRun|startScan)/iu;
     const files = Object.entries({ ...sources, ...routeSource });
     expect(files.length).toBeGreaterThan(15);
     const bad: string[] = [];

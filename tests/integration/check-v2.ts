@@ -18,6 +18,7 @@ const db = new DatabaseSync(':memory:');
 const backupPath = join(tmpdir(), `citescout-synthetic-upgrade-${crypto.randomUUID()}.sqlite`);
 let legacyAnswer: Record<string, unknown> | undefined;
 let legacySubscription: Record<string, unknown> | undefined;
+let subscriptionBefore0016: Record<string, unknown> | undefined;
 db.exec('PRAGMA foreign_keys=ON');
 for (const name of [
   '0000_careless_selene',
@@ -36,12 +37,13 @@ for (const name of [
   '0013_project_markets',
   '0014_dodo_billing',
   '0015_mcp_tokens',
+  '0016_remove_lemonsqueezy',
 ]) {
   if (name === '0002_citescout_v2')
     db.exec(`
     INSERT INTO users(id,name,email,created_at,updated_at) VALUES('legacy','Legacy','legacy@example.test',1,1);
     INSERT INTO subscriptions(id,user_id,lemon_squeezy_subscription_id,lemon_squeezy_customer_id,lemon_squeezy_store_id,lemon_squeezy_product_id,lemon_squeezy_variant_id,status,test_mode,created_at,updated_at)
-    VALUES('legacy-test','legacy','legacy-test','legacy-test','1','1','1','active',1,1,1);
+    VALUES('legacy-test','legacy','legacy-test','legacy-test','1','pdt_1','pdt_1','active',1,1,1);
     INSERT INTO projects(id,user_id,name,brand_name,canonical_domain,created_at,updated_at) VALUES('legacy','legacy','Legacy','Legacy','legacy.example',1,1);
     INSERT INTO prompts(id,project_id,text,normalized_text,created_at,updated_at) VALUES('legacy','legacy','Legacy question','legacy question',1,1);
     INSERT INTO scan_runs(id,project_id,trigger_type,provider,status,observation_date,created_at) VALUES('legacy','legacy','trial','perplexity','completed','2026-01-01',1);
@@ -53,15 +55,39 @@ for (const name of [
     legacySubscription = db.prepare("SELECT * FROM subscriptions WHERE id='legacy-test'").get();
     await backup(db, backupPath);
   }
+  if (name === '0016_remove_lemonsqueezy') {
+    // The retained row is a Dodo subscription (as on staging); the Lemon Squeezy row must be dropped.
+    db.exec(`
+      UPDATE subscriptions SET billing_provider='dodo' WHERE id='legacy-test';
+      INSERT INTO users(id,name,email,created_at,updated_at) VALUES('ls-user','Ls','ls@example.test',1,1);
+      INSERT INTO subscriptions(id,user_id,lemon_squeezy_subscription_id,lemon_squeezy_customer_id,lemon_squeezy_store_id,lemon_squeezy_product_id,lemon_squeezy_variant_id,status,test_mode,created_at,updated_at)
+      VALUES('ls-row','ls-user','ls-sub','ls-customer','1','1','1','active',1,1,1);
+    `);
+    subscriptionBefore0016 = db.prepare("SELECT * FROM subscriptions WHERE id='legacy-test'").get();
+  }
   if (name === '0007_geo_processing_usage')
     db.exec(`INSERT INTO geo_processing_attempts(id,request_id,kind,provider,input_hash,input_json,state,estimated_cost_usd,created_at,due_at)
       VALUES('retained-processing','retained-request','analysis','workers_ai','retained-hash','{}','failed','0.01',1767225600000,1767225600000)`);
   db.exec(readFileSync(`migrations/${name}.sql`, 'utf8'));
 }
 assert.ok(legacyAnswer);
+// 0016 renames the provider columns and drops billing_provider, order_id and variant_id; Lemon Squeezy rows are removed.
+assert.ok(legacySubscription);
+assert.equal(db.prepare("SELECT count(*) AS n FROM subscriptions WHERE id='ls-row'").get()?.n, 0);
+const renamed: Record<string, string> = {
+  lemon_squeezy_subscription_id: 'dodo_subscription_id',
+  lemon_squeezy_customer_id: 'dodo_customer_id',
+  lemon_squeezy_store_id: 'dodo_brand_id',
+  lemon_squeezy_product_id: 'dodo_product_id',
+};
+const dropped = ['lemon_squeezy_order_id', 'lemon_squeezy_variant_id', 'billing_provider'];
 assert.deepEqual(
   { ...db.prepare("SELECT * FROM subscriptions WHERE id='legacy-test'").get() },
-  { ...legacySubscription, billing_provider: 'lemonsqueezy' }, // 0014 adds this defaulted column
+  Object.fromEntries(
+    Object.entries(subscriptionBefore0016 ?? {})
+      .filter(([column]) => !dropped.includes(column))
+      .map(([column, value]) => [renamed[column] ?? column, value]),
+  ),
 );
 const upgradedAnswer = db.prepare("SELECT * FROM scan_results WHERE id='legacy'").get();
 assert.ok(upgradedAnswer);
@@ -153,10 +179,12 @@ const adapter = {
 };
 const env = {
   DB: adapter,
-  LEMON_SQUEEZY_STORE_ID: '1',
-  LEMON_SQUEEZY_PRODUCT_ID: '1',
-  LEMON_SQUEEZY_VARIANT_ID: '1',
-  LEMON_SQUEEZY_TEST_MODE: 'false',
+  DODO_PAYMENTS_BRAND_ID: '1',
+  DODO_PAYMENTS_TEST_MODE: 'false',
+  DODO_PAYMENTS_PRODUCTS: JSON.stringify({
+    test: { starter: { month: 'pdt_1' } },
+    live: { starter: { month: 'pdt_live' } },
+  }),
   EXTERNAL_INTEGRATIONS_ENABLED: 'true',
   V2_SCANS_ENABLED: 'true',
   PERPLEXITY_API_KEY: 'synthetic',
@@ -172,7 +200,7 @@ assert.equal(legacyWorkspace.enrolled, false);
 assert.equal(legacyWorkspace.canScan, false);
 assert.equal(legacyWorkspace.plan, null);
 const retainedTestWorkspace = await projectPayload(
-  { ...env, LEMON_SQUEEZY_TEST_MODE: 'true' },
+  { ...env, DODO_PAYMENTS_TEST_MODE: 'true' } as CloudflareBindings,
   'legacy',
 );
 assert.equal(retainedTestWorkspace.canScan, true);
@@ -312,7 +340,7 @@ try {
   db.exec(readFileSync('scripts/pilot-report.sql', 'utf8'));
   // A refund arriving before a paid webhook must stay excluded after the paid webhook retries.
   db.exec(
-    "INSERT INTO subscriptions(id,user_id,lemon_squeezy_subscription_id,lemon_squeezy_customer_id,lemon_squeezy_store_id,lemon_squeezy_product_id,lemon_squeezy_variant_id,status,test_mode,created_at,updated_at) VALUES('s','pilot','s','c','1','1','1','active',0,1,1); INSERT INTO billing_webhook_receipts(fingerprint,event_name,resource_type,received_at,processed_at) VALUES('receipt','subscription_payment_refunded','subscription-invoices',1,1)",
+    "INSERT INTO subscriptions(id,user_id,dodo_subscription_id,dodo_customer_id,dodo_brand_id,dodo_product_id,status,test_mode,created_at,updated_at) VALUES('s','pilot','s','c','1','pdt_live','active',0,1,1); INSERT INTO billing_webhook_receipts(fingerprint,event_name,resource_type,received_at,processed_at) VALUES('receipt','subscription_payment_refunded','subscription-invoices',1,1)",
   );
   const invoice = {
     status: 'paid',
@@ -335,7 +363,7 @@ try {
   assert.equal(
     db
       .prepare(
-        "SELECT json_extract(properties_json,'$.refunded') AS n FROM product_events WHERE dedupe_key='invoice:invoice'",
+        "SELECT json_extract(properties_json,'$.refunded') AS n FROM product_events WHERE dedupe_key='invoice:dodo:invoice'",
       )
       .get()?.n,
     1,
@@ -343,27 +371,9 @@ try {
   assert.equal(await deleteAccountData(env, 'failure'), true);
   await cancelTrial(env, 'capped');
   fail = false;
-  const upgrade = new Date(now.getTime() + 4 * 86400000);
-  await processDueScans(env, 20, upgrade);
-  assert.equal(calls, 12, 'Upgrade waits for the next UTC day');
-  const paidDay = new Date(upgrade.getTime() + 86400000);
-  await processDueScans(env, 20, paidDay);
-  assert.equal(calls, 15);
-  db.prepare(
-    'INSERT INTO prompts(id,project_id,text,normalized_text,created_at,updated_at) VALUES(?,?,?,?,?,?)',
-  ).run(
-    'new-paid',
-    'pilot',
-    'A new buyer question',
-    'a new buyer question',
-    paidDay.getTime(),
-    paidDay.getTime(),
-  );
-  await startScan(env, 'pilot', 'today', paidDay);
-  await processDueScans(env, 20, paidDay);
-  assert.equal(calls, 15, 'A daily intent cannot add a second check or refill questions');
-  await processDueScans(env, 20, new Date(paidDay.getTime() + 86400000));
-  assert.equal(calls, 19, 'New paid question starts on the following day');
+  // The legacy single-engine paid schedule belonged to Lemon Squeezy; Dodo plans run through the GEO path.
+  await processDueScans(env, 20, new Date(now.getTime() + 5 * 86400000));
+  assert.equal(calls, 12, 'No legacy paid scheduling without Lemon Squeezy');
   assert.equal(
     db
       .prepare(
@@ -389,7 +399,7 @@ try {
     'Legacy recovery cannot retire a GEO collector lease',
   );
   console.log(
-    'V2 self-check passed: migration, trial/retry/caps, concurrent claims, paid scheduling, evidence, ownership, refund ordering, cohort SQL and deletion.',
+    'V2 self-check passed: migration, trial/retry/caps, concurrent claims, evidence, ownership, refund ordering, cohort SQL and deletion.',
   );
 } finally {
   globalThis.fetch = originalFetch;

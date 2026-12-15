@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cookie, seed, withBindings } from './fixtures';
 import { deleteAccountData } from '../../src/server/account-deletion';
 import { getConfig } from '../../src/server/config';
-import { runScan } from '../../src/server/scans';
-import { processDueScans } from '../../src/server/v2/scans';
 import { seedGeoEvidence } from './geo-fixtures';
 import { processGeoCollectors } from '../../src/server/v2/collectors';
 import { processGeoAnalysis, queueGeoAnalysis } from '../../src/server/v2/analysis';
@@ -788,9 +786,7 @@ describe('four-engine staging observation loop', () => {
 
   it('honors frozen historical DataForSEO collector after the current default changes to SerpApi', async () => {
     const { env, owner, run, at } = await accepted(['google_aio'], 'dataforseo_standard', true);
-    await env.DB.prepare(
-      "UPDATE subscriptions SET lemon_squeezy_variant_id='900001' WHERE user_id=?",
-    )
+    await env.DB.prepare("UPDATE subscriptions SET dodo_product_id='pdt_900001' WHERE user_id=?")
       .bind(owner.userId)
       .run();
     expect(run.items[0]?.context.collector).toBe('dataforseo_standard');
@@ -817,7 +813,7 @@ describe('four-engine staging observation loop', () => {
       DEPLOYMENT_ENV: 'production',
       GEO_INTERNAL_TEST_USER_ID: '',
       GEO_INTERNAL_TEST_EXPIRES_AT: '',
-      BILLING_PLAN_VARIANTS: JSON.stringify({ test: { pro: { month: '900001' } } }),
+      DODO_PAYMENTS_PRODUCTS: JSON.stringify({ test: { pro: { month: 'pdt_900001' } } }),
       GEO_PRODUCTION_COST_POLICY: JSON.stringify({
         version: 'synthetic-historical-collector',
         globalMonthlyUsd: 10,
@@ -1136,54 +1132,6 @@ describe('four-engine staging observation loop', () => {
         GEO_INTERNAL_TEST_EXPIRES_AT: at.toISOString(),
       }),
     ).toThrow('INVALID_INTERNAL_TEST_ACCESS');
-  });
-
-  it('blocks legacy manual and due-scan paths from spending outside the staging GEO ledger', async () => {
-    const { env, owner, at } = await accepted(['openai_web_search'], 'serpapi', true);
-    const fetcher = vi
-      .spyOn(globalThis, 'fetch')
-      .mockRejectedValue(new Error('Unexpected unbudgeted provider request'));
-    await expect(
-      runScan(env, {
-        userId: owner.userId,
-        projectId: owner.projectId,
-        promptIds: owner.promptIds,
-        trigger: 'manual',
-        now: at,
-      }),
-    ).rejects.toThrow('LEGACY_STAGING_SCANS_DISABLED');
-    await env.DB.prepare('DELETE FROM geo_settings WHERE project_id=?').bind(owner.projectId).run();
-    const legacyRunId = crypto.randomUUID();
-    await env.DB.prepare(
-      `INSERT INTO scan_runs
-      (id,project_id,trigger_type,provider,status,observation_date,phase,context_version,due_at,created_at)
-      VALUES(?,?,'manual','perplexity','pending',?,'paid',1,?,?)`,
-    )
-      .bind(legacyRunId, owner.projectId, at.toISOString().slice(0, 10), at.getTime(), at.getTime())
-      .run();
-    await env.DB.prepare(
-      `INSERT INTO scan_run_items(id,run_id,prompt_id,phase,status,attempts_used,due_at)
-      VALUES(?,?,?,'paid','pending',0,?)`,
-    )
-      .bind(crypto.randomUUID(), legacyRunId, owner.promptIds[0], at.getTime())
-      .run();
-    await processDueScans(env, 4, at);
-    expect(fetcher).not.toHaveBeenCalled();
-    expect(
-      await env.DB.prepare('SELECT status FROM scan_runs WHERE id=?')
-        .bind(legacyRunId)
-        .first('status'),
-    ).toBe('deferred');
-    expect(
-      await env.DB.prepare('SELECT count(*) FROM provider_call_reservations WHERE scan_run_id=?')
-        .bind(legacyRunId)
-        .first('count(*)'),
-    ).toBe(0);
-    expect(
-      await env.DB.prepare('SELECT count(*) FROM geo_provider_requests WHERE project_id=?')
-        .bind(owner.projectId)
-        .first('count(*)'),
-    ).toBe(0);
   });
 
   it('retains anonymous provider spend after account deletion and revokes admission', async () => {
