@@ -58,15 +58,15 @@ Remove the workspace frame look: `--workspace-frame-*`, the 16px/12px radius fra
 
 Define as Tailwind v4 theme text tokens (`--text-<name>`, `--text-<name>--line-height`, `--text-<name>--letter-spacing`, `--text-<name>--font-weight`) so classes read `text-page-title` etc.
 
-| class                                                                                                                                                                                                            | size/line | weight | tracking | color                                 |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------ | -------- | ------------------------------------- |
-| text-page-title                                                                                                                                                                                                  | 24/32     | 600    | -0.02em  | primary                               |
-| text-section-title                                                                                                                                                                                               | 16/24     | 600    | -0.01em  | primary                               |
-| text-body                                                                                                                                                                                                        | 14/20     | 400    | 0        | secondary                             |
-| text-table                                                                                                                                                                                                       | 13/20     | 400    | 0        | primary                               |
-| text-nav                                                                                                                                                                                                         | 14/20     | 500    | 0        | secondary; active = accent-foreground |
-| text-meta                                                                                                                                                                                                        | 12/16     | 500    | 0        | muted                                 |
-| text-kpi                                                                                                                                                                                                         | 32/36     | 600    | -0.02em  | primary, `tabular-nums`               |
+| class                                                                                                                                                                                                            | size/line | weight | tracking | color                          |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------ | -------- | ------------------------------ |
+| text-page-title                                                                                                                                                                                                  | 24/32     | 600    | -0.02em  | primary                        |
+| text-section-title                                                                                                                                                                                               | 16/24     | 600    | -0.01em  | primary                        |
+| text-body                                                                                                                                                                                                        | 14/20     | 400    | 0        | secondary                      |
+| text-table                                                                                                                                                                                                       | 13/20     | 400    | 0        | primary                        |
+| text-nav                                                                                                                                                                                                         | 14/20     | 500    | 0        | secondary; active = foreground |
+| text-meta                                                                                                                                                                                                        | 12/16     | 500    | 0        | muted                          |
+| text-kpi                                                                                                                                                                                                         | 32/36     | 600    | -0.02em  | primary, `tabular-nums`        |
 | Weights allowed: 400, 500, 600 only. No 700, no 550. No uppercase+wide-tracking 10px labels: group labels become text-meta sentence case. Minimum text size 12px. All numbers in tables/KPIs use `tabular-nums`. |
 
 ## Shape, space, elevation, icons
@@ -79,7 +79,7 @@ Define as Tailwind v4 theme text tokens (`--text-<name>`, `--text-<name>--line-h
 
 ## States
 
-- hover: surface-hover; focus-visible: 2px ring --ring with 2px offset (never remove outline without replacement); active nav: surface-selected + accent-foreground text + 500 weight; disabled: text-disabled, no hover, cursor-not-allowed.
+- hover: surface-hover; focus-visible: 2px ring --ring with 2px offset (never remove outline without replacement); sidebar nav is neutral (hover --nav-hover #F1F2F5, active --nav-active #E9EBEF + foreground text + 500 weight; no muted text on those fills); in-page selected rows/lists keep surface-selected + accent-foreground; disabled: text-disabled, no hover, cursor-not-allowed.
 - Primary button bg #1662F9 -> hover #1559E4. Secondary: white bg, border-strong, primary text. Ghost: transparent -> surface-hover.
 
 ## Shared components (P3) in src/client/components/app/ (or existing location if one fits)

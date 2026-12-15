@@ -59,7 +59,6 @@ import { WorkspaceHeading } from './WorkspaceHeading';
 import { TrialStatus } from './TrialStatus';
 import { useTrialStatus } from './geo-trial';
 import { useGuideMilestone } from './workspace-guide';
-import { MonitoringNavigation } from './MonitoringNavigation';
 import { WorkspaceModal, ChoiceButtons, ChoiceList, ActiveFilters } from './WorkspaceControls';
 import { GeoFollowUpDialog } from './GeoFollowUpDialog';
 import { MarketSettings } from './MarketSettings';
@@ -2364,7 +2363,6 @@ export function GeoTrendsPage() {
         title="Trends"
         description="Track AI visibility across comparable daily answers."
       />
-      <MonitoringNavigation />
       <EvidenceFilters filter={filter} />
       <ScopeLabel filter={filter} />
       <ErrorNotice error={trends.error ?? observations.error ?? actions.error} />
@@ -2434,7 +2432,6 @@ export function GeoObservations() {
         title="Answers"
         description="Review saved AI answers, their sources and capture quality."
       />
-      <MonitoringNavigation />
       <EvidenceFilters filter={filter} />
       <label className="relative block w-full max-w-sm">
         <span className="sr-only">Search prompts on this page</span>

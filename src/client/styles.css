@@ -125,6 +125,9 @@
   --sidebar-accent-foreground: #1559e4;
   --sidebar-border: #e5e7eb;
   --sidebar-ring: #1662f9;
+  /* Sidebar nav states stay neutral; blue is only the focus ring. */
+  --nav-hover: #f1f2f5;
+  --nav-active: #e9ebef;
 }
 
 /* Landing, login and onboarding keep the v1 values of the shared shadcn tokens so the
@@ -186,6 +189,8 @@ body:has(.auth-page, .landing, .site-header, .site-footer) {
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-nav-hover: var(--nav-hover);
+  --color-nav-active: var(--nav-active);
   --color-text-secondary: var(--text-secondary);
   --color-text-disabled: var(--text-disabled);
   --color-surface-subtle: var(--surface-subtle);
@@ -295,11 +300,6 @@ body:has(.auth-page, .landing, .site-header, .site-footer) {
   }
 }
 
-/* The app reads the :root v2 tokens directly; only the selected-nav alias lives here. */
-body:has(.workspace-theme) {
-  --sidebar-selected: var(--surface-selected);
-}
-
 .workspace-shell {
   --workspace-topbar-height: 48px;
   background: var(--shell);
@@ -344,15 +344,9 @@ body:has(.workspace-theme) {
   color: var(--muted-foreground);
 }
 .workspace-nav-link[data-selected='true'] {
-  background-color: var(--sidebar-selected);
-  color: var(--accent-foreground);
+  background-color: var(--nav-active);
+  color: var(--foreground);
   font-weight: 500;
-}
-/* With the subgroup open, the current child carries the fill; the parent keeps only its color. */
-.workspace-shell:not([data-compact-sidebar='true'])
-  .workspace-nav-section:has(+ .workspace-nav-subgroup)
-  .workspace-nav-link[data-selected='true']:not([aria-current], :hover) {
-  background-color: transparent;
 }
 
 @media (min-width: 640px) {
@@ -617,8 +611,6 @@ body:has(.workspace-form-actions) .workspace-guide-dock {
     .workspace-sidebar
     :is(
       .workspace-nav-label,
-      .workspace-nav-disclosure,
-      .workspace-nav-subgroup,
       .workspace-nav-group-label,
       .workspace-sidebar-usage,
       .workspace-sidebar-brand span span,
@@ -634,8 +626,8 @@ body:has(.workspace-form-actions) .workspace-guide-dock {
 body:has([data-guide-target='/app/questions']) .workspace-nav-link[href='/app/questions'],
 body:has([data-guide-target='/app/sources']) .workspace-nav-link[href='/app/sources'],
 body:has([data-guide-target='/app/playbook']) .workspace-nav-link[href='/app/playbook'] {
-  background: var(--surface-selected);
-  color: var(--accent-foreground);
+  background: var(--nav-active);
+  color: var(--foreground);
 }
 
 .font-display {

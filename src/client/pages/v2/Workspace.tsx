@@ -57,7 +57,6 @@ import {
 } from '../../lib/billing-selection';
 import { SourceIcon } from '../../components/SourceIdentity';
 import { WorkspaceBreadcrumb } from './WorkspaceBreadcrumb';
-import { MonitoringNavigation } from './MonitoringNavigation';
 import { WorkspaceSearch, WorkspaceNotifications } from './WorkspaceTools';
 import { WorkspaceGuide, WorkspaceGuideSlot } from './WorkspaceGuide';
 import { usesLegacyMonitoring } from '../../lib/monitoring-activity';
@@ -140,7 +139,6 @@ export function V2Shell() {
     }
     return matchMedia('(max-width: 1199px)').matches;
   });
-  const [monitoringOpen, setMonitoringOpen] = useState(true);
 
   function toggleSidebar() {
     setCompactSidebar(!compactSidebar);
@@ -160,11 +158,11 @@ export function V2Shell() {
   const main = useRef<HTMLElement>(null);
   const previousPath = useRef(pathname);
   const params = new URLSearchParams(search);
-  const overviewLink = { label: 'Overview', path: '/app/overview', Icon: LayoutDashboard };
-  const monitoringLink = { label: 'Monitoring', path: '/app/questions', Icon: Radar };
   const workspaceLinks = [
-    overviewLink,
-    monitoringLink,
+    { label: 'Overview', path: '/app/overview', Icon: LayoutDashboard },
+    { label: 'Prompts', path: '/app/questions', Icon: Radar },
+    { label: 'Answers', path: '/app/observations', Icon: FileText },
+    { label: 'Trends', path: '/app/trends', Icon: ChartNoAxesCombined },
     { label: 'Sources', path: '/app/sources', Icon: Link2 },
     { label: 'Competitors', path: '/app/competitors', Icon: Users },
     { label: 'Diagnoses', path: '/app/diagnoses', Icon: ScanSearch },
@@ -298,10 +296,9 @@ export function V2Shell() {
   }
   const navItem =
     'workspace-nav-link text-nav flex min-h-11 items-center gap-2.5 rounded-md px-2.5 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring';
-  const navColors = 'text-text-secondary hover:bg-surface-hover hover:text-foreground';
+  const navColors = 'text-text-secondary hover:bg-nav-hover hover:text-foreground';
   function renderNavLink({ label, path, Icon }: (typeof workspaceLinks)[number], height: string) {
     const current = pathname === path || pathname.startsWith(`${path}/`);
-    const isSection = label === 'Monitoring' && monitoring;
     return (
       <Link
         key={path}
@@ -310,7 +307,7 @@ export function V2Shell() {
           setMobileOpen(false);
         }}
         aria-current={current ? 'page' : undefined}
-        data-selected={current || isSection}
+        data-selected={current}
         aria-label={label}
         title={label}
         className={`${navItem} ${height} ${navColors}`}
@@ -377,39 +374,11 @@ export function V2Shell() {
         className="flex min-h-0 flex-1 flex-col justify-between gap-6 overflow-y-auto overscroll-contain"
       >
         <div className="grid gap-1">
-          {renderNavLink(overviewLink, 'lg:min-h-9')}
-          <div className="workspace-nav-section flex items-center gap-1">
-            {renderNavLink(monitoringLink, 'lg:min-h-9 grow')}
-            <Button
-              className="workspace-nav-disclosure"
-              variant="ghost"
-              size="icon"
-              aria-expanded={monitoringOpen}
-              aria-label="Monitoring pages"
-              onClick={() => {
-                setMonitoringOpen(!monitoringOpen);
-              }}
-            >
-              <ChevronDown className={monitoringOpen ? '' : '-rotate-90'} aria-hidden />
-            </Button>
-          </div>
-          {monitoringOpen && (
-            <div className="workspace-nav-subgroup ml-4 border-l pl-2">
-              {renderNavLink(
-                { label: 'Answers', path: '/app/observations', Icon: FileText },
-                'lg:min-h-8',
-              )}
-              {renderNavLink(
-                { label: 'Trends', path: '/app/trends', Icon: ChartNoAxesCombined },
-                'lg:min-h-8',
-              )}
-            </div>
-          )}
-          {workspaceLinks.slice(2, 4).map((item) => renderNavLink(item, 'lg:min-h-9'))}
+          {workspaceLinks.slice(0, 6).map((item) => renderNavLink(item, 'lg:min-h-9'))}
           <p className="workspace-nav-group-label text-meta mt-4 px-2.5 pb-1 text-muted-foreground">
             Opportunities
           </p>
-          {workspaceLinks.slice(4).map((item) => renderNavLink(item, 'lg:min-h-9'))}
+          {workspaceLinks.slice(6).map((item) => renderNavLink(item, 'lg:min-h-9'))}
         </div>
         <div className="grid gap-1">
           {accountLinks.map((item) => renderNavLink(item, 'lg:min-h-9'))}
@@ -586,11 +555,6 @@ export function V2Shell() {
               )}
               {context ? (
                 <div>
-                  {/^\/app\/(?:questions|observations)\/[^/]+\/?$/u.test(pathname) && (
-                    <div className="mb-4">
-                      <MonitoringNavigation />
-                    </div>
-                  )}
                   <Outlet context={context} />
                 </div>
               ) : resource.loading ? (
