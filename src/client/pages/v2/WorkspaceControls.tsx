@@ -83,7 +83,7 @@ export function ChoiceButtons({
     <div
       role="group"
       aria-label={label}
-      className={cn('flex min-w-0 flex-wrap gap-1 rounded-lg border bg-card p-1', className)}
+      className={cn('flex min-w-0 flex-wrap gap-1 rounded-md border bg-card p-1', className)}
     >
       {options.map((option) => (
         <Button
@@ -175,7 +175,7 @@ export function ActiveFilters({
           type="button"
           onClick={item.onRemove}
           aria-label={`Remove ${item.label} filter`}
-          className="flex min-h-8 max-w-full items-center gap-2 rounded-md border bg-card px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted"
+          className="flex min-h-8 max-w-full items-center gap-2 rounded-md border bg-card px-2 py-1 text-left text-meta text-muted-foreground hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <span className="min-w-0 break-words">{item.label}</span>
           <X className="size-3 shrink-0" aria-hidden="true" />

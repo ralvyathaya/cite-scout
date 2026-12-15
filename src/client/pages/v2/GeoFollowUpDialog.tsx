@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { StateBlock } from '../../components/app';
 import { Textarea } from '../../components/ui/textarea';
 import { WorkspaceModal } from './WorkspaceControls';
 import type { GeoActionDetail } from '../../../shared/geo-actions';
@@ -84,7 +85,7 @@ export function GeoFollowUpDialog({ detail }: { detail: GeoActionDetail }) {
         <div className="space-y-3 text-sm" role="status">
           <p>Follow-up action saved with {created.evidence.length} selected starting answers.</p>
           <Link
-            className="text-primary underline"
+            className="text-primary hover:underline"
             to={`/app/playbook/${encodeURIComponent(created.action.id)}`}
             onClick={() => {
               setOpen(false);
@@ -130,7 +131,7 @@ export function GeoFollowUpDialog({ detail }: { detail: GeoActionDetail }) {
           }}
         >
           <Link
-            className="text-sm text-primary underline"
+            className="text-sm text-primary hover:underline"
             to={`/app/playbook/${encodeURIComponent(detail.action.id)}`}
             onClick={() => {
               setOpen(false);
@@ -139,11 +140,11 @@ export function GeoFollowUpDialog({ detail }: { detail: GeoActionDetail }) {
             Review previous task history
           </Link>
           {loading ? (
-            <p role="status">Loading starting answers…</p>
+            <StateBlock variant="loading" title="Loading starting answers…" />
           ) : (
             <fieldset disabled={busy} className="max-h-72 min-w-0 space-y-3 overflow-y-auto pr-1">
               <legend className="mb-2 text-sm font-medium">Choose starting answers</legend>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-meta text-muted-foreground">
                 Choose one answer per question and engine. Only complete answers with a usable
                 analysis and matching monitoring settings can be saved.
               </p>
@@ -152,51 +153,53 @@ export function GeoFollowUpDialog({ detail }: { detail: GeoActionDetail }) {
                   No starting answers are available. Save and review an answer first.
                 </p>
               )}
-              {evidence.map((proof) => (
-                <div key={proof.analysisId} className="min-w-0 rounded-lg border p-3 text-sm">
-                  <label className="flex items-start gap-3">
-                    <input
-                      type="checkbox"
-                      className="mt-1 size-4 shrink-0 accent-primary"
-                      checked={selected.includes(proof.analysisId)}
-                      onChange={(event) => {
-                        setSelected((previous) =>
-                          event.target.checked
-                            ? [...previous, proof.analysisId]
-                            : previous.filter((id) => id !== proof.analysisId),
-                        );
-                      }}
-                    />
-                    <span className="min-w-0 break-words">
-                      {proof.scope.context.promptText}
-                      <span className="mt-1 block text-xs text-muted-foreground">
-                        {geoSurfaces[proof.scope.context.engine].label} ·{' '}
-                        {new Date(proof.scope.capturedAt).toLocaleString()}
+              <div className="divide-y rounded-lg border px-3 empty:hidden">
+                {evidence.map((proof) => (
+                  <div key={proof.analysisId} className="min-w-0 py-3 text-sm">
+                    <label className="flex items-start gap-3">
+                      <input
+                        type="checkbox"
+                        className="mt-1 size-4 shrink-0 accent-primary"
+                        checked={selected.includes(proof.analysisId)}
+                        onChange={(event) => {
+                          setSelected((previous) =>
+                            event.target.checked
+                              ? [...previous, proof.analysisId]
+                              : previous.filter((id) => id !== proof.analysisId),
+                          );
+                        }}
+                      />
+                      <span className="min-w-0 break-words">
+                        {proof.scope.context.promptText}
+                        <span className="mt-1 block text-meta text-muted-foreground">
+                          {geoSurfaces[proof.scope.context.engine].label} ·{' '}
+                          {new Date(proof.scope.capturedAt).toLocaleString()}
+                        </span>
                       </span>
-                    </span>
-                  </label>
-                  <Link
-                    className="ml-7 mt-2 inline-block text-xs text-primary underline"
-                    to={`/app/observations/${encodeURIComponent(proof.observationId)}`}
-                  >
-                    Inspect original answer
-                  </Link>
-                  <details className="ml-7 mt-2 text-xs text-muted-foreground">
-                    <summary className="cursor-pointer">Answer details</summary>
-                    <p className="mt-1 break-words">
-                      {proof.scope.context.collector} ·{' '}
-                      {proof.scope.context.requestedModel ?? 'Model not requested'} ·{' '}
-                      {proof.scope.context.languageCode} / {proof.scope.context.locationCode} /{' '}
-                      {proof.scope.context.device}
-                    </p>
-                    <p className="mt-1 break-all">
-                      Prompt version {proof.scope.context.promptVersionId} ·{' '}
-                      {proof.scope.context.collectorVersion} · output limit{' '}
-                      {proof.scope.context.maxOutputTokens}
-                    </p>
-                  </details>
-                </div>
-              ))}
+                    </label>
+                    <Link
+                      className="ml-7 mt-2 inline-block text-xs text-primary hover:underline"
+                      to={`/app/observations/${encodeURIComponent(proof.observationId)}`}
+                    >
+                      Inspect original answer
+                    </Link>
+                    <details className="ml-7 mt-2 text-meta text-muted-foreground">
+                      <summary className="cursor-pointer">Answer details</summary>
+                      <p className="mt-1 break-words">
+                        {proof.scope.context.collector} ·{' '}
+                        {proof.scope.context.requestedModel ?? 'Model not requested'} ·{' '}
+                        {proof.scope.context.languageCode} / {proof.scope.context.locationCode} /{' '}
+                        {proof.scope.context.device}
+                      </p>
+                      <p className="mt-1 break-all">
+                        Prompt version {proof.scope.context.promptVersionId} ·{' '}
+                        {proof.scope.context.collectorVersion} · output limit{' '}
+                        {proof.scope.context.maxOutputTokens}
+                      </p>
+                    </details>
+                  </div>
+                ))}
+              </div>
             </fieldset>
           )}
           <p className="text-sm" aria-live="polite">
@@ -232,12 +235,12 @@ export function GeoFollowUpDialog({ detail }: { detail: GeoActionDetail }) {
               }}
             />
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-meta text-muted-foreground">
             After creating this action, do the work in your own tools. Record the actual URL and
             completion time when you finish, then compare new answers.
           </p>
           {error && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-body text-danger">
               {error}
             </p>
           )}

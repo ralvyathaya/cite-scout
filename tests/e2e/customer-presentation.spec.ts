@@ -216,7 +216,9 @@ test('playbook distinguishes an empty task list from unavailable tasks', async (
   await expect(page.getByText(/No tasks in this view\./)).toBeVisible();
   unavailable = true;
   await page.reload();
-  await expect(page.getByRole('alert')).toContainText('Saved tasks unavailable.');
+  await expect(page.getByRole('alert').filter({ hasText: 'Saved tasks unavailable.' })).toHaveCount(
+    1,
+  );
   await expect(page.getByText(/Tasks are unavailable right now/)).toBeVisible();
   await expect(page.getByText(/No tasks in this view\.|0 tasks in this view/)).toHaveCount(0);
   expect(mutations).toEqual([]);
@@ -328,7 +330,7 @@ test('workspace and public pages keep consistent local fonts, including portals'
   await page.goto('/app/settings');
   const heading = page.getByRole('heading', { name: 'Settings', exact: true });
   await expect(heading).toHaveCSS('font-family', /Switzer/);
-  await expect(heading).toHaveCSS('font-weight', '650');
+  await expect(heading).toHaveCSS('font-weight', '600');
   expect(
     await page.evaluate(async () => {
       const faces = await Promise.all([

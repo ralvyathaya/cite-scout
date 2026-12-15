@@ -3,16 +3,17 @@ import { ArrowRight, CheckCircle2, FileSearch, RefreshCw } from 'lucide-react';
 import { Link, Navigate, useOutletContext, useSearchParams } from 'react-router';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
+import { Kpi, KpiRatio, KpiStrip, StateBlock } from '../../components/app';
 import { api, useResource } from './api';
 import { RunProgress, type WorkspaceContext } from './Workspace';
 import type { V2ObservationPayload, V2QuestionsPayload } from '../../../shared/v2';
 import type { GeoSettings } from '../../../shared/geo';
 import { GeoOverview } from './GeoWorkspace';
-import { WorkspaceHeading, WorkspaceMetric } from './WorkspaceHeading';
+import { WorkspaceHeading } from './WorkspaceHeading';
 import { usesLegacyMonitoring } from '../../lib/monitoring-activity';
 import { notify } from '../../lib/notify';
 
-const box = 'min-w-0 rounded-lg border bg-card p-4 sm:p-[18px]';
+const box = 'min-w-0 rounded-lg border bg-card p-4 sm:p-5';
 const time = (at: string | null) =>
   at
     ? new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -21,7 +22,8 @@ const time = (at: string | null) =>
 export function V2Overview() {
   const { data } = useOutletContext<WorkspaceContext>();
   const settings = useResource<GeoSettings>('/geo/settings');
-  if (settings.loading) return <p role="status">Loading monitoring configuration…</p>;
+  if (settings.loading)
+    return <StateBlock variant="loading" title="Loading monitoring configuration…" />;
   return !usesLegacyMonitoring(data, settings.data?.configured) ? (
     <GeoOverview monitoringSettings={settings} />
   ) : (
@@ -100,7 +102,7 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
             <RefreshCw className={`size-4 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
             {busy ? 'Requesting check…' : 'Monitor Prompts'}
           </Button>
-          <p id="monitor-status" className="text-xs text-muted-foreground">
+          <p id="monitor-status" className="text-meta text-muted-foreground">
             {reason ??
               (data.canScan
                 ? 'Perplexity · daily checks within your usage allowance.'
@@ -109,7 +111,7 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
         </div>
       </div>
       {rows.error && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-body text-danger">
           <p role="alert">{rows.error.message}</p>
           <Button variant="outline" size="sm" onClick={() => void rows.reload()}>
             Retry saved answers
@@ -117,45 +119,43 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
         </div>
       )}
       {runId && <RunProgress id={runId} />}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-meta text-muted-foreground">
         <span>Latest saved check per active prompt · Perplexity Agent API</span>
         <span>Last capture: {time(summary?.to ?? null)}</span>
       </div>
       {rows.loading ? (
-        <p role="status">Loading your observations…</p>
+        <StateBlock variant="loading" title="Loading your observations…" rows={2} />
       ) : (
-        <div className="workspace-metrics grid sm:grid-cols-2 xl:grid-cols-4">
-          {(
-            [
-              [
-                'Brand match',
-                summary?.available
-                  ? `${String(Math.round((summary.brandMatched / summary.available) * 100))}%`
-                  : '—',
-                summary
-                  ? `${String(summary.brandMatched)} of ${String(summary.available)} available answers`
-                  : 'Answer summary unavailable',
-              ],
-              [
-                'Answer coverage',
-                summary ? `${String(summary.available)} / ${String(summary.tracked)}` : '—',
-                'Active prompts with a saved answer',
-              ],
-              [
-                'Comparable changes',
-                summary ? `${String(summary.changed)} / ${String(summary.comparable)}` : '—',
-                'Changes among comparable prompt pairs',
-              ],
-              [
-                'Observation allowance',
-                `${String(data.usage.month)} / ${String(data.usage.monthlyLimit)}`,
-                `This month · ${String(data.usage.today)} / ${String(data.usage.dailyLimit)} today`,
-              ],
-            ] as const
-          ).map(([label, value, description]) => (
-            <WorkspaceMetric key={label} label={label} value={value} description={description} />
-          ))}
-        </div>
+        <KpiStrip>
+          <Kpi
+            label="Brand match"
+            value={
+              summary?.available
+                ? `${String(Math.round((summary.brandMatched / summary.available) * 100))}%`
+                : null
+            }
+            footnote={
+              summary
+                ? `${String(summary.brandMatched)} of ${String(summary.available)} available answers`
+                : 'Answer summary unavailable'
+            }
+          />
+          <Kpi
+            label="Answer coverage"
+            value={summary ? <KpiRatio value={summary.available} total={summary.tracked} /> : null}
+            footnote="Active prompts with a saved answer"
+          />
+          <Kpi
+            label="Comparable changes"
+            value={summary ? <KpiRatio value={summary.changed} total={summary.comparable} /> : null}
+            footnote="Changes among comparable prompt pairs"
+          />
+          <Kpi
+            label="Observation allowance"
+            value={<KpiRatio value={data.usage.month} total={data.usage.monthlyLimit} />}
+            footnote={`This month · ${String(data.usage.today)} / ${String(data.usage.dailyLimit)} today`}
+          />
+        </KpiStrip>
       )}
       <div className="grid gap-4">
         <section
@@ -163,8 +163,10 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
           aria-labelledby="legacy-priority-title"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5">
-            <h2 id="legacy-priority-title">Changes worth investigating</h2>
-            <Link to="/app/questions" className="text-xs font-medium text-primary">
+            <h2 id="legacy-priority-title" className="text-section-title text-foreground">
+              Changes worth investigating
+            </h2>
+            <Link to="/app/questions" className="text-meta text-primary hover:underline">
               All prompts →
             </Link>
           </div>
@@ -193,24 +195,24 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
                 <tr>
                   <td colSpan={4} className="p-4">
                     {rows.loading ? (
-                      <p role="status">Loading changes…</p>
+                      <StateBlock variant="loading" title="Loading changes…" rows={2} />
                     ) : rows.error ? (
-                      <p className="text-muted-foreground">
+                      <p className="text-text-secondary">
                         Changes are unavailable. Reload to try again.
                       </p>
                     ) : (
-                      <div className="flex gap-3 rounded-md bg-muted/45 p-3">
+                      <div className="flex gap-3">
                         <CheckCircle2
                           className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                           aria-hidden="true"
                         />
                         <div>
-                          <p className="font-medium">
+                          <p className="font-medium text-foreground">
                             {summary?.available
                               ? 'No flagged changes in the latest checks'
                               : 'Your baseline starts here'}
                           </p>
-                          <p className="mt-1 text-xs text-muted-foreground">
+                          <p className="mt-1 text-body text-text-secondary">
                             {summary?.available
                               ? 'Inspect saved answers below. Comparable changes need matching measurement context.'
                               : 'Monitor your prompts to capture answers and start building an evidence history.'}
@@ -246,7 +248,7 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
                         to={`/app/questions/${q.id}${q.latest ? `?observation=${q.latest.id}` : ''}`}
                         className="text-xs font-medium text-primary hover:underline"
                       >
-                        View check ↗
+                        View check
                       </Link>
                     </td>
                   </tr>
@@ -254,7 +256,7 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
               )}
             </tbody>
           </table>
-          <details className="border-t px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+          <details className="border-t px-4 py-3 text-meta text-muted-foreground">
             <summary className="cursor-pointer font-medium text-foreground">
               How these summaries work
             </summary>
@@ -266,7 +268,7 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
           </details>
         </section>
         <section className={`${box} space-y-4`}>
-          <h2 className="font-semibold">Monitoring & usage</h2>
+          <h2 className="text-section-title text-foreground">Monitoring & usage</h2>
           <div className="space-y-3 text-sm">
             <div className="flex justify-between gap-3">
               <span className="text-muted-foreground">Current engine</span>
@@ -285,7 +287,7 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
           </div>
           <Link
             to="/app/settings#monitoring"
-            className="inline-flex items-center gap-2 text-xs font-medium text-primary"
+            className="inline-flex items-center gap-2 text-meta text-primary hover:underline"
           >
             Configure monitoring <ArrowRight className="size-3" aria-hidden="true" />
           </Link>
@@ -294,56 +296,60 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
       <div className="grid items-start gap-5 xl:grid-cols-[1fr_1.15fr]">
         <section className={`${box} space-y-4`}>
           <div className="flex justify-between gap-2">
-            <h2 className="font-semibold">What to inspect next</h2>
-            <span className="text-xs text-muted-foreground">{questions.length} active prompts</span>
+            <h2 className="text-section-title text-foreground">What to inspect next</h2>
+            <span className="text-meta text-muted-foreground tabular-nums">
+              {questions.length} active prompts
+            </span>
           </div>
           {rows.error ? (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-body text-text-secondary">
               Saved prompts are unavailable. Reload to try again.
             </p>
           ) : (
             !rows.loading &&
             !questions.length && (
-              <p className="text-sm text-muted-foreground">Add your buyer questions in Prompts.</p>
+              <p className="text-body text-text-secondary">Add your buyer questions in Prompts.</p>
             )
           )}
-          {questions.slice(0, 8).map((q) => (
-            <div
-              key={q.id}
-              className={`rounded-lg border p-3 ${selectedRow?.id === q.id ? 'border-primary/30 bg-primary/5' : ''}`}
-            >
-              <button
-                type="button"
-                className="w-full text-left text-sm font-medium hover:text-primary"
-                onClick={() => {
-                  setSelected(q.id);
-                }}
-                aria-pressed={selectedRow?.id === q.id}
+          <div className="-mx-2 divide-y">
+            {questions.slice(0, 8).map((q) => (
+              <div
+                key={q.id}
+                className={`rounded-md px-2 py-3 ${selectedRow?.id === q.id ? 'bg-surface-selected [&_.text-muted-foreground]:text-text-secondary' : 'hover:bg-surface-subtle'}`}
               >
-                {q.text}
-              </button>
-              <p className="mt-2 text-xs text-muted-foreground">
-                {q.latest
-                  ? q.latest.brandMatched
-                    ? 'Brand match found'
-                    : 'No literal brand match in saved answer'
-                  : 'No saved answer yet'}
-              </p>
-              {q.latest && (
-                <Link
-                  className="mt-2 inline-block text-xs font-medium text-primary"
-                  to={`/app/questions/${q.id}?observation=${q.latest.id}`}
+                <button
+                  type="button"
+                  className="w-full text-left text-body font-medium text-foreground hover:text-primary"
+                  onClick={() => {
+                    setSelected(q.id);
+                  }}
+                  aria-pressed={selectedRow?.id === q.id}
                 >
-                  {q.previousId ? 'Compare checks' : 'Inspect saved answer'}
-                </Link>
-              )}
-            </div>
-          ))}
+                  {q.text}
+                </button>
+                <p className="mt-1 text-meta text-muted-foreground">
+                  {q.latest
+                    ? q.latest.brandMatched
+                      ? 'Brand match found'
+                      : 'No literal brand match in saved answer'
+                    : 'No saved answer yet'}
+                </p>
+                {q.latest && (
+                  <Link
+                    className="mt-1 inline-block text-meta text-primary hover:underline"
+                    to={`/app/questions/${q.id}?observation=${q.latest.id}`}
+                  >
+                    {q.previousId ? 'Compare checks' : 'Inspect saved answer'}
+                  </Link>
+                )}
+              </div>
+            ))}
+          </div>
         </section>
         <section className={`${box} space-y-4`} aria-label="Original observation evidence">
           <div className="flex items-center gap-2">
-            <FileSearch className="size-4 text-primary" aria-hidden="true" />
-            <h2 className="font-semibold">Original answer evidence</h2>
+            <FileSearch className="size-4 text-muted-foreground" aria-hidden="true" />
+            <h2 className="text-section-title text-foreground">Original answer evidence</h2>
           </div>
           {proof.error && (
             <p role="alert" className="text-sm text-destructive">
@@ -351,34 +357,34 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
             </p>
           )}
           {proof.loading ? (
-            <p role="status">Loading original evidence…</p>
+            <StateBlock variant="loading" title="Loading original evidence…" rows={2} />
           ) : observation ? (
             <>
-              <div className="rounded-lg border bg-muted/20 p-3">
-                <p className="text-xs font-medium text-muted-foreground">Observed prompt</p>
-                <p className="mt-1 whitespace-pre-wrap text-sm">
+              <div>
+                <p className="text-meta text-muted-foreground">Observed prompt</p>
+                <p className="mt-1 whitespace-pre-wrap text-body text-foreground">
                   {observation.context?.text ?? observation.questionText}
                 </p>
-                <p className="mt-3 text-xs text-muted-foreground">
+                <p className="mt-3 text-meta text-muted-foreground">
                   Perplexity Agent API · {time(observation.capturedAt)}
                 </p>
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1 text-meta text-muted-foreground">
                   {observation.capture
                     ? `Model: ${observation.capture.model} · Original saved response`
                     : 'Historical answer · original model metadata unavailable'}
                 </p>
               </div>
               {excerpt ? (
-                <blockquote className="whitespace-pre-wrap break-words border-l-2 border-primary/40 pl-4 text-sm leading-relaxed">
+                <blockquote className="whitespace-pre-wrap break-words border-l-2 border-border-strong pl-4 text-body text-text-secondary">
                   {excerpt.slice(0, 600)}
                   {excerpt.length > 600 && '…'}
                 </blockquote>
               ) : (
-                <p className="text-sm text-muted-foreground">
+                <p className="text-body text-text-secondary">
                   No answer text is available in this saved observation.
                 </p>
               )}
-              <p className="text-xs text-muted-foreground">
+              <p className="text-meta text-muted-foreground">
                 Original excerpt, not a generated summary. Open the full answer to inspect returned
                 sources and citation linkage.
               </p>
@@ -389,7 +395,7 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
               </Button>
             </>
           ) : (
-            <div className="rounded-lg bg-muted/30 p-4 text-sm text-muted-foreground">
+            <div className="text-body text-text-secondary">
               {selectedRow
                 ? 'This prompt has no saved answer yet. Monitor prompts to capture original evidence.'
                 : 'Select an active prompt after completing project setup.'}

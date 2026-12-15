@@ -45,7 +45,9 @@ export function PricingPlans({
             </Button>
           ))}
         </div>
-        <span className="text-xs text-muted-foreground">Annual saves 16.7% · two months free</span>
+        <span className="text-meta text-muted-foreground">
+          Annual saves 16.7% · two months free
+        </span>
       </div>
       <div className="grid items-stretch gap-4 md:grid-cols-3">
         {publicPlans.map((plan) => {
@@ -62,10 +64,10 @@ export function PricingPlans({
             <article
               key={plan.id}
               aria-label={`${plan.name} plan`}
-              className={`flex min-w-0 flex-col rounded-xl border bg-card p-5 shadow-sm sm:p-6 ${selected ? 'border-primary ring-1 ring-primary/20' : ''}`}
+              className={`flex min-w-0 flex-col rounded-lg border bg-card p-5 sm:p-6 ${selected ? 'border-primary' : ''}`}
             >
               <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xl font-semibold">{plan.name}</h2>
+                <h2 className="text-section-title text-foreground">{plan.name}</h2>
                 {selected ? (
                   <Badge variant="secondary">Your selection</Badge>
                 ) : (
@@ -74,7 +76,7 @@ export function PricingPlans({
                 )}
               </div>
               <p className="mt-5 flex flex-wrap items-baseline gap-1.5">
-                <strong className="text-4xl font-semibold tabular-nums">
+                <strong className="text-kpi text-foreground tabular-nums">
                   $
                   {interval === 'year'
                     ? plan.annualPriceUsd.toLocaleString('en-US')
@@ -109,7 +111,11 @@ export function PricingPlans({
                 <Button
                   className="mt-auto w-full"
                   variant={
-                    selected || (!selectedPlan && plan.id === 'growth') ? 'default' : 'outline'
+                    // An unavailable plan renders as a disabled outline, so the one filled
+                    // button is always an action the user can take.
+                    available && (selected || (!selectedPlan && plan.id === 'growth'))
+                      ? 'default'
+                      : 'outline'
                   }
                   disabled={busy || !available}
                   aria-busy={pending || undefined}

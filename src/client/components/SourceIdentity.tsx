@@ -14,7 +14,7 @@ export function SafeSource({ url, children }: { url: string; children: ReactNode
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      className="break-words text-primary underline underline-offset-4"
+      className="break-words text-primary underline-offset-4 hover:underline"
     >
       {children}
       <ExternalLink className="ml-1 inline size-3" aria-hidden="true" />
@@ -35,7 +35,7 @@ export function AnswerSources({ observation }: { observation: GeoObservation }) 
   );
   if (!domains.length)
     return (
-      <span className="text-xs text-muted-foreground">
+      <span className="text-meta text-muted-foreground">
         {observation.capture.sources.length ? 'Source domains unavailable' : 'No saved sources'}
       </span>
     );

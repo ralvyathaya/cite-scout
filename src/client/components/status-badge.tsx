@@ -20,12 +20,12 @@ function normalize(classification: string | null): Classification {
 }
 
 const classificationStyles: Record<Classification, string> = {
-  displaced: 'bg-amber-50 text-amber-800 border border-amber-200',
-  recommended: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
-  mentioned: 'bg-zinc-100 text-zinc-600 border border-zinc-200',
-  negative: 'bg-red-50 text-red-700 border border-red-200',
-  absent: 'bg-red-50/60 text-red-700 border border-red-200/80',
-  unknown: 'bg-zinc-50 text-zinc-600 border border-zinc-200',
+  displaced: 'border-warning-border bg-warning-bg text-warning',
+  recommended: 'border-success-border bg-success-bg text-success',
+  mentioned: 'border-border bg-surface-hover text-text-secondary',
+  negative: 'border-danger-border bg-danger-bg text-danger',
+  absent: 'border-danger-border bg-background text-danger',
+  unknown: 'border-border bg-surface-subtle text-muted-foreground',
 };
 
 const classificationLabels: Record<Classification, string> = {
@@ -89,7 +89,7 @@ export function ObservationSignal({
         </p>
       )}
       {insight.context === 'negative' && (
-        <p className="text-xs text-red-700">Negative brand context detected</p>
+        <p className="text-xs text-danger">Negative brand context detected</p>
       )}
       {insight.status !== 'unknown' && attemptStatus === 'failed' && (
         <p className="text-xs text-muted-foreground">

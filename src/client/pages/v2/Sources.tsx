@@ -13,10 +13,13 @@ import { geoSurfaces, type GeoEngine, type GeoObservation } from '../../../share
 import type { GeoSourceOpportunity } from '../../../shared/geo-actions';
 import type { WorkspaceContext } from './Workspace';
 import { ApiError, api, useResource } from './api';
-import { WorkspaceHeading, WorkspaceMetric } from './WorkspaceHeading';
+import { WorkspaceHeading } from './WorkspaceHeading';
+import { Kpi, KpiStrip, StateBlock } from '../../components/app';
 import { ActiveFilters, ChoiceButtons, ChoiceList, WorkspaceModal } from './WorkspaceControls';
 
-const field = 'h-10 min-w-0 max-w-full rounded-lg border bg-card px-2 text-sm';
+const field =
+  'h-10 min-w-0 max-w-full rounded-md border border-border-strong bg-background px-2 text-sm';
+const num = 'md:text-right tabular-nums';
 const cell = 'min-w-0 break-words px-3 py-2';
 type AnswerCache = Map<string, Promise<GeoObservation>>;
 
@@ -74,7 +77,7 @@ function SupportingAnswer({
     };
   }, [id, cache, attempt]);
   return (
-    <li className="min-w-0 rounded-lg border bg-card px-3 py-2">
+    <li className="min-w-0 px-3 py-2">
       <Link
         to={to}
         state={{ returnTo }}
@@ -83,7 +86,7 @@ function SupportingAnswer({
         {answer?.context.promptText ?? 'Open saved answer'}
       </Link>
       {answer ? (
-        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <p className="mt-1 flex flex-wrap items-center gap-2 text-meta text-muted-foreground">
           <EngineIcon engine={answer.engine} />
           {geoSurfaces[answer.engine].label} ·{' '}
           <time dateTime={answer.capturedAt}>{new Date(answer.capturedAt).toLocaleString()}</time> ·{' '}
@@ -94,10 +97,10 @@ function SupportingAnswer({
               : 'Complete capture'}
         </p>
       ) : error ? (
-        <p role="status" className="mt-1 text-xs text-muted-foreground">
+        <p role="status" className="mt-1 text-meta text-muted-foreground">
           Preview unavailable. The saved answer can still be opened.{' '}
           <button
-            className="min-h-7 text-primary underline"
+            className="min-h-7 text-primary hover:underline"
             onClick={() => {
               cache.delete(id);
               setError(false);
@@ -108,7 +111,7 @@ function SupportingAnswer({
           </button>
         </p>
       ) : (
-        <p role="status" className="mt-1 text-xs text-muted-foreground">
+        <p role="status" className="mt-1 text-meta text-muted-foreground">
           Loading answer preview…
         </p>
       )}
@@ -131,16 +134,16 @@ function SourceEvidence({
   const ids = Array.from(new Set(source.observationIds));
   return (
     <div className="space-y-3 p-3 sm:p-4">
-      <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+      <div className="flex flex-wrap gap-x-5 gap-y-1 text-meta text-muted-foreground">
         <span>{source.returnedResults} answers with search results</span>
         <span>{source.answerReferences} answers with references</span>
         <span>{source.inlineReferences} answers with verified inline references</span>
       </div>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-meta text-muted-foreground">
         {ownershipLabels[source.role]} · Counts use eligible classified saved answers. A returned
         search result does not establish citation use.
       </p>
-      <ul className="grid gap-2 md:grid-cols-2">
+      <ul className="divide-y rounded-lg border">
         {ids.slice(0, count).map((id) => (
           <SupportingAnswer
             key={id}
@@ -162,7 +165,7 @@ function SourceEvidence({
           Load 5 more answers
         </Button>
       )}
-      <details className="text-xs text-muted-foreground">
+      <details className="text-meta text-muted-foreground">
         <summary className="cursor-pointer font-medium">Source context</summary>
         <p className="mt-2">
           {source.observations} of {source.denominator} eligible answers in scope. Competitor
@@ -411,21 +414,19 @@ export function GeoSources() {
         })}
       </nav>
       {sources.data && !sources.error && (
-        <div className="workspace-metrics grid grid-cols-3">
-          <WorkspaceMetric compact label="Pages" value={sources.data.length} />
-          <WorkspaceMetric
-            compact
+        <KpiStrip className="grid-cols-3 py-2">
+          <Kpi label="Pages" value={sources.data.length} />
+          <Kpi
             label="Domains"
             value={new Set(sources.data.map((source) => sourceHost(source.url))).size}
           />
-          <WorkspaceMetric
-            compact
+          <Kpi
             label="Referenced pages"
             value={sources.data.filter((source) => source.answerReferences > 0).length}
           />
-        </div>
+        </KpiStrip>
       )}
-      <div className="monitoring-toolbar flex flex-wrap items-center gap-2 rounded-t-xl border border-b-0 bg-card px-3 py-2">
+      <div className="monitoring-toolbar flex flex-wrap items-center gap-2 rounded-t-lg border border-b-0 bg-card px-3 py-2">
         <div className="flex min-w-0 flex-1 basis-full items-center gap-2 md:basis-48">
           <label className="relative min-w-0 flex-1 basis-48">
             <Search
@@ -547,38 +548,43 @@ export function GeoSources() {
           ]}
         />
       </div>
-      <div className="overflow-hidden rounded-b-xl border bg-card">
+      <div className="overflow-hidden rounded-b-lg border bg-card">
         {sources.loading ? (
-          <p role="status" className="p-4 text-sm">
-            Loading saved sources…
-          </p>
+          <StateBlock variant="loading" title="Loading saved sources…" className="p-4" />
         ) : sources.error ? (
-          <div className="space-y-2 p-4 text-sm">
-            <p role="alert">
-              {sources.error instanceof ApiError && sources.error.code === 'GEO_SCOPE_TOO_LARGE'
+          <StateBlock
+            variant="error"
+            title="Saved sources unavailable"
+            description={
+              sources.error instanceof ApiError && sources.error.code === 'GEO_SCOPE_TOO_LARGE'
                 ? 'Too many saved answers in this scope. Choose a shorter period or filter by engine or prompt.'
-                : `Saved sources unavailable. ${sources.error.message}`}
-            </p>
-            <Button variant="outline" size="sm" onClick={() => void sources.reload()}>
-              Retry saved sources
-            </Button>
-          </div>
+                : `Saved sources unavailable. ${sources.error.message}`
+            }
+            primaryAction={
+              <Button variant="outline" size="sm" onClick={() => void sources.reload()}>
+                Retry saved sources
+              </Button>
+            }
+          />
         ) : !sources.data ? (
-          <p role="alert" className="p-4 text-sm">
-            Saved sources are unavailable. Refresh saved sources to try again.
-          </p>
+          <StateBlock
+            variant="error"
+            title="Saved sources are unavailable"
+            description="Refresh saved sources to try again."
+          />
         ) : !rows ? (
-          <p className="p-5 text-sm text-muted-foreground">
-            No saved sources match this scope and filters. Incomplete or unclassified answers remain
-            available in Monitoring.
-          </p>
+          <StateBlock
+            variant="empty"
+            title="No saved sources match this scope and filters"
+            description="Incomplete or unclassified answers remain available in Monitoring."
+          />
         ) : (
-          <table className="sources-table w-full table-fixed text-left text-sm">
+          <table className="sources-table w-full table-fixed text-left text-table text-foreground">
             <caption className="sr-only">
               {view === 'pages' ? 'Saved source pages' : 'Saved source domains'} in the selected
               scope
             </caption>
-            <thead className="bg-muted/40">
+            <thead className="bg-surface-subtle text-meta text-muted-foreground">
               <tr>
                 <th scope="col" className={`${cell} w-[34%]`}>
                   {view === 'pages' ? 'Page' : 'Domain'}
@@ -586,10 +592,10 @@ export function GeoSources() {
                 <th scope="col" className={`${cell} w-[14%]`}>
                   Ownership
                 </th>
-                <th scope="col" className={`${cell} w-[9%]`}>
+                <th scope="col" className={`${cell} ${num} w-[9%]`}>
                   {view === 'pages' ? 'Answers' : 'Pages'}
                 </th>
-                <th scope="col" className={`${cell} w-[11%]`}>
+                <th scope="col" className={`${cell} ${num} w-[11%]`}>
                   {view === 'pages' ? 'Referenced' : 'Answers'}
                 </th>
                 <th scope="col" className={`${cell} w-[17%]`}>
@@ -603,7 +609,7 @@ export function GeoSources() {
             <tbody>
               {view === 'pages'
                 ? pages.slice(start, start + 25).map((source) => (
-                    <tr key={source.url} className="border-t align-top hover:bg-muted/10">
+                    <tr key={source.url} className="border-t align-top hover:bg-surface-subtle">
                       <th scope="row" className={`${cell} font-normal`}>
                         <div className="flex min-w-0 items-start gap-2">
                           <SourceIcon url={source.url} />
@@ -611,7 +617,7 @@ export function GeoSources() {
                             <SafeSource url={source.url}>
                               {source.title ?? source.domain}
                             </SafeSource>
-                            <p className="mt-1 break-all text-xs text-muted-foreground">
+                            <p className="mt-1 break-all text-meta text-muted-foreground">
                               {source.url.replace(/^https?:\/\//u, '')}
                             </p>
                           </div>
@@ -620,10 +626,10 @@ export function GeoSources() {
                       <td className={cell} data-label="Ownership">
                         <Badge variant="outline">{ownershipLabels[source.role]}</Badge>
                       </td>
-                      <td className={cell} data-label="Answers">
+                      <td className={`${cell} ${num}`} data-label="Answers">
                         {source.observations}
                       </td>
-                      <td className={cell} data-label="Referenced">
+                      <td className={`${cell} ${num}`} data-label="Referenced">
                         {source.answerReferences}
                       </td>
                       <td className={cell} data-label="Engines">
@@ -658,7 +664,10 @@ export function GeoSources() {
                     next.set('domain', domain.domain);
                     if (owner === 'mixed') next.delete('owner');
                     return (
-                      <tr key={domain.domain} className="border-t align-top hover:bg-muted/10">
+                      <tr
+                        key={domain.domain}
+                        className="border-t align-top hover:bg-surface-subtle"
+                      >
                         <th scope="row" className={`${cell} font-medium`}>
                           <Link
                             className="flex min-w-0 items-center gap-2 hover:text-primary"
@@ -671,10 +680,10 @@ export function GeoSources() {
                         <td className={cell} data-label="Ownership">
                           <Badge variant="outline">{ownershipLabels[domain.role]}</Badge>
                         </td>
-                        <td className={cell} data-label="Pages">
+                        <td className={`${cell} ${num}`} data-label="Pages">
                           {domain.pages.length}
                         </td>
-                        <td className={cell} data-label="Answers">
+                        <td className={`${cell} ${num}`} data-label="Answers">
                           {domain.observationIds.size}
                         </td>
                         <td className={cell} data-label="Engines">
@@ -693,7 +702,7 @@ export function GeoSources() {
         )}
       </div>
       {sources.data && !sources.error && (
-        <footer className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <footer className="flex flex-wrap items-center justify-between gap-2 text-meta text-muted-foreground">
           <span>
             {rows ? start + 1 : 0}–{Math.min(start + 25, rows)} of {rows} {view} · eligible saved
             answers

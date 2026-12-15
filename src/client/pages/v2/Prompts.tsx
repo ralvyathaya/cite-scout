@@ -3,7 +3,6 @@ import { Link, useOutletContext, useSearchParams } from 'react-router';
 import {
   ChevronDown,
   FolderOpen,
-  ListChecks,
   MoreHorizontal,
   Plus,
   Search,
@@ -17,6 +16,7 @@ import { notify } from '../../lib/notify';
 import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
 import { Badge } from '../../components/ui/badge';
+import { StateBlock } from '../../components/app';
 import {
   Dialog,
   DialogContent,
@@ -322,7 +322,7 @@ export function PromptWorkspace({
                 <label className="block space-y-2 text-sm">
                   Market
                   <select
-                    className="h-10 w-full rounded-md border bg-background px-2 text-sm"
+                    className="h-10 w-full rounded-md border border-border-strong bg-background px-2 text-sm"
                     value={chosenMarket}
                     onChange={(event) => {
                       setAddMarket(event.target.value);
@@ -350,7 +350,7 @@ export function PromptWorkspace({
                 />
               </label>
               {error && (
-                <p role="alert" className="text-sm text-destructive">
+                <p role="alert" className="text-body text-danger">
                   {error.message}
                 </p>
               )}
@@ -460,7 +460,7 @@ export function PromptWorkspace({
                 ))}
               </fieldset>
               {retired.map((id) => (
-                <div key={id} className="space-y-2 rounded-lg border p-3 text-sm">
+                <div key={id} className="space-y-2 rounded-lg bg-surface-subtle p-3 text-sm">
                   <p>Inactive member: {prompts.find((prompt) => prompt.id === id)?.text ?? id}</p>
                   <Button
                     type="button"
@@ -475,12 +475,12 @@ export function PromptWorkspace({
                 </div>
               ))}
               {retired.length > 0 && (
-                <p className="text-sm text-muted-foreground">
+                <p className="text-body text-text-secondary">
                   Remove inactive members before saving. Their saved answers stay available.
                 </p>
               )}
               {error && (
-                <p role="alert" className="text-sm text-destructive">
+                <p role="alert" className="text-body text-danger">
                   {error.message}
                 </p>
               )}
@@ -524,12 +524,12 @@ export function PromptWorkspace({
     <div className="space-y-2">
       {notice}
       {atLimit && !overLimit && (
-        <p id="prompt-limit-note" className="text-xs text-muted-foreground">
+        <p id="prompt-limit-note" className="text-meta text-muted-foreground">
           All {promptLimit} active prompt slots are in use. Pause a prompt to add another.
         </p>
       )}
       <div
-        className="monitoring-toolbar flex flex-wrap items-center gap-2 rounded-t-xl border border-b-0 bg-card px-3 py-2"
+        className="monitoring-toolbar flex flex-wrap items-center gap-2 rounded-t-lg border border-b-0 bg-card px-3 py-2"
         aria-label="Prompt filters"
       >
         <label className="relative min-w-36 flex-1 basis-48">
@@ -562,7 +562,7 @@ export function PromptWorkspace({
         {marketList.length > 1 && (
           <select
             aria-label="Filter by market"
-            className="h-10 rounded-md border bg-background px-2 text-sm"
+            className="h-10 rounded-md border border-border-strong bg-background px-2 text-sm"
             value={marketFilter}
             onChange={(event) => {
               updateFilters({ market: event.target.value });
@@ -706,7 +706,7 @@ export function PromptWorkspace({
                 })),
               ]}
             />
-            <p className="text-sm text-muted-foreground">
+            <p className="text-body text-text-secondary">
               {settings.data.engines.length} selected engines ·{' '}
               {settings.data.engines.map((engine) => geoSurfaces[engine].label).join(' · ')}
             </p>
@@ -754,20 +754,23 @@ export function PromptWorkspace({
         ]}
       />
       {observations.loading && (
-        <p role="status" className="text-xs text-muted-foreground">
+        <p role="status" className="text-meta text-muted-foreground">
           Loading saved captures…
         </p>
       )}
       {overLimit && (
-        <p role="alert" className="mb-3 rounded-lg border p-3 text-sm">
+        <p
+          role="alert"
+          className="mb-3 rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-body text-warning"
+        >
           Your plan allows {promptLimit} active prompts. Pause prompts to choose which remain active
           before starting another check. Your prompts and saved answers are preserved.
         </p>
       )}
-      <div className="monitoring-table overflow-hidden rounded-b-xl border bg-card">
-        <table className="prompt-table w-full table-fixed text-left text-sm">
+      <div className="monitoring-table overflow-hidden rounded-b-lg border bg-card">
+        <table className="prompt-table w-full table-fixed text-left text-table text-foreground">
           <caption className="sr-only">Prompts, groups, status and loaded engine captures</caption>
-          <thead className="bg-muted/40">
+          <thead className="bg-surface-subtle text-meta text-muted-foreground">
             <tr>
               <th scope="col" className={`${showGroups ? 'w-[30%]' : 'w-[45%]'} px-3 py-2`}>
                 Prompt
@@ -791,7 +794,7 @@ export function PromptWorkspace({
           {sections.map((section) => (
             <tbody key={section.id}>
               {section.name && (
-                <tr className="border-t bg-muted/20">
+                <tr className="border-t bg-surface-subtle">
                   <th colSpan={showGroups ? 5 : 4} scope="rowgroup" className="px-3 py-2">
                     <button
                       type="button"
@@ -818,7 +821,7 @@ export function PromptWorkspace({
               )}
               {!collapsed.includes(section.id) &&
                 section.rows.map((prompt) => (
-                  <tr className="border-t align-top hover:bg-muted/10" key={prompt.id}>
+                  <tr className="border-t align-top hover:bg-surface-subtle" key={prompt.id}>
                     <th scope="row" className="break-words px-3 py-2 font-medium">
                       <Link
                         className="leading-relaxed hover:text-primary"
@@ -828,7 +831,7 @@ export function PromptWorkspace({
                       </Link>
                       {/* One market: no tag, so the row header name stays the prompt text. */}
                       {marketList.length > 1 && (
-                        <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                        <span className="mt-1 block text-meta font-normal text-muted-foreground">
                           {marketTag(
                             promptMarketId(prompt.marketRowId, marketList) ?? primaryMarket,
                           )}
@@ -855,7 +858,7 @@ export function PromptWorkspace({
                                 </Badge>
                               ))
                           ) : (
-                            <span className="text-xs text-muted-foreground">Ungrouped</span>
+                            <span className="text-meta text-muted-foreground">Ungrouped</span>
                           )}
                         </div>
                       </td>
@@ -890,7 +893,9 @@ export function PromptWorkspace({
                         ) : settings.error ? (
                           'Unavailable'
                         ) : !settings.data?.engines.length ? (
-                          <span className="text-xs text-muted-foreground">No engines selected</span>
+                          <span className="text-meta text-muted-foreground">
+                            No engines selected
+                          </span>
                         ) : null}
                       </div>
                     </td>
@@ -928,7 +933,7 @@ export function PromptWorkspace({
                                     disabled={
                                       busy || (label === 'Resume' && (!data.canScan || atLimit))
                                     }
-                                    className="cursor-default rounded px-3 py-2 outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted"
+                                    className="cursor-default rounded-sm px-3 py-2 outline-none data-[disabled]:text-text-disabled data-[highlighted]:bg-surface-hover"
                                     onSelect={() =>
                                       void mutate(() =>
                                         api(
@@ -957,14 +962,15 @@ export function PromptWorkspace({
           ))}
         </table>
         {!visible.length && (
-          <div className="flex items-center gap-3 p-6 text-sm text-muted-foreground">
-            <ListChecks className="size-5 shrink-0" aria-hidden="true" />
-            No prompts in this view. Try another filter or add a prompt.
-          </div>
+          <StateBlock
+            variant="empty"
+            title="No prompts in this view."
+            description="Try another filter or add a prompt."
+          />
         )}
       </div>
       <div
-        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1 py-1 text-xs text-muted-foreground"
+        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1 py-1 text-meta text-muted-foreground"
         aria-label="Prompt summary and capture legend"
       >
         <span>
@@ -1048,7 +1054,7 @@ export function PromptWorkspace({
           onOpenChange={setManageOpen}
         >
           {error && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-body text-danger">
               {error.message}
             </p>
           )}
@@ -1060,7 +1066,9 @@ export function PromptWorkspace({
               >
                 <div className="min-w-0">
                   <p className="break-words text-sm font-medium">{group.name}</p>
-                  <p className="text-xs text-muted-foreground">{group.promptIds.length} prompts</p>
+                  <p className="text-meta text-muted-foreground">
+                    {group.promptIds.length} prompts
+                  </p>
                 </div>
                 <div className="flex gap-2">
                   <Button
@@ -1134,7 +1142,7 @@ export function PromptWorkspace({
           </WorkspaceHeading>
           <MonitoringNavigation />
           {dataError && (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2 text-body text-danger">
               <p role="alert">{dataError.message}</p>
               <Button variant="outline" size="sm" onClick={retryPromptData}>
                 Retry loading data

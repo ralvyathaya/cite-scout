@@ -15,6 +15,7 @@
     "vitest.config.ts",
     "drizzle.config.ts",
     "playwright.config.ts",
+    "playwright.visual.config.ts",
     "scripts/**/*.ts",
     "src/shared/**/*.ts",
     "src/domain/**/*.ts"

@@ -31,6 +31,7 @@ import {
   useNavigationType,
 } from 'react-router';
 import { Button } from '../../components/ui/button';
+import { StateBlock } from '../../components/app';
 import { BrandLogo } from '../../components/BrandLogo';
 import { BrandAvatar } from '../../components/brand-icons';
 import { FeedbackButton } from '../../components/FeedbackButton';
@@ -80,17 +81,19 @@ const time = (date: string | null | undefined) =>
   date
     ? new Date(date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
     : 'Not scheduled';
-const box = 'min-w-0 break-words rounded-xl border bg-card p-5 shadow-sm';
+const box = 'min-w-0 break-words rounded-lg border bg-card p-5';
 function Notice({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-lg border bg-muted/40 p-4 text-sm text-muted-foreground">{children}</p>
+    <p className="rounded-lg bg-surface-subtle px-4 py-3 text-body text-text-secondary">
+      {children}
+    </p>
   );
 }
 function Failure({ error }: { error: Error | null }) {
   return error ? (
     <p
       role="alert"
-      className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive"
+      className="rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-body text-danger"
     >
       {error.message}
     </p>
@@ -229,7 +232,10 @@ export function V2Shell() {
   const context = resource.data
     ? ({ data: resource.data, reload: resource.reload } satisfies WorkspaceContext)
     : null;
-  if (!context) {
+  const route = pathname.replace(/\/+$/u, '').toLowerCase();
+  const isOnboarding = route === '/app/onboarding';
+  // Onboarding keeps its own full-page loading and error view; the workspace keeps its shell.
+  if (!context && isOnboarding) {
     return (
       <main id="main" className="workspace-theme mx-auto max-w-lg space-y-4 px-5 py-12">
         <BrandLogo />
@@ -247,11 +253,9 @@ export function V2Shell() {
       </main>
     );
   }
-  const route = pathname.replace(/\/+$/u, '').toLowerCase();
-  const isOnboarding = route === '/app/onboarding';
   const billingBeforeSetup =
     route === '/app/billing' && (Boolean(plan) || params.get('checkout') === 'complete');
-  if (!project && !isOnboarding && !billingBeforeSetup)
+  if (context && !project && !isOnboarding && !billingBeforeSetup)
     return <Navigate to={`/app/onboarding${billingSelectionQuery(params)}`} replace />;
   if (isOnboarding && account.loading)
     return (
@@ -259,7 +263,7 @@ export function V2Shell() {
         Loading your workspace…
       </main>
     );
-  if (isOnboarding)
+  if (isOnboarding && context)
     return (
       <Outlet
         context={{
@@ -272,7 +276,7 @@ export function V2Shell() {
         }}
       />
     );
-  if (!project && billingBeforeSetup) {
+  if (context && !project && billingBeforeSetup) {
     return (
       <div className="workspace-theme min-h-svh bg-background">
         <header className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-8">
@@ -293,8 +297,8 @@ export function V2Shell() {
     );
   }
   const navItem =
-    'workspace-nav-link flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sidebar-ring';
-  const navColors = 'text-muted-foreground hover:bg-sidebar-accent hover:text-foreground';
+    'workspace-nav-link text-nav flex min-h-11 items-center gap-2.5 rounded-md px-2.5 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring';
+  const navColors = 'text-text-secondary hover:bg-surface-hover hover:text-foreground';
   function renderNavLink({ label, path, Icon }: (typeof workspaceLinks)[number], height: string) {
     const current = pathname === path || pathname.startsWith(`${path}/`);
     const isSection = label === 'Monitoring' && monitoring;
@@ -311,7 +315,7 @@ export function V2Shell() {
         title={label}
         className={`${navItem} ${height} ${navColors}`}
       >
-        <Icon className="size-[18px] shrink-0" aria-hidden="true" />
+        <Icon className="size-4 shrink-0" aria-hidden="true" />
         <span className="workspace-nav-label">{label}</span>
       </Link>
     );
@@ -322,7 +326,7 @@ export function V2Shell() {
       onClick={() => {
         setMobileOpen(false);
       }}
-      className="workspace-sidebar-brand flex h-10 min-w-0 items-center rounded-md"
+      className="workspace-sidebar-brand flex h-10 min-w-0 items-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       aria-label="CiteScout home"
     >
       <BrandLogo className="[&_img]:size-7 [&_span]:text-xl" />
@@ -351,7 +355,7 @@ export function V2Shell() {
         }}
         title="Workspace settings"
         aria-label="Workspace settings"
-        className="workspace-sidebar-project flex min-h-[54px] shrink-0 items-center gap-2.5 rounded-xl border bg-card p-2.5 transition-colors hover:border-sidebar-ring/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring"
+        className="workspace-sidebar-project flex min-h-12 shrink-0 items-center gap-2.5 rounded-md border border-transparent px-2.5 py-1.5 transition-colors hover:border-border hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <BrandAvatar
           neutral
@@ -359,10 +363,10 @@ export function V2Shell() {
           domain={project?.canonicalDomain ?? 'cite-scout.com'}
         />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium leading-5">
+          <span className="text-nav block truncate text-foreground">
             {project?.brandName ?? 'Your workspace'}
           </span>
-          <span className="block truncate text-[11px] leading-[14px] text-muted-foreground">
+          <span className="text-meta block truncate text-muted-foreground">
             {project?.canonicalDomain ?? 'Complete project setup'}
           </span>
         </span>
@@ -402,7 +406,7 @@ export function V2Shell() {
             </div>
           )}
           {workspaceLinks.slice(2, 4).map((item) => renderNavLink(item, 'lg:min-h-9'))}
-          <p className="workspace-nav-group-label mt-4 px-2.5 pb-1 text-xs font-medium text-muted-foreground">
+          <p className="workspace-nav-group-label text-meta mt-4 px-2.5 pb-1 text-muted-foreground">
             Opportunities
           </p>
           {workspaceLinks.slice(4).map((item) => renderNavLink(item, 'lg:min-h-9'))}
@@ -415,10 +419,10 @@ export function V2Shell() {
               onClick={() => {
                 setMobileOpen(false);
               }}
-              className="workspace-sidebar-usage mt-5 block rounded-md border bg-background p-2.5 text-xs hover:border-sidebar-ring/40"
+              className="workspace-sidebar-usage text-meta mt-5 block rounded-md border border-transparent p-2.5 text-text-secondary transition-colors hover:border-border hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate font-medium">{plan.name} plan</span>
+                <span className="min-w-0 truncate text-foreground">{plan.name} plan</span>
                 <span className="text-muted-foreground">{monthlyPercent}%</span>
               </div>
               <div aria-hidden="true" className="my-2 h-1 overflow-hidden rounded-full bg-muted">
@@ -427,7 +431,7 @@ export function V2Shell() {
                   style={{ width: `${String(Math.min(monthlyPercent, 100))}%` }}
                 />
               </div>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-muted-foreground">
                 {usage.month.toLocaleString()} / {usage.monthlyLimit.toLocaleString()} checks this
                 month
               </p>
@@ -442,23 +446,23 @@ export function V2Shell() {
               type="button"
               aria-label="Account"
               variant="ghost"
-              className="workspace-sidebar-account h-9 w-full justify-start gap-2.5 px-0 text-left hover:bg-sidebar-accent"
+              className="workspace-sidebar-account h-10 w-full justify-start gap-2.5 px-1.5 text-left hover:bg-background"
               disabled={action.busy}
             >
               <span
-                className="grid size-8 shrink-0 place-items-center rounded-full bg-sidebar-accent text-xs font-semibold"
+                className="text-meta grid size-7 shrink-0 place-items-center rounded-full bg-surface-hover text-text-secondary"
                 aria-hidden="true"
               >
                 {email ? email.slice(0, 2).toUpperCase() : <UserRound className="size-4" />}
               </span>
               <span className="min-w-0 flex-1">
                 {email && (
-                  <span className="block truncate text-xs" title={email}>
+                  <span className="text-meta block truncate text-foreground" title={email}>
                     {email}
                   </span>
                 )}
                 <span
-                  className={email ? 'block text-[11px] text-muted-foreground' : 'block text-sm'}
+                  className={email ? 'text-meta block text-muted-foreground' : 'text-nav block'}
                 >
                   Account
                 </span>
@@ -470,10 +474,10 @@ export function V2Shell() {
             side="top"
             align="start"
             sideOffset={8}
-            className="z-[60] min-w-[var(--radix-dropdown-menu-trigger-width)] rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-lg"
+            className="z-[60] min-w-[var(--radix-dropdown-menu-trigger-width)] rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-sm"
           >
             <DropdownMenu.Item
-              className="flex min-h-10 cursor-default items-center gap-2.5 rounded-sm px-2.5 outline-none data-[highlighted]:bg-muted"
+              className="flex min-h-10 cursor-default items-center gap-2.5 rounded-md px-2.5 outline-none data-[highlighted]:bg-surface-hover"
               onSelect={() => void signOut()}
             >
               <LogOut className="size-4" aria-hidden="true" />
@@ -518,7 +522,7 @@ export function V2Shell() {
                 className="w-11 justify-center px-0 text-muted-foreground sm:w-9 lg:w-auto lg:px-2.5"
                 ariaLabel="Help & feedback"
               >
-                <CircleHelp className="size-[18px]" aria-hidden="true" />
+                <CircleHelp className="size-4" aria-hidden="true" />
                 <span className="hidden lg:inline">Help &amp; feedback</span>
               </FeedbackButton>
             </div>
@@ -534,7 +538,7 @@ export function V2Shell() {
             {sidebar}
           </aside>
         )}
-        <DialogContent className="workspace-theme inset-y-0 left-0 top-0 flex h-svh w-72 max-w-[calc(100%-3rem)] translate-x-0 translate-y-0 flex-col gap-5 rounded-none bg-[var(--shell)] p-4 text-foreground sm:max-w-72">
+        <DialogContent className="workspace-theme inset-y-0 left-0 top-0 flex h-svh w-72 max-w-[calc(100%-3rem)] translate-x-0 translate-y-0 flex-col gap-5 rounded-none border-r bg-sidebar p-4 text-foreground sm:max-w-72">
           <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
           <DialogDescription className="sr-only">
             Navigate your CiteScout workspace.
@@ -548,12 +552,12 @@ export function V2Shell() {
               id="main"
               ref={main}
               tabIndex={-1}
-              className="mx-auto max-w-[1440px] space-y-4 px-4 py-5 outline-none sm:px-6 sm:py-6"
+              className="mx-auto max-w-[1440px] space-y-4 p-4 outline-none md:p-6"
             >
               {fixture.requested && (
                 <div
                   role="status"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+                  className="text-meta flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-warning"
                 >
                   <span className="font-medium">
                     Fixture workspace — synthetic data · no provider calls
@@ -562,29 +566,49 @@ export function V2Shell() {
                     Exit fixture
                   </Button>
                   {!fixture.enabled && (
-                    <span className="w-full text-xs">
+                    <span className="w-full">
                       This local fixture is unavailable in this environment. Live requests remain
                       blocked.
                     </span>
                   )}
                 </div>
               )}
-              {resource.error && (
-                <div className="flex items-center gap-3 text-sm" role="status">
+              {context && resource.error && (
+                <div
+                  className="text-body flex items-center gap-3 text-text-secondary"
+                  role="status"
+                >
                   Showing the last loaded workspace.
                   <Button size="sm" variant="outline" onClick={() => void resource.reload()}>
                     Retry
                   </Button>
                 </div>
               )}
-              <div>
-                {/^\/app\/(?:questions|observations)\/[^/]+\/?$/u.test(pathname) && (
-                  <div className="mb-4">
-                    <MonitoringNavigation />
-                  </div>
-                )}
-                <Outlet context={context} />
-              </div>
+              {context ? (
+                <div>
+                  {/^\/app\/(?:questions|observations)\/[^/]+\/?$/u.test(pathname) && (
+                    <div className="mb-4">
+                      <MonitoringNavigation />
+                    </div>
+                  )}
+                  <Outlet context={context} />
+                </div>
+              ) : resource.loading ? (
+                <StateBlock variant="loading" title="Loading your workspace…" rows={4} />
+              ) : (
+                <StateBlock
+                  variant="error"
+                  title="Could not load your workspace"
+                  description={resource.error?.message ?? 'Try again.'}
+                  primaryAction={
+                    <Button
+                      onClick={fixture.requested ? leaveFixture : () => void resource.reload()}
+                    >
+                      {fixture.requested ? 'Exit fixture' : 'Retry'}
+                    </Button>
+                  }
+                />
+              )}
             </main>
             <WorkspaceGuideSlot slot="panel" />
             <WorkspaceGuideSlot slot="launcher" />
@@ -732,11 +756,11 @@ export function RunProgress({ id }: { id: string }) {
   if (!run.data) return <Failure error={run.error} />;
   return (
     <section className={`${box} space-y-2`} aria-live="polite">
-      <h2 className="font-medium">
+      <h2 className="text-section-title text-foreground">
         {run.data.counts.successful} of {run.data.counts.selected} answers captured ·{' '}
         {run.data.status}
       </h2>
-      <p className="text-sm text-muted-foreground">
+      <p className="text-body text-text-secondary">
         {run.data.nextRetryAt
           ? `Next eligible attempt: ${time(run.data.nextRetryAt)}`
           : run.data.counts.successful
@@ -829,11 +853,11 @@ export function V2Questions() {
           >
             Monitor Prompts
           </Button>
-          <p id="legacy-prompt-monitor-status" className="max-w-sm text-xs text-muted-foreground">
+          <p id="legacy-prompt-monitor-status" className="max-w-sm text-meta text-muted-foreground">
             {reason ?? 'Perplexity · daily checks within your allowance.'}
           </p>
           {reason && (
-            <Link className="text-xs text-primary underline" to="/app/settings">
+            <Link className="text-meta text-primary hover:underline" to="/app/settings">
               Review monitoring settings
             </Link>
           )}
@@ -841,7 +865,7 @@ export function V2Questions() {
       }
       legacy={
         <>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-body text-text-secondary">
             These saved Perplexity answers use literal brand matching, separately from multi-engine
             answer analysis. A name match is not a recommendation or ranking.
           </p>
@@ -853,7 +877,7 @@ export function V2Questions() {
               Retry saved answers
             </Button>
           ) : rows.data?.questions.length ? (
-            <div className="grid gap-3">
+            <div className="divide-y rounded-lg border">
               {rows.data.questions.map((q) => (
                 <QuestionCard
                   key={q.id}
@@ -887,10 +911,10 @@ function QuestionCard({
   mutate: (work: () => Promise<unknown>) => Promise<void>;
 }) {
   return (
-    <article className={`${box} space-y-3`}>
+    <article className="min-w-0 space-y-3 break-words p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2 className="max-w-3xl font-medium leading-relaxed">{q.text}</h2>
-        <span className="text-xs text-muted-foreground">
+        <h2 className="max-w-3xl text-body font-medium text-foreground">{q.text}</h2>
+        <span className="text-meta text-muted-foreground">
           {q.archivedAt ? 'Archived' : q.enabled ? 'Active' : 'Paused'}
         </span>
       </div>
@@ -901,11 +925,11 @@ function QuestionCard({
             ? `${q.latest.brandMatched ? 'Brand match found' : 'No brand match found'}${q.latest.competitors.length ? ` · ${q.latest.competitors.join(', ')}` : ''}`
             : 'Awaiting a successful answer'}
       </p>
-      <p className="text-sm text-muted-foreground">
+      <p className="text-body text-text-secondary">
         {q.delta?.summary ?? 'Baseline investigation'}
         {q.stale ? ' · Last answer is stale' : ''}
       </p>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-meta text-muted-foreground">
         {q.latest
           ? `Last successful check: ${time(q.latest.capturedAt)}`
           : 'No successful check yet'}
@@ -1004,10 +1028,10 @@ export function V2QuestionDetail() {
   );
   return (
     <section className="space-y-6">
-      <Link to="/app/questions" className="text-sm underline">
+      <Link to="/app/questions" className="text-body text-primary hover:underline">
         ← Back to Prompts
       </Link>
-      <h1 className="text-2xl font-semibold leading-snug">
+      <h1 className="text-page-title text-foreground">
         {history.data?.question.text ?? 'Question history'}
       </h1>
       <Failure error={history.error ?? evidence.error ?? action.error} />
@@ -1026,7 +1050,7 @@ export function V2QuestionDetail() {
         <label className="text-sm">
           Observation{' '}
           <select
-            className="ml-2 max-w-full rounded-md border bg-background p-2"
+            className="ml-2 h-9 max-w-full rounded-md border border-border-strong bg-background px-2 text-body text-foreground"
             value={selected ?? ''}
             onChange={(e) => {
               select(e.target.value);
@@ -1088,7 +1112,7 @@ export function V2QuestionDetail() {
       </div>
       {matchesQuestion && evidence.data ? (
         <>
-          <h2 className="text-lg font-medium">
+          <h2 className="text-section-title text-foreground">
             {evidence.data.delta?.summary ??
               (evidence.data.comparisonReason === 'legacy_provenance'
                 ? 'Legacy evidence: historical context is incomplete'
@@ -1138,7 +1162,7 @@ export function V2QuestionDetail() {
             </ul>
           )}
           {evidence.data.comparison && (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-body text-text-secondary">
               {Math.round(
                 (Date.parse(evidence.data.observation.capturedAt) -
                   Date.parse(evidence.data.comparison.capturedAt)) /
@@ -1161,7 +1185,9 @@ export function V2QuestionDetail() {
         !evidence.loading && <Notice>No usable answer is available for this selection.</Notice>
       )}
       <details className={box}>
-        <summary className="cursor-pointer font-medium">All check outcomes</summary>
+        <summary className="cursor-pointer text-body font-medium text-foreground">
+          All check outcomes
+        </summary>
         <ul className="mt-3 space-y-2 text-sm">
           {history.data?.entries.map((e) => (
             <li key={e.id}>
@@ -1207,7 +1233,7 @@ export function V2QuestionDetail() {
       </details>
       {(project.canScan || canEditDraft) && history.data && (
         <details className={box}>
-          <summary className="cursor-pointer font-medium">
+          <summary className="cursor-pointer text-body font-medium text-foreground">
             {canEditDraft ? 'Edit draft question' : 'Replace this question'}
           </summary>
           <form
@@ -1236,7 +1262,7 @@ export function V2QuestionDetail() {
               });
             }}
           >
-            <p className="text-sm text-muted-foreground">
+            <p className="text-body text-text-secondary">
               {canEditDraft
                 ? 'A draft can be edited until its first attempt is claimed.'
                 : 'The old question and its evidence will remain archived. The replacement starts a new baseline.'}
@@ -1270,7 +1296,7 @@ function Answer({ observation: o, label }: { observation: V2Observation; label: 
         part.marked ? (
           <mark
             key={`${String(start)}-${String(index)}`}
-            className="rounded bg-amber-100 text-inherit dark:bg-amber-900/40"
+            className="rounded-sm bg-warning-border/70 text-inherit"
           >
             {part.text}
           </mark>
@@ -1310,7 +1336,7 @@ function Answer({ observation: o, label }: { observation: V2Observation; label: 
   return (
     <article className={`${box} min-w-0 space-y-4`}>
       <header>
-        <p className="text-xs font-medium text-muted-foreground">
+        <p className="text-meta text-muted-foreground">
           {label} · {time(o.capturedAt)}
         </p>
         <p className="mt-2 text-sm font-medium">{o.questionText}</p>
@@ -1345,7 +1371,10 @@ function Answer({ observation: o, label }: { observation: V2Observation; label: 
         <>
           <ul className="flex flex-wrap gap-2 text-xs">
             {capture.entities.map((e) => (
-              <li key={e.id} className="rounded-full border px-3 py-1">
+              <li
+                key={e.id}
+                className="rounded-sm border px-2 py-0.5 text-meta text-text-secondary"
+              >
                 {e.name}: {e.matched ? 'match found' : 'no match found'}
               </li>
             ))}
@@ -1362,7 +1391,7 @@ function Answer({ observation: o, label }: { observation: V2Observation; label: 
           </div>
           <section className="border-t pt-4">
             <h3 className="font-medium">Cited sources — matched by answer markers</h3>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 text-meta text-muted-foreground">
               {cited.size
                 ? `${String(cited.size)} linked source records. Linkage does not establish factual support.`
                 : 'Citation use unverified.'}
@@ -1374,21 +1403,21 @@ function Answer({ observation: o, label }: { observation: V2Observation; label: 
           <section>
             <h3 className="font-medium">Returned sources</h3>
             {capture.sourceParseStatus === 'partial' && (
-              <p className="text-sm text-amber-700">Some source data could not be read.</p>
+              <p className="text-body text-warning">Some source data could not be read.</p>
             )}
             {capture.sources.length === 0 && (
-              <p className="mt-2 text-sm text-muted-foreground">
+              <p className="mt-2 text-body text-text-secondary">
                 {capture.sourceParseStatus === 'complete'
                   ? 'No source records returned.'
                   : 'Source records unavailable.'}
               </p>
             )}
-            <ul className="mt-3 space-y-3">
+            <ul className="mt-2 divide-y">
               {capture.sources.map((source) => (
                 <li
                   id={`source-${o.id}-${source.key.replace(':', '-')}`}
                   key={source.key}
-                  className="min-w-0 rounded-lg border p-3 text-sm"
+                  className="min-w-0 py-3 text-sm"
                 >
                   <a
                     className="inline-flex min-w-0 items-start gap-2 break-words underline"
@@ -1402,7 +1431,7 @@ function Answer({ observation: o, label }: { observation: V2Observation; label: 
                     <SourceIcon url={source.url} />
                     {source.title ?? source.hostname}
                   </a>
-                  <p className="mt-1 break-all text-xs text-muted-foreground">{source.url}</p>
+                  <p className="mt-1 break-all text-meta text-muted-foreground">{source.url}</p>
                   <p className="mt-1 text-xs">
                     {cited.has(source.key) ? 'Cited by matched marker' : 'Citation use unverified'}
                   </p>
@@ -1410,7 +1439,7 @@ function Answer({ observation: o, label }: { observation: V2Observation; label: 
               ))}
             </ul>
           </section>
-          <details className="border-t pt-3 text-xs text-muted-foreground">
+          <details className="border-t pt-3 text-meta text-muted-foreground">
             <summary className="cursor-pointer">Capture metadata and methodology</summary>
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-2">
               <dt>Provider</dt>
@@ -1513,7 +1542,7 @@ export function V2Settings() {
               aria-labelledby="brand-settings-title"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 id="brand-settings-title" className="text-base font-semibold">
+                <h2 id="brand-settings-title" className="text-section-title text-foreground">
                   Workspace identity
                 </h2>
                 <Button
@@ -1564,7 +1593,7 @@ export function V2Settings() {
                     }}
                     disabled={locked || action.busy}
                   />
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-meta text-muted-foreground">
                     Brand changes start a new baseline for future checks.
                   </p>
                   {locked ? (
@@ -1589,17 +1618,16 @@ export function V2Settings() {
                       ['Company name', project.brandName],
                       ['Company domain', project.canonicalDomain],
                     ].map(([label, value]) => (
-                      <div
-                        className="min-w-0 rounded-md border bg-muted/35 px-3 py-2.5"
-                        key={label}
-                      >
-                        <dt className="text-xs text-muted-foreground">{label}</dt>
-                        <dd className="mt-1 break-words text-sm font-medium">{value}</dd>
+                      <div className="min-w-0" key={label}>
+                        <dt className="text-meta text-muted-foreground">{label}</dt>
+                        <dd className="mt-1 break-words text-body font-medium text-foreground">
+                          {value}
+                        </dd>
                       </div>
                     ))}
                   </dl>
                   <div className="space-y-2 border-t pt-3">
-                    <h3 className="text-sm font-semibold">Competitors</h3>
+                    <h3 className="text-meta text-muted-foreground">Competitors</h3>
                     {project.competitors.length > 0 ? (
                       <ul className="divide-y">
                         {project.competitors.map((competitor) => (
@@ -1614,7 +1642,7 @@ export function V2Settings() {
                             <div className="min-w-0">
                               <p className="break-words text-sm font-medium">{competitor.name}</p>
                               {competitor.canonicalDomain && (
-                                <p className="break-words text-xs text-muted-foreground">
+                                <p className="break-words text-meta text-muted-foreground">
                                   {competitor.canonicalDomain}
                                 </p>
                               )}
@@ -1623,13 +1651,13 @@ export function V2Settings() {
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-sm text-muted-foreground">No competitors added</p>
+                      <p className="text-body text-text-secondary">No competitors added</p>
                     )}
                   </div>
                 </>
               )}
               {locked && (
-                <p className="text-xs text-muted-foreground">
+                <p className="text-meta text-muted-foreground">
                   Brand changes are locked during the trial.
                 </p>
               )}
@@ -1640,7 +1668,7 @@ export function V2Settings() {
       )}
       {showBilling && (
         <section id="subscription" className={`${box} max-w-3xl scroll-mt-20 space-y-4`}>
-          <h2 className="text-base font-semibold">Monitoring and billing</h2>
+          <h2 className="text-section-title text-foreground">Monitoring and billing</h2>
           <p className="text-sm">
             {billing.loading
               ? 'Loading plan…'
@@ -1651,7 +1679,7 @@ export function V2Settings() {
                   : 'No subscription'}
           </p>
           {!billing.loading && !billing.error && (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-body text-text-secondary">
               Subscription: {billing.data?.subscription?.status ?? 'No subscription'}
               {billing.data?.subscription?.testMode ? ' · Test-mode billing' : ''}
             </p>
@@ -1671,8 +1699,8 @@ export function V2Settings() {
       )}
       {activeTab === '#account' && (
         <section id="account" className={`${box} max-w-3xl scroll-mt-20 space-y-4`}>
-          <h2 className="text-base font-semibold">Delete account permanently</h2>
-          <p className="text-sm text-muted-foreground">
+          <h2 className="text-section-title text-foreground">Delete account permanently</h2>
+          <p className="text-body text-text-secondary">
             This removes your project, evidence and product events. Cancel renewal in the billing
             portal first. You must have signed in within the last 15 minutes.
           </p>
@@ -1710,7 +1738,7 @@ export function V2Settings() {
             Delete account
           </Button>
           {fixture.requested && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-meta text-muted-foreground">
               Account deletion is unavailable in this fixture.
             </p>
           )}
