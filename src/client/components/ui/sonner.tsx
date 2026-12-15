@@ -1,4 +1,4 @@
-﻿import {
+import {
   CircleCheckIcon,
   InfoIcon,
   Loader2Icon,
@@ -23,9 +23,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{ style: { boxShadow: '0 4px 20px rgb(0 0 0 / 8%)' } }}
       className="toaster group"
       icons={{
-        success: <CircleCheckIcon className="size-4 text-emerald-700" />,
-        info: <InfoIcon className="size-4 text-blue-700" />,
-        warning: <TriangleAlertIcon className="size-4 text-amber-700" />,
+        success: <CircleCheckIcon className="size-4 text-success" />,
+        info: <InfoIcon className="size-4 text-info" />,
+        warning: <TriangleAlertIcon className="size-4 text-warning" />,
         error: <OctagonXIcon className="size-4 text-destructive" />,
         loading: <Loader2Icon className="size-4 animate-spin" />,
       }}

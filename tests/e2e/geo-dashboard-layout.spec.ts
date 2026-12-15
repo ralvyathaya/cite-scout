@@ -289,7 +289,8 @@ test('the outer workspace header aligns with the brand and sidebar selection sta
   expect(brand.y + brand.height / 2).toBeCloseTo(control.y + control.height / 2, 0);
   expect(panel.y).toBeGreaterThan(control.y + control.height);
   const current = sidebar.getByRole('link', { name: 'Overview' });
-  await expect(current).toHaveCSS('background-color', 'rgb(232, 232, 232)');
+  await expect(current).toHaveCSS('background-color', 'rgb(233, 235, 239)');
+  await expect(current).toHaveCSS('color', 'rgb(17, 24, 39)');
   await expect(current).toHaveCSS('box-shadow', 'none');
   await collapse.click();
   const expand = sidebar.getByRole('button', { name: 'Expand sidebar' });
@@ -326,17 +327,22 @@ test('saving a recognized .ai competitor displays its official mark', async ({ p
   await page.goto('/app/settings');
   const identity = page.getByRole('region', { name: 'Workspace identity' });
   const open = identity.getByRole('button', { name: 'Edit brand and competitors' });
-  await open.click();
-  const editor = page.getByRole('dialog', { name: 'Edit brand and competitors' });
-  await editor.getByRole('textbox', { name: 'Competitor 1 name' }).fill('Peec AI');
-  await editor.getByRole('textbox', { name: 'Competitor 1 domain' }).fill('peec.ai');
-  await editor.getByRole('button', { name: 'Save configuration' }).click();
-  await expect(editor).toBeHidden();
-  const row = identity.getByRole('listitem').filter({ hasText: 'Peec AI' });
-  const mark = row.locator('img[src="/brand/marks/peec.svg"]');
-  await expect(mark).toBeVisible();
-  await expect
-    .poll(() => mark.evaluate((img) => (img as HTMLImageElement).naturalWidth))
-    .toBeGreaterThan(0);
-  await expect(open).toBeFocused();
+  for (const [name, domain, asset] of [
+    ['Peec AI', 'peec.ai', 'peec.svg'],
+    ['OtterlyAI', 'otterly.ai', 'otterly.png'],
+  ] as const) {
+    await open.click();
+    const editor = page.getByRole('dialog', { name: 'Edit brand and competitors' });
+    await editor.getByRole('textbox', { name: 'Competitor 1 name' }).fill(name);
+    await editor.getByRole('textbox', { name: 'Competitor 1 domain' }).fill(domain);
+    await editor.getByRole('button', { name: 'Save configuration' }).click();
+    await expect(editor).toBeHidden();
+    const row = identity.getByRole('listitem').filter({ hasText: name });
+    const mark = row.locator('img[src="/brand/marks/' + asset + '"]');
+    await expect(mark).toBeVisible();
+    await expect
+      .poll(() => mark.evaluate((img) => (img as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0);
+    await expect(open).toBeFocused();
+  }
 });

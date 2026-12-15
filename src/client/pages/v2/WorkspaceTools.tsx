@@ -131,7 +131,7 @@ export function WorkspaceSearch({
           type="button"
         >
           <Search className="size-4" aria-hidden="true" />
-          <span className="hidden text-[13px] font-normal sm:inline">Search workspace…</span>
+          <span className="text-body hidden sm:inline">Search workspace…</span>
         </Button>
       }
     >
@@ -159,14 +159,14 @@ export function WorkspaceSearch({
       <div className="mt-4 space-y-4">
         {results.map(({ label, items }) => (
           <div key={label}>
-            <h3 className="px-2 text-xs font-medium text-muted-foreground">{label}</h3>
+            <h3 className="text-meta px-2 text-muted-foreground">{label}</h3>
             <ul className="mt-1 space-y-0.5">
               {items.map((item) => (
                 <li key={item.key ?? item.path}>
                   <Link
                     to={item.path}
                     onClick={closeSearch}
-                    className="flex min-h-11 min-w-0 flex-col justify-center gap-0.5 break-words rounded-md px-2 py-1.5 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9"
+                    className="flex min-h-11 min-w-0 flex-col justify-center gap-0.5 break-words rounded-md px-2 py-1.5 text-sm hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9"
                   >
                     <span className="line-clamp-2">{item.label}</span>
                     {item.context && (
@@ -250,7 +250,7 @@ export function WorkspaceNotifications({ hasProject }: { hasProject: boolean }) 
           className="w-11 text-muted-foreground sm:w-9"
           aria-label="Notifications"
         >
-          <Bell className="size-[18px]" aria-hidden="true" />
+          <Bell className="size-4" aria-hidden="true" />
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -288,7 +288,7 @@ export function WorkspaceNotifications({ hasProject }: { hasProject: boolean }) 
                       onClick={() => {
                         setOpen(false);
                       }}
-                      className="block px-4 py-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                      className="block px-4 py-3 text-sm hover:bg-surface-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                     >
                       {text}
                     </Link>

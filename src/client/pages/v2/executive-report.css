@@ -148,7 +148,7 @@
     break-after: avoid;
   }
 
-  .executive-report :is(.report-cover, .workspace-metrics, li, tr) {
+  .executive-report :is(.report-cover, [data-slot='kpi-strip'], li, tr) {
     break-inside: avoid;
   }
 

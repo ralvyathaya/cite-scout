@@ -3,7 +3,6 @@ import { Link, useOutletContext, useSearchParams } from 'react-router';
 import {
   ChevronDown,
   FolderOpen,
-  ListChecks,
   MoreHorizontal,
   Plus,
   Search,
@@ -17,6 +16,7 @@ import { notify } from '../../lib/notify';
 import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
 import { Badge } from '../../components/ui/badge';
+import { StateBlock } from '../../components/app';
 import {
   Dialog,
   DialogContent,
@@ -28,10 +28,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/too
 import { EngineIcon } from '../../components/EngineIcon';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
 import { api, useResource } from './api';
+import { marketTag, promptMarketId, type ProjectMarketsPayload } from './project-markets';
 import { GeoMonitor } from './GeoWorkspace';
 import { PromptEvidence } from './PromptEvidence';
 import { WorkspaceHeading } from './WorkspaceHeading';
-import { MonitoringNavigation } from './MonitoringNavigation';
 import { ActiveFilters, ChoiceButtons, ChoiceList, WorkspaceModal } from './WorkspaceControls';
 import type { WorkspaceContext } from './Workspace';
 import {
@@ -132,6 +132,12 @@ export function PromptWorkspace({
     ? filterValue
     : 'Active';
   const groupFilter = params.get('group') ?? 'all';
+  const marketFilter = params.get('market') ?? 'all';
+  const projectMarkets = useResource<ProjectMarketsPayload>('/project/markets');
+  const marketList = projectMarkets.data?.markets ?? [];
+  const primaryMarket = marketList.find((m) => m.isPrimary)?.marketId ?? marketList[0]?.marketId;
+  const [addMarket, setAddMarket] = useState('');
+  const [suggesting, setSuggesting] = useState(false);
   const groupBy = params.get('groupBy') === 'group' ? 'group' : 'none';
   function updateFilters(values: Record<string, string>, replace = false) {
     const next = new URLSearchParams(params);
@@ -140,6 +146,7 @@ export function PromptWorkspace({
         !value ||
         (key === 'status' && value === 'Active') ||
         (key === 'group' && value === 'all') ||
+        (key === 'market' && value === 'all') ||
         (key === 'groupBy' && value === 'none')
       )
         next.delete(key);
@@ -177,6 +184,8 @@ export function PromptWorkspace({
     (prompt) =>
       (filter === 'All' || status(prompt) === filter) &&
       prompt.text.toLowerCase().includes(search.trim().toLowerCase()) &&
+      (marketFilter === 'all' ||
+        (promptMarketId(prompt.marketRowId, marketList) ?? primaryMarket) === marketFilter) &&
       (groupFilter === 'all' ||
         (groupFilter === 'ungrouped'
           ? !groups.data?.some((group) => group.promptIds.includes(prompt.id))
@@ -237,6 +246,33 @@ export function PromptWorkspace({
     setManageOpen(false);
     setGroupOpen(true);
   }
+  const chosenMarket = addMarket || (primaryMarket ?? '');
+  /** One AI prompt idea in the chosen market's language. Fills the text box; the user still saves it. */
+  async function suggestPrompt() {
+    const domain = data.project?.canonicalDomain;
+    const [country, language] = chosenMarket.split('-');
+    if (!domain || !country || !language || suggesting) return;
+    setSuggesting(true);
+    setError(null);
+    try {
+      const result = await api<{ prompt: { text: string } }>('/onboarding/prompts/regenerate', {
+        website: domain,
+        requestId: crypto.randomUUID(),
+        market: { country, language },
+        avoid: prompts
+          .filter(
+            (p) => (promptMarketId(p.marketRowId, marketList) ?? primaryMarket) === chosenMarket,
+          )
+          .map((p) => p.text)
+          .slice(0, 30),
+      });
+      setText(result.prompt.text);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason : new Error('Could not suggest a prompt.'));
+    } finally {
+      setSuggesting(false);
+    }
+  }
   const actions = (
     <div className="flex flex-wrap gap-1.5 sm:gap-2">
       <Dialog
@@ -275,13 +311,32 @@ export function PromptWorkspace({
             onSubmit={(event) => {
               event.preventDefault();
               void mutate(async () => {
-                await api('/questions', { text });
+                await api('/questions', chosenMarket ? { text, marketId: chosenMarket } : { text });
                 setText('');
                 setPromptOpen(false);
               });
             }}
           >
             <div className="min-h-0 space-y-4 overflow-y-auto p-5">
+              {marketList.length > 0 && (
+                <label className="block space-y-2 text-sm">
+                  Market
+                  <select
+                    className="h-10 w-full rounded-md border border-border-strong bg-background px-2 text-sm"
+                    value={chosenMarket}
+                    onChange={(event) => {
+                      setAddMarket(event.target.value);
+                    }}
+                  >
+                    {marketList.map((m) => (
+                      <option key={m.id} value={m.marketId}>
+                        {marketTag(m.marketId)}
+                        {m.isPrimary ? ' (main)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="block space-y-2 text-sm">
                 Prompt
                 <Textarea
@@ -295,12 +350,22 @@ export function PromptWorkspace({
                 />
               </label>
               {error && (
-                <p role="alert" className="text-sm text-destructive">
+                <p role="alert" className="text-body text-danger">
                   {error.message}
                 </p>
               )}
             </div>
-            <footer className="flex shrink-0 justify-end border-t px-5 py-4">
+            <footer className="flex shrink-0 justify-end gap-2 border-t px-5 py-4">
+              {marketList.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy || suggesting}
+                  onClick={() => void suggestPrompt()}
+                >
+                  {suggesting ? 'Thinking.' : 'Suggest a prompt'}
+                </Button>
+              )}
               <Button disabled={busy}>Save prompt</Button>
             </footer>
           </form>
@@ -395,7 +460,7 @@ export function PromptWorkspace({
                 ))}
               </fieldset>
               {retired.map((id) => (
-                <div key={id} className="space-y-2 rounded-lg border p-3 text-sm">
+                <div key={id} className="space-y-2 rounded-lg bg-surface-subtle p-3 text-sm">
                   <p>Inactive member: {prompts.find((prompt) => prompt.id === id)?.text ?? id}</p>
                   <Button
                     type="button"
@@ -410,12 +475,12 @@ export function PromptWorkspace({
                 </div>
               ))}
               {retired.length > 0 && (
-                <p className="text-sm text-muted-foreground">
+                <p className="text-body text-text-secondary">
                   Remove inactive members before saving. Their saved answers stay available.
                 </p>
               )}
               {error && (
-                <p role="alert" className="text-sm text-destructive">
+                <p role="alert" className="text-body text-danger">
                   {error.message}
                 </p>
               )}
@@ -459,12 +524,12 @@ export function PromptWorkspace({
     <div className="space-y-2">
       {notice}
       {atLimit && !overLimit && (
-        <p id="prompt-limit-note" className="text-xs text-muted-foreground">
+        <p id="prompt-limit-note" className="text-meta text-muted-foreground">
           All {promptLimit} active prompt slots are in use. Pause a prompt to add another.
         </p>
       )}
       <div
-        className="monitoring-toolbar flex flex-wrap items-center gap-2 rounded-t-xl border border-b-0 bg-card px-3 py-2"
+        className="monitoring-toolbar flex flex-wrap items-center gap-2 rounded-t-lg border border-b-0 bg-card px-3 py-2"
         aria-label="Prompt filters"
       >
         <label className="relative min-w-36 flex-1 basis-48">
@@ -494,6 +559,23 @@ export function PromptWorkspace({
             label: value,
           }))}
         />
+        {marketList.length > 1 && (
+          <select
+            aria-label="Filter by market"
+            className="h-10 rounded-md border border-border-strong bg-background px-2 text-sm"
+            value={marketFilter}
+            onChange={(event) => {
+              updateFilters({ market: event.target.value });
+            }}
+          >
+            <option value="all">All markets</option>
+            {marketList.map((m) => (
+              <option key={m.id} value={m.marketId}>
+                {marketTag(m.marketId)}
+              </option>
+            ))}
+          </select>
+        )}
         {showGroups && (
           <WorkspaceModal
             title="Prompt filters"
@@ -624,7 +706,7 @@ export function PromptWorkspace({
                 })),
               ]}
             />
-            <p className="text-sm text-muted-foreground">
+            <p className="text-body text-text-secondary">
               {settings.data.engines.length} selected engines ·{' '}
               {settings.data.engines.map((engine) => geoSurfaces[engine].label).join(' · ')}
             </p>
@@ -672,20 +754,23 @@ export function PromptWorkspace({
         ]}
       />
       {observations.loading && (
-        <p role="status" className="text-xs text-muted-foreground">
+        <p role="status" className="text-meta text-muted-foreground">
           Loading saved captures…
         </p>
       )}
       {overLimit && (
-        <p role="alert" className="mb-3 rounded-lg border p-3 text-sm">
+        <p
+          role="alert"
+          className="mb-3 rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-body text-warning"
+        >
           Your plan allows {promptLimit} active prompts. Pause prompts to choose which remain active
           before starting another check. Your prompts and saved answers are preserved.
         </p>
       )}
-      <div className="monitoring-table overflow-hidden rounded-b-xl border bg-card">
-        <table className="prompt-table w-full table-fixed text-left text-sm">
+      <div className="monitoring-table overflow-hidden rounded-b-lg border bg-card">
+        <table className="prompt-table w-full table-fixed text-left text-table text-foreground">
           <caption className="sr-only">Prompts, groups, status and loaded engine captures</caption>
-          <thead className="bg-muted/40">
+          <thead className="bg-surface-subtle text-meta text-muted-foreground">
             <tr>
               <th scope="col" className={`${showGroups ? 'w-[30%]' : 'w-[45%]'} px-3 py-2`}>
                 Prompt
@@ -709,7 +794,7 @@ export function PromptWorkspace({
           {sections.map((section) => (
             <tbody key={section.id}>
               {section.name && (
-                <tr className="border-t bg-muted/20">
+                <tr className="border-t bg-surface-subtle">
                   <th colSpan={showGroups ? 5 : 4} scope="rowgroup" className="px-3 py-2">
                     <button
                       type="button"
@@ -736,7 +821,7 @@ export function PromptWorkspace({
               )}
               {!collapsed.includes(section.id) &&
                 section.rows.map((prompt) => (
-                  <tr className="border-t align-top hover:bg-muted/10" key={prompt.id}>
+                  <tr className="border-t align-top hover:bg-surface-subtle" key={prompt.id}>
                     <th scope="row" className="break-words px-3 py-2 font-medium">
                       <WorkspaceModal
                         title={prompt.text}
@@ -755,6 +840,14 @@ export function PromptWorkspace({
                           returnTo={'/app/questions' + (params.size ? '?' + params.toString() : '')}
                         />
                       </WorkspaceModal>
+                      {/* One market: no tag, so the row header name stays the prompt text. */}
+                      {marketList.length > 1 && (
+                        <span className="mt-1 block text-meta font-normal text-muted-foreground">
+                          {marketTag(
+                            promptMarketId(prompt.marketRowId, marketList) ?? primaryMarket,
+                          )}
+                        </span>
+                      )}
                     </th>
                     {showGroups && (
                       <td className="px-3 py-2" data-label="Groups">
@@ -776,7 +869,7 @@ export function PromptWorkspace({
                                 </Badge>
                               ))
                           ) : (
-                            <span className="text-xs text-muted-foreground">Ungrouped</span>
+                            <span className="text-meta text-muted-foreground">Ungrouped</span>
                           )}
                         </div>
                       </td>
@@ -811,7 +904,9 @@ export function PromptWorkspace({
                         ) : settings.error ? (
                           'Unavailable'
                         ) : !settings.data?.engines.length ? (
-                          <span className="text-xs text-muted-foreground">No engines selected</span>
+                          <span className="text-meta text-muted-foreground">
+                            No engines selected
+                          </span>
                         ) : null}
                       </div>
                     </td>
@@ -849,7 +944,7 @@ export function PromptWorkspace({
                                     disabled={
                                       busy || (label === 'Resume' && (!data.canScan || atLimit))
                                     }
-                                    className="cursor-default rounded px-3 py-2 outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted"
+                                    className="cursor-default rounded-sm px-3 py-2 outline-none data-[disabled]:text-text-disabled data-[highlighted]:bg-surface-hover"
                                     onSelect={() =>
                                       void mutate(() =>
                                         api(
@@ -878,14 +973,15 @@ export function PromptWorkspace({
           ))}
         </table>
         {!visible.length && (
-          <div className="flex items-center gap-3 p-6 text-sm text-muted-foreground">
-            <ListChecks className="size-5 shrink-0" aria-hidden="true" />
-            No prompts in this view. Try another filter or add a prompt.
-          </div>
+          <StateBlock
+            variant="empty"
+            title="No prompts in this view."
+            description="Try another filter or add a prompt."
+          />
         )}
       </div>
       <div
-        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1 py-1 text-xs text-muted-foreground"
+        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1 py-1 text-meta text-muted-foreground"
         aria-label="Prompt summary and capture legend"
       >
         <span>
@@ -969,7 +1065,7 @@ export function PromptWorkspace({
           onOpenChange={setManageOpen}
         >
           {error && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-body text-danger">
               {error.message}
             </p>
           )}
@@ -981,7 +1077,9 @@ export function PromptWorkspace({
               >
                 <div className="min-w-0">
                   <p className="break-words text-sm font-medium">{group.name}</p>
-                  <p className="text-xs text-muted-foreground">{group.promptIds.length} prompts</p>
+                  <p className="text-meta text-muted-foreground">
+                    {group.promptIds.length} prompts
+                  </p>
                 </div>
                 <div className="flex gap-2">
                   <Button
@@ -1035,7 +1133,6 @@ export function PromptWorkspace({
           compact
           heading={<WorkspaceHeading title="Prompts" />}
           promptActions={actions}
-          navigation={<MonitoringNavigation />}
           monitoringSettings={settings}
           dataError={dataError}
           retryData={retryPromptData}
@@ -1053,9 +1150,8 @@ export function PromptWorkspace({
             {actions}
             {legacyMonitor}
           </WorkspaceHeading>
-          <MonitoringNavigation />
           {dataError && (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2 text-body text-danger">
               <p role="alert">{dataError.message}</p>
               <Button variant="outline" size="sm" onClick={retryPromptData}>
                 Retry loading data

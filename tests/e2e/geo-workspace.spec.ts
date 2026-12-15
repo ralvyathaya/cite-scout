@@ -347,11 +347,7 @@ test('fixture raw download retains synthetic provenance and mobile navigation wo
   await trigger.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toBeVisible();
-  await page.getByRole('dialog').getByRole('link', { name: 'Monitoring', exact: true }).click();
-  await page
-    .getByRole('navigation', { name: 'Monitoring views' })
-    .getByRole('link', { name: 'Answers', exact: true })
-    .click();
+  await page.getByRole('dialog').getByRole('link', { name: 'Answers', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Answers', exact: true })).toBeVisible();
   await page
     .getByRole('link', { name: /Inspect original|View observation|View answer/ })

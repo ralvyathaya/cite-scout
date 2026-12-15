@@ -32,13 +32,13 @@ export async function recordPayment(
     `INSERT OR IGNORE INTO product_events
     (id,dedupe_key,name,user_id,project_id,received_at,occurred_at,source,properties_json)
     SELECT ?,?,?,s.user_id,p.id,?,?,'server',? FROM subscriptions s LEFT JOIN projects p ON p.user_id=s.user_id
-    WHERE s.lemon_squeezy_subscription_id=? AND EXISTS(SELECT 1 FROM billing_webhook_receipts WHERE fingerprint=? AND processed_at IS NOT NULL)
+    WHERE s.dodo_subscription_id=? AND EXISTS(SELECT 1 FROM billing_webhook_receipts WHERE provider='dodo' AND fingerprint=? AND processed_at IS NOT NULL)
     ON CONFLICT(dedupe_key) DO UPDATE SET properties_json=json_set(product_events.properties_json,'$.refunded',json('true'))
     WHERE product_events.user_id=excluded.user_id AND json_extract(excluded.properties_json,'$.refunded')=1`,
   )
     .bind(
       crypto.randomUUID(),
-      `invoice:${invoiceId}`,
+      `invoice:dodo:${invoiceId}`,
       name,
       Date.now(),
       occurredAt,

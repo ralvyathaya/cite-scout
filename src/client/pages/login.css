@@ -115,6 +115,26 @@
 .auth-page button:enabled {
   cursor: pointer;
 }
+/* Keep the v1 disabled and ghost-hover look of ui/button and ui/input here;
+   the app v2 primitives changed them. shortcut: drop when auth adopts v2. */
+.auth-page :is([data-slot='button'], [data-slot='input']):disabled {
+  pointer-events: none;
+  opacity: 0.5;
+  color: inherit;
+}
+.auth-page [data-slot='input']:disabled {
+  background-color: transparent;
+}
+.auth-page [data-slot='button'][data-variant='default']:disabled {
+  color: var(--primary-foreground);
+}
+.auth-page [data-slot='button'][data-variant='default']:disabled:not([type='submit']) {
+  background-color: var(--primary);
+}
+.auth-page [data-variant='ghost']:hover {
+  background-color: var(--accent);
+  color: var(--accent-foreground);
+}
 .auth-divider {
   display: flex;
   align-items: center;
@@ -152,8 +172,9 @@
   display: none;
 }
 .auth-verification {
-  margin-inline: auto;
+  width: 100%;
   max-width: 100%;
+  min-height: 0;
 }
 .auth-message {
   font-size: 14px;

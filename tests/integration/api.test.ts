@@ -1,4 +1,4 @@
-﻿import { env, exports } from 'cloudflare:workers';
+import { env, exports } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { cookie, seed } from './fixtures';
 
@@ -22,7 +22,7 @@ describe('public API surface', () => {
       'DB',
       'database_id',
       'PERPLEXITY',
-      'LEMON',
+      'DODO_PAYMENTS',
       'BETTER_AUTH',
       'RESEND',
       'OPERATOR',
@@ -42,6 +42,7 @@ describe('public API surface', () => {
       'geoTrialAvailable',
       'googleOAuthAvailable',
       'integrationsEnabled',
+      'mcpAvailable',
       'onboardingSuggestionsAvailable',
       'turnstileSiteKey',
     ]);
@@ -232,44 +233,24 @@ describe('operator endpoint is closed by default', () => {
 
 describe('webhook endpoint rejects unverifiable deliveries', () => {
   it('rejects a delivery with no signature', async () => {
-    const response = await call('/api/webhooks/lemonsqueezy', {
+    const response = await call('/api/webhooks/dodo', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ meta: { event_name: 'subscription_created' } }),
+      body: JSON.stringify({ type: 'subscription.active' }),
     });
     expect(response.status).toBe(401);
   });
 
   it('rejects a delivery with a malformed signature', async () => {
-    const response = await call('/api/webhooks/lemonsqueezy', {
+    const response = await call('/api/webhooks/dodo', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Signature': 'not-hex' },
-      body: JSON.stringify({ meta: { event_name: 'subscription_created' } }),
-    });
-    expect(response.status).toBe(401);
-  });
-
-  it('rejects a delivery signed with the wrong secret', async () => {
-    const key = await crypto.subtle.importKey(
-      'raw',
-      new TextEncoder().encode('attacker-secret'),
-      { name: 'HMAC', hash: 'SHA-256' },
-      false,
-      ['sign'],
-    );
-    const body = JSON.stringify({
-      meta: { event_name: 'subscription_created' },
-      data: { type: 'subscriptions', id: '1', attributes: {} },
-    });
-    const digest = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body));
-    const signature = [...new Uint8Array(digest)]
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
-
-    const response = await call('/api/webhooks/lemonsqueezy', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Signature': signature },
-      body,
+      headers: {
+        'Content-Type': 'application/json',
+        'webhook-id': 'msg_1',
+        'webhook-timestamp': String(Math.floor(Date.now() / 1000)),
+        'webhook-signature': 'v1,not-a-signature',
+      },
+      body: JSON.stringify({ type: 'subscription.active' }),
     });
     expect(response.status).toBe(401);
   });

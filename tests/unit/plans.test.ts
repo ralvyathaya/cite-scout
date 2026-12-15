@@ -1,22 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { billingSelectionSchema, legacyPlan, publicPlans, planPrice } from '../../src/shared/plans';
-import { billingVariantId, subscriptionPlan } from '../../src/server/billing-plans';
+import {
+  billingSelectionSchema,
+  legacyPlan,
+  marketLimit,
+  publicPlans,
+  planPrice,
+} from '../../src/shared/plans';
+import { dodoPlanProducts, subscriptionPlan } from '../../src/server/billing-plans';
 
 const bindings = {
-  LEMON_SQUEEZY_STORE_ID: '1',
-  LEMON_SQUEEZY_PRODUCT_ID: '2',
-  LEMON_SQUEEZY_VARIANT_ID: '3',
-  LEMON_SQUEEZY_TEST_MODE: 'true',
-  BILLING_PLAN_VARIANTS: JSON.stringify({
+  DODO_PAYMENTS_BRAND_ID: 'bus_1',
+  DODO_PAYMENTS_TEST_MODE: 'true',
+  DODO_PAYMENTS_PRODUCTS: JSON.stringify({
     test: {
-      starter: { month: '101', year: '102' },
-      growth: { month: '103', year: '104' },
-      pro: { month: '105', year: '106' },
+      starter: { month: 'pdt_101', year: 'pdt_102' },
+      growth: { month: 'pdt_103', year: 'pdt_104' },
+      pro: { month: 'pdt_105', year: 'pdt_106' },
     },
     live: {
-      starter: { month: '201', year: '202' },
-      growth: { month: '203', year: '204' },
-      pro: { month: '205', year: '206' },
+      starter: { month: 'pdt_201', year: 'pdt_202' },
+      growth: { month: 'pdt_203', year: 'pdt_204' },
+      pro: { month: 'pdt_205', year: 'pdt_206' },
     },
   }),
 };
@@ -37,12 +41,22 @@ describe('commercial plan contract', () => {
       ['pro', 149, 1490, 30, 90],
     ]);
     for (const plan of publicPlans) {
-      expect(plan.engines).toEqual(['perplexity', 'openai_web_search', 'google_aio']);
+      expect(plan.engines).toEqual([
+        'perplexity',
+        'openai_web_search',
+        'google_aio',
+        'claude_web_search',
+      ]);
       expect(planPrice(plan, 'year')).toBe(plan.monthlyPriceUsd * 10);
     }
     expect(legacyPlan.promptLimit).toBe(10);
     expect(legacyPlan.monthlyPriceUsd).toBe(19);
     expect(legacyPlan.engines).toEqual(['perplexity']);
+  });
+  it('allows 1, 2 and 5 markets on Starter, Growth and Pro; unknown plans get 1', () => {
+    expect(publicPlans.map((p) => marketLimit(p.id))).toEqual([1, 2, 5]);
+    expect(marketLimit(legacyPlan.id)).toBe(1);
+    expect(marketLimit(undefined)).toBe(1);
   });
   it('accepts an explicit selection, never a client price or provider variant', () => {
     expect(billingSelectionSchema.safeParse({ planId: 'growth', interval: 'year' }).success).toBe(
@@ -57,53 +71,32 @@ describe('commercial plan contract', () => {
       expect(billingSelectionSchema.safeParse(input).success).toBe(false);
   });
   it('maps each cadence only to its configured billing environment', () => {
-    expect(billingVariantId(bindings, { planId: 'pro', interval: 'year' })).toBe('106');
-    expect(
-      billingVariantId(
-        { ...bindings, LEMON_SQUEEZY_TEST_MODE: 'false' },
-        { planId: 'pro', interval: 'year' },
-      ),
-    ).toBe('206');
-    expect(
-      billingVariantId(
-        { ...bindings, BILLING_PLAN_VARIANTS: '{}' },
-        { planId: 'pro', interval: 'year' },
-      ),
-    ).toBeNull();
+    expect(dodoPlanProducts(bindings).pro?.year).toBe('pdt_106');
+    expect(dodoPlanProducts({ ...bindings, DODO_PAYMENTS_TEST_MODE: 'false' }).pro?.year).toBe(
+      'pdt_206',
+    );
+    expect(dodoPlanProducts({ ...bindings, DODO_PAYMENTS_PRODUCTS: '{}' }).pro).toBeUndefined();
   });
-  it('recognizes verified catalog and legacy subscriptions without multiplying annual allowance', () => {
-    const sub = {
-      lemonSqueezyStoreId: '1',
-      lemonSqueezyProductId: '2',
-      lemonSqueezyVariantId: '104',
-      testMode: true,
-    };
+  it('recognizes verified Dodo subscriptions without multiplying annual allowance', () => {
+    const sub = { dodoBrandId: 'bus_1', dodoProductId: 'pdt_104', testMode: true };
     expect(subscriptionPlan(bindings, sub)).toMatchObject({
       id: 'growth',
       interval: 'year',
       dailyChecks: 45,
       promptLimit: 15,
     });
-    expect(subscriptionPlan(bindings, { ...sub, lemonSqueezyVariantId: '3' })).toMatchObject({
-      id: 'legacy_perplexity',
-      interval: 'month',
-      dailyChecks: 10,
-    });
     expect(subscriptionPlan(bindings, { ...sub, testMode: false })).toBeNull();
-    expect(subscriptionPlan(bindings, { ...sub, lemonSqueezyVariantId: '999' })).toBeNull();
-    expect(subscriptionPlan(bindings, { ...sub, lemonSqueezyProductId: '99' })).toBeNull();
+    expect(subscriptionPlan(bindings, { ...sub, dodoProductId: 'pdt_999' })).toBeNull();
+    expect(subscriptionPlan(bindings, { ...sub, dodoBrandId: 'bus_2' })).toBeNull();
   });
-  it('refuses ambiguous variant mappings', () => {
-    expect(() =>
-      billingVariantId(
-        {
-          ...bindings,
-          BILLING_PLAN_VARIANTS: JSON.stringify({
-            test: { starter: { month: '101' }, pro: { year: '101' } },
-          }),
-        },
-        { planId: 'pro', interval: 'year' },
-      ),
-    ).toThrow('INVALID_BILLING_PLAN_VARIANTS');
+  it('refuses ambiguous product mappings', () => {
+    expect(
+      dodoPlanProducts({
+        ...bindings,
+        DODO_PAYMENTS_PRODUCTS: JSON.stringify({
+          test: { starter: { month: 'pdt_101' }, pro: { year: 'pdt_101' } },
+        }),
+      }),
+    ).toEqual({});
   });
 });

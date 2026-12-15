@@ -318,7 +318,7 @@ const pricingFaq = [
   {
     question: 'What does CiteScout observe?',
     answer:
-      'The new plans cover Perplexity, OpenAI Web Search API and Google AI Overviews. API results can differ from consumer apps. A saved answer is a sample; a brand mention is not a ranking, recommendation or evidence of increased revenue.',
+      'The new plans cover Perplexity, OpenAI Web Search API, Google AI Overviews and Claude. API results can differ from consumer apps. A saved answer is a sample; a brand mention is not a ranking, recommendation or evidence of increased revenue.',
   },
   {
     question: 'What is included in the pilot?',
@@ -489,8 +489,8 @@ function Privacy() {
         are processed through DataForSEO.
       </p>
       <p>
-        Authentication emails are processed by Resend. Billing is processed by Lemon Squeezy.
-        CiteScout does not store payment-card data.
+        Resend processes authentication emails. Dodo Payments processes billing. CiteScout does not
+        store payment-card data.
       </p>
       <p>
         You can request account and product-data deletion from settings at any time. Minimal billing

@@ -90,6 +90,8 @@ export const projects = sqliteTable(
     trialScanReservedAt: timestamp('trial_scan_reserved_at'),
     trialScanCompletedAt: timestamp('trial_scan_completed_at'),
     manualScanLastUsedOn: text('manual_scan_last_used_on'),
+    siteProfileJson: text('site_profile_json'),
+    onboardingCompletedAt: timestamp('onboarding_completed_at'),
     createdAt: timestamp('created_at').notNull(),
     updatedAt: timestamp('updated_at').notNull(),
   },
@@ -116,6 +118,31 @@ export const competitors = sqliteTable(
   ],
 );
 
+export const projectMarkets = sqliteTable(
+  'project_markets',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    country: text('country').notNull(),
+    language: text('language').notNull(),
+    locationCode: integer('location_code'),
+    isPrimary: integer('is_primary', { mode: 'boolean' }).notNull().default(false),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    createdAt: timestamp('created_at').notNull(),
+    updatedAt: timestamp('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('project_markets_project_market_unique').on(
+      table.projectId,
+      table.country,
+      table.language,
+    ),
+    index('project_markets_project_idx').on(table.projectId),
+  ],
+);
+
 export const prompts = sqliteTable(
   'prompts',
   {
@@ -128,6 +155,9 @@ export const prompts = sqliteTable(
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
     archivedAt: timestamp('archived_at'),
     replacesQuestionId: text('replaces_question_id'),
+    marketId: text('market_id').references(() => projectMarkets.id, { onDelete: 'set null' }),
+    source: text('source', { enum: ['ai', 'user', 'idea'] }),
+    intent: text('intent'),
     createdAt: timestamp('created_at').notNull(),
     updatedAt: timestamp('updated_at').notNull(),
   },
@@ -144,12 +174,10 @@ export const subscriptions = sqliteTable(
     userId: text('user_id')
       .notNull()
       .references(() => users.id),
-    lemonSqueezySubscriptionId: text('lemon_squeezy_subscription_id').notNull().unique(),
-    lemonSqueezyCustomerId: text('lemon_squeezy_customer_id').notNull(),
-    lemonSqueezyOrderId: text('lemon_squeezy_order_id'),
-    lemonSqueezyStoreId: text('lemon_squeezy_store_id').notNull(),
-    lemonSqueezyProductId: text('lemon_squeezy_product_id').notNull(),
-    lemonSqueezyVariantId: text('lemon_squeezy_variant_id').notNull(),
+    dodoSubscriptionId: text('dodo_subscription_id').notNull().unique(),
+    dodoCustomerId: text('dodo_customer_id').notNull(),
+    dodoBrandId: text('dodo_brand_id').notNull(),
+    dodoProductId: text('dodo_product_id').notNull(),
     status: text('status', {
       enum: ['on_trial', 'active', 'paused', 'past_due', 'unpaid', 'cancelled', 'expired'],
     }).notNull(),
@@ -167,14 +195,14 @@ export const subscriptions = sqliteTable(
   },
   (table) => [
     uniqueIndex('subscriptions_user_unique').on(table.userId),
-    index('subscriptions_customer_idx').on(table.lemonSqueezyCustomerId),
+    index('subscriptions_customer_idx').on(table.dodoCustomerId),
     index('subscriptions_status_ends_idx').on(table.status, table.endsAt),
   ],
 );
 
 export const billingWebhookReceipts = sqliteTable('billing_webhook_receipts', {
   fingerprint: text('fingerprint').primaryKey(),
-  provider: text('provider').notNull().default('lemonsqueezy'),
+  provider: text('provider').notNull().default('dodo'),
   eventName: text('event_name').notNull(),
   resourceType: text('resource_type').notNull(),
   resourceId: text('resource_id'),
@@ -788,6 +816,47 @@ export const geoMeasurementSamples = sqliteTable(
   ],
 );
 
+// MCP personal access tokens. Only the SHA-256 hash is stored; `prefix` is for display.
+export const mcpTokens = sqliteTable(
+  'mcp_tokens',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    prefix: text('prefix').notNull(),
+    scopes: text('scopes').notNull().default('read'),
+    createdAt: timestamp('created_at').notNull(),
+    lastUsedAt: timestamp('last_used_at'),
+    expiresAt: timestamp('expires_at'),
+    revokedAt: timestamp('revoked_at'),
+  },
+  (table) => [index('mcp_tokens_user_idx').on(table.userId)],
+);
+
+// MCP call log. No arguments, no payloads, no PII. token_id has no foreign key so rows outlive a token.
+export const mcpAudit = sqliteTable(
+  'mcp_audit',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenId: text('token_id').notNull(),
+    tool: text('tool').notNull(),
+    ok: integer('ok', { mode: 'boolean' }).notNull(),
+    errorCode: text('error_code'),
+    durationMs: integer('duration_ms').notNull(),
+    createdAt: timestamp('created_at').notNull(),
+  },
+  (table) => [index('mcp_audit_user_created_idx').on(table.userId, table.createdAt)],
+);
+
 export const projectRelations = relations(projects, ({ one, many }) => ({
   user: one(users, { fields: [projects.userId], references: [users.id] }),
   competitors: many(competitors),
@@ -831,6 +900,8 @@ export const schema = {
   geoActionEvidence,
   geoActionEvents,
   geoMeasurementSamples,
+  mcpTokens,
+  mcpAudit,
 };
 
 export const sqliteForeignKeys = sql`PRAGMA foreign_keys = ON`;

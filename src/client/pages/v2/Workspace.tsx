@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   LayoutDashboard,
   Radar,
@@ -13,14 +13,12 @@ import {
   FileText,
   ScrollText,
   ChartNoAxesCombined,
-  Check,
   LogOut,
   ChevronDown,
   CircleHelp,
   UserRound,
 } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
-import { z } from 'zod';
 import {
   Link,
   NavigationType,
@@ -34,6 +32,7 @@ import {
   useNavigationType,
 } from 'react-router';
 import { Button } from '../../components/ui/button';
+import { StateBlock } from '../../components/app';
 import { BrandLogo } from '../../components/BrandLogo';
 import { BrandAvatar } from '../../components/brand-icons';
 import { FeedbackButton } from '../../components/FeedbackButton';
@@ -57,24 +56,18 @@ import { PromptWorkspace } from './Prompts';
 import {
   subscriptionLabel,
   type PlanBillingStatus,
-  billingSelection,
   billingSelectionQuery,
 } from '../../lib/billing-selection';
 import { SourceIcon } from '../../components/SourceIdentity';
 import { WorkspaceBreadcrumb } from './WorkspaceBreadcrumb';
-import { MonitoringNavigation } from './MonitoringNavigation';
 import { WorkspaceSearch, WorkspaceNotifications } from './WorkspaceTools';
 import { WorkspaceGuide, WorkspaceGuideTrigger } from './WorkspaceGuide';
 import { answerQuery } from '../../lib/answer-navigation';
-import { saveGuide } from './workspace-guide';
-import { normalizeDomain, normalizeText } from '../../../domain/normalization';
 import { usesLegacyMonitoring } from '../../lib/monitoring-activity';
 import { notify } from '../../lib/notify';
 import { usePublicConfig } from '../../lib/public-config';
-import { trialRunPath, trialSummary, useTrialStatus } from './geo-trial';
-import type { GeoTrial } from '../../../shared/geo-trial';
 import { usePageTitle } from '../../use-page-title';
-import type { OnboardingSuggestion } from '../../../shared/onboarding';
+import { AiTools } from '../settings/AiTools';
 import type { GeoSettings } from '../../../shared/geo';
 import type {
   V2HistoryPayload,
@@ -93,17 +86,19 @@ const time = (date: string | null | undefined) =>
   date
     ? new Date(date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
     : 'Not scheduled';
-const box = 'min-w-0 break-words rounded-xl border bg-card p-5 shadow-sm';
+const box = 'min-w-0 break-words rounded-lg border bg-card p-5';
 function Notice({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-lg border bg-muted/40 p-4 text-sm text-muted-foreground">{children}</p>
+    <p className="rounded-lg bg-surface-subtle px-4 py-3 text-body text-text-secondary">
+      {children}
+    </p>
   );
 }
 function Failure({ error }: { error: Error | null }) {
   return error ? (
     <p
       role="alert"
-      className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive"
+      className="rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-body text-danger"
     >
       {error.message}
     </p>
@@ -157,7 +152,6 @@ export function V2Shell() {
     }
     return matchMedia('(max-width: 1199px)').matches;
   });
-  const [monitoringOpen, setMonitoringOpen] = useState(true);
 
   function toggleSidebar() {
     setCompactSidebar(!compactSidebar);
@@ -179,11 +173,11 @@ export function V2Shell() {
   const main = useRef<HTMLElement>(null);
   const previousPath = useRef(pathname);
   const params = new URLSearchParams(search);
-  const overviewLink = { label: 'Overview', path: '/app/overview', Icon: LayoutDashboard };
-  const monitoringLink = { label: 'Monitoring', path: '/app/questions', Icon: Radar };
   const workspaceLinks = [
-    overviewLink,
-    monitoringLink,
+    { label: 'Overview', path: '/app/overview', Icon: LayoutDashboard },
+    { label: 'Prompts', path: '/app/questions', Icon: Radar },
+    { label: 'Answers', path: '/app/observations', Icon: FileText },
+    { label: 'Trends', path: '/app/trends', Icon: ChartNoAxesCombined },
     { label: 'Sources', path: '/app/sources', Icon: Link2 },
     { label: 'Competitors', path: '/app/competitors', Icon: Users },
     { label: 'Diagnoses', path: '/app/diagnoses', Icon: ScanSearch },
@@ -254,7 +248,10 @@ export function V2Shell() {
   const context = resource.data
     ? ({ data: resource.data, reload: resource.reload } satisfies WorkspaceContext)
     : null;
-  if (!context) {
+  const route = pathname.replace(/\/+$/u, '').toLowerCase();
+  const isOnboarding = route === '/app/onboarding';
+  // Onboarding keeps its own full-page loading and error view; the workspace keeps its shell.
+  if (!context && isOnboarding) {
     return (
       <main id="main" className="workspace-theme mx-auto max-w-lg space-y-4 px-5 py-12">
         <BrandLogo />
@@ -272,11 +269,9 @@ export function V2Shell() {
       </main>
     );
   }
-  const route = pathname.replace(/\/+$/u, '').toLowerCase();
-  const isOnboarding = route === '/app/onboarding';
   const billingBeforeSetup =
     route === '/app/billing' && (Boolean(plan) || params.get('checkout') === 'complete');
-  if (!project && !isOnboarding && !billingBeforeSetup)
+  if (context && !project && !isOnboarding && !billingBeforeSetup)
     return <Navigate to={`/app/onboarding${billingSelectionQuery(params)}`} replace />;
   if (isOnboarding && account.loading)
     return (
@@ -284,7 +279,7 @@ export function V2Shell() {
         Loading your workspace…
       </main>
     );
-  if (isOnboarding)
+  if (isOnboarding && context)
     return (
       <Outlet
         context={{
@@ -297,7 +292,7 @@ export function V2Shell() {
         }}
       />
     );
-  if (!project && billingBeforeSetup) {
+  if (context && !project && billingBeforeSetup) {
     return (
       <div className="workspace-theme min-h-svh bg-background">
         <header className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-8">
@@ -318,8 +313,8 @@ export function V2Shell() {
     );
   }
   const navItem =
-    'workspace-nav-link flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sidebar-ring';
-  const navColors = 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-foreground';
+    'workspace-nav-link text-nav flex min-h-11 items-center gap-2.5 rounded-md px-2.5 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring';
+  const navColors = 'text-text-secondary hover:bg-nav-hover hover:text-foreground';
   function renderNavLink({ label, path, Icon }: (typeof workspaceLinks)[number], height: string) {
     const current = pathname === path || pathname.startsWith(`${path}/`);
     return (
@@ -339,7 +334,7 @@ export function V2Shell() {
         title={label}
         className={`${navItem} ${height} ${navColors}`}
       >
-        <Icon className="size-[18px] shrink-0" aria-hidden="true" />
+        <Icon className="size-4 shrink-0" aria-hidden="true" />
         <span className="workspace-nav-label">{label}</span>
       </Link>
     );
@@ -350,7 +345,7 @@ export function V2Shell() {
       onClick={() => {
         setMobileOpen(false);
       }}
-      className="workspace-sidebar-brand flex h-10 min-w-0 items-center rounded-md"
+      className="workspace-sidebar-brand flex h-10 min-w-0 items-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       aria-label="CiteScout home"
     >
       <BrandLogo className="[&_img]:size-7 [&_span]:text-xl" />
@@ -379,7 +374,7 @@ export function V2Shell() {
         }}
         title="Workspace settings"
         aria-label="Workspace settings"
-        className="workspace-sidebar-project flex min-h-[54px] shrink-0 items-center gap-2.5 rounded-xl border bg-card p-2.5 transition-colors hover:border-sidebar-ring/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring"
+        className="workspace-sidebar-project flex min-h-12 shrink-0 items-center gap-2.5 rounded-md border border-transparent px-2.5 py-1.5 transition-colors hover:border-border hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <BrandAvatar
           entityId={project?.id}
@@ -387,10 +382,10 @@ export function V2Shell() {
           domain={project?.canonicalDomain ?? 'cite-scout.com'}
         />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium leading-5">
+          <span className="text-nav block truncate text-foreground">
             {project?.brandName ?? 'Your workspace'}
           </span>
-          <span className="block truncate text-[11px] leading-[14px] text-muted-foreground">
+          <span className="text-meta block truncate text-muted-foreground">
             {project?.canonicalDomain ?? 'Complete project setup'}
           </span>
         </span>
@@ -401,40 +396,12 @@ export function V2Shell() {
         className="flex min-h-0 flex-1 flex-col justify-between gap-6 overflow-y-auto overscroll-contain"
       >
         <div className="grid gap-1">
-          {renderNavLink(overviewLink, 'lg:min-h-9')}
-          <div className="workspace-nav-section flex items-center gap-1">
-            {renderNavLink(monitoringLink, 'lg:min-h-9 grow')}
-            <Button
-              className="workspace-nav-disclosure"
-              variant="ghost"
-              size="icon"
-              aria-expanded={monitoringOpen}
-              aria-label="Monitoring pages"
-              onClick={() => {
-                setMonitoringOpen(!monitoringOpen);
-              }}
-            >
-              <ChevronDown className={monitoringOpen ? '' : '-rotate-90'} aria-hidden />
-            </Button>
-          </div>
-          {monitoringOpen && (
-            <div className="workspace-nav-subgroup ml-4 border-l pl-2">
-              {renderNavLink(
-                { label: 'Answers', path: '/app/observations', Icon: FileText },
-                'lg:min-h-8',
-              )}
-              {renderNavLink(
-                { label: 'Trends', path: '/app/trends', Icon: ChartNoAxesCombined },
-                'lg:min-h-8',
-              )}
-            </div>
-          )}
-          {workspaceLinks.slice(2, 4).map((item) => renderNavLink(item, 'lg:min-h-9'))}
+          {workspaceLinks.slice(0, 6).map((item) => renderNavLink(item, 'lg:min-h-9'))}
           {canOpenReports && renderNavLink(reportsLink, 'lg:min-h-9')}
-          <p className="workspace-nav-group-label mt-4 px-2.5 pb-1 text-xs font-medium text-muted-foreground">
+          <p className="workspace-nav-group-label text-meta mt-4 px-2.5 pb-1 text-muted-foreground">
             Opportunities
           </p>
-          {workspaceLinks.slice(4).map((item) => renderNavLink(item, 'lg:min-h-9'))}
+          {workspaceLinks.slice(6).map((item) => renderNavLink(item, 'lg:min-h-9'))}
         </div>
         <div className="grid gap-1">
           {accountLinks.map((item) => renderNavLink(item, 'lg:min-h-9'))}
@@ -444,10 +411,10 @@ export function V2Shell() {
               onClick={() => {
                 setMobileOpen(false);
               }}
-              className="workspace-sidebar-usage mt-5 block rounded-md border bg-background p-2.5 text-xs hover:border-sidebar-ring/40"
+              className="workspace-sidebar-usage text-meta mt-5 block rounded-md border border-transparent p-2.5 text-text-secondary transition-colors hover:border-border hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate font-medium">{plan.name} plan</span>
+                <span className="min-w-0 truncate text-foreground">{plan.name} plan</span>
                 <span className="text-muted-foreground">{monthlyPercent}%</span>
               </div>
               <div aria-hidden="true" className="my-2 h-1 overflow-hidden rounded-full bg-muted">
@@ -456,7 +423,7 @@ export function V2Shell() {
                   style={{ width: `${String(Math.min(monthlyPercent, 100))}%` }}
                 />
               </div>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-muted-foreground">
                 {usage.month.toLocaleString()} / {usage.monthlyLimit.toLocaleString()} checks this
                 month
               </p>
@@ -471,23 +438,23 @@ export function V2Shell() {
               type="button"
               aria-label="Account"
               variant="ghost"
-              className="workspace-sidebar-account h-9 w-full justify-start gap-2.5 px-0 text-left hover:bg-sidebar-accent"
+              className="workspace-sidebar-account h-10 w-full justify-start gap-2.5 px-1.5 text-left hover:bg-background"
               disabled={action.busy}
             >
               <span
-                className="grid size-8 shrink-0 place-items-center rounded-full bg-sidebar-accent text-xs font-semibold"
+                className="text-meta grid size-7 shrink-0 place-items-center rounded-full bg-surface-hover text-text-secondary"
                 aria-hidden="true"
               >
                 {email ? email.slice(0, 2).toUpperCase() : <UserRound className="size-4" />}
               </span>
               <span className="min-w-0 flex-1">
                 {email && (
-                  <span className="block truncate text-xs" title={email}>
+                  <span className="text-meta block truncate text-foreground" title={email}>
                     {email}
                   </span>
                 )}
                 <span
-                  className={email ? 'block text-[11px] text-muted-foreground' : 'block text-sm'}
+                  className={email ? 'text-meta block text-muted-foreground' : 'text-nav block'}
                 >
                   Account
                 </span>
@@ -499,10 +466,10 @@ export function V2Shell() {
             side="top"
             align="start"
             sideOffset={8}
-            className="z-[60] min-w-[var(--radix-dropdown-menu-trigger-width)] rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-lg"
+            className="z-[60] min-w-[var(--radix-dropdown-menu-trigger-width)] rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-sm"
           >
             <DropdownMenu.Item
-              className="flex min-h-10 cursor-default items-center gap-2.5 rounded-sm px-2.5 outline-none data-[highlighted]:bg-muted"
+              className="flex min-h-10 cursor-default items-center gap-2.5 rounded-md px-2.5 outline-none data-[highlighted]:bg-surface-hover"
               onSelect={() => void signOut()}
             >
               <LogOut className="size-4" aria-hidden="true" />
@@ -552,7 +519,7 @@ export function V2Shell() {
                 className="w-11 justify-center px-0 text-muted-foreground sm:w-9 lg:w-auto lg:px-2.5"
                 ariaLabel="Help & feedback"
               >
-                <CircleHelp className="size-[18px]" aria-hidden="true" />
+                <CircleHelp className="size-4" aria-hidden="true" />
                 <span className="hidden lg:inline">Help &amp; feedback</span>
               </FeedbackButton>
             </div>
@@ -568,7 +535,7 @@ export function V2Shell() {
             {sidebar}
           </aside>
         )}
-        <DialogContent className="workspace-theme inset-y-0 left-0 top-0 flex h-svh w-72 max-w-[calc(100%-3rem)] translate-x-0 translate-y-0 flex-col gap-5 rounded-none bg-[var(--shell)] p-4 text-foreground sm:max-w-72">
+        <DialogContent className="workspace-theme inset-y-0 left-0 top-0 flex h-svh w-72 max-w-[calc(100%-3rem)] translate-x-0 translate-y-0 flex-col gap-5 rounded-none border-r bg-sidebar p-4 text-foreground sm:max-w-72">
           <DialogTitle className="sr-only">Workspace navigation</DialogTitle>
           <DialogDescription className="sr-only">
             Navigate your CiteScout workspace.
@@ -582,12 +549,12 @@ export function V2Shell() {
               id="main"
               ref={main}
               tabIndex={-1}
-              className="mx-auto max-w-[1440px] space-y-4 px-4 py-5 outline-none sm:px-6 sm:py-6"
+              className="mx-auto max-w-[1440px] space-y-4 p-4 outline-none md:p-6"
             >
               {fixture.requested && (
                 <div
                   role="status"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+                  className="text-meta flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-warning"
                 >
                   <span className="font-medium">
                     Fixture workspace — synthetic data · no provider calls
@@ -596,29 +563,44 @@ export function V2Shell() {
                     Exit fixture
                   </Button>
                   {!fixture.enabled && (
-                    <span className="w-full text-xs">
+                    <span className="w-full">
                       This local fixture is unavailable in this environment. Live requests remain
                       blocked.
                     </span>
                   )}
                 </div>
               )}
-              {resource.error && (
-                <div className="flex items-center gap-3 text-sm" role="status">
+              {context && resource.error && (
+                <div
+                  className="text-body flex items-center gap-3 text-text-secondary"
+                  role="status"
+                >
                   Showing the last loaded workspace.
                   <Button size="sm" variant="outline" onClick={() => void resource.reload()}>
                     Retry
                   </Button>
                 </div>
               )}
-              <div>
-                {/^\/app\/(?:questions|observations)\/[^/]+\/?$/u.test(pathname) && (
-                  <div className="mb-4">
-                    <MonitoringNavigation />
-                  </div>
-                )}
-                <Outlet context={context} />
-              </div>
+              {context ? (
+                <div>
+                  <Outlet context={context} />
+                </div>
+              ) : resource.loading ? (
+                <StateBlock variant="loading" title="Loading your workspace…" rows={4} />
+              ) : (
+                <StateBlock
+                  variant="error"
+                  title="Could not load your workspace"
+                  description={resource.error?.message ?? 'Try again.'}
+                  primaryAction={
+                    <Button
+                      onClick={fixture.requested ? leaveFixture : () => void resource.reload()}
+                    >
+                      {fixture.requested ? 'Exit fixture' : 'Retry'}
+                    </Button>
+                  }
+                />
+              )}
             </main>
           </div>
         </div>
@@ -736,779 +718,6 @@ function IdentityFields({
     </fieldset>
   );
 }
-const emptyIdentity = (domain = ''): IdentityDraft => ({
-  brandName: '',
-  canonicalDomain: domain,
-  competitors: [{ name: '', canonicalDomain: null }],
-});
-const emptyQuestions = () => ['', '', ''];
-const setupSteps = ['Website', 'Brand', 'Prompts', 'Review'] as const;
-const setupDraftSchema = z.object({
-  step: z
-    .number()
-    .int()
-    .min(0)
-    .max(setupSteps.length - 1),
-  website: z.string().max(253),
-  identity: z.object({
-    brandName: z.string().max(80),
-    canonicalDomain: z.string(),
-    competitors: z
-      .array(
-        z.object({
-          id: z.string().optional(),
-          name: z.string().max(80),
-          canonicalDomain: z.string().nullable(),
-        }),
-      )
-      .min(1)
-      .max(3),
-  }),
-  questions: z.array(z.string().max(500)).length(3),
-  creationRequest: z.object({ payload: z.string(), id: z.uuid() }).nullable(),
-});
-type SetupDraft = z.infer<typeof setupDraftSchema>;
-
-function readSetupDraft(key: string | null): SetupDraft | null {
-  if (!key) return null;
-  try {
-    const value = sessionStorage.getItem(key);
-    if (!value) return null;
-    const parsed = setupDraftSchema.safeParse(JSON.parse(value) as unknown);
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeSetupDraft(key: string | null, draft?: SetupDraft) {
-  if (!key) return;
-  try {
-    if (draft) sessionStorage.setItem(key, JSON.stringify(draft));
-    else sessionStorage.removeItem(key);
-  } catch {
-    // Setup remains available in memory when the browser blocks storage.
-  }
-}
-
-function setupDomain(input: string) {
-  const domain = normalizeDomain(input);
-  const value = input.trim();
-  const url = new URL(value.includes('://') ? value : `https://${value}`);
-  if (
-    !['http:', 'https:'].includes(url.protocol) ||
-    url.username ||
-    url.password ||
-    url.port ||
-    !domain.split('.').every((label) => /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label)) ||
-    /^\d+$/u.test(domain.split('.').at(-1) ?? '')
-  ) {
-    throw new Error('Enter a valid domain.');
-  }
-  return domain;
-}
-
-export function V2Onboarding() {
-  const { data, refreshProject, draftOwner, signOut, signingOut, signOutError } = useOutletContext<
-    WorkspaceContext & {
-      refreshProject: () => Promise<V2ProjectPayload | null>;
-      draftOwner?: string;
-      signOut: () => Promise<void>;
-      signingOut: boolean;
-      signOutError: Error | null;
-    }
-  >();
-  const [params] = useSearchParams();
-  const reviewRequested = params.get('review') === '1';
-  const reviewMode = reviewRequested && data.internalTestAccess;
-  const selectedPlan = billingSelection(params);
-  const baseline =
-    !selectedPlan &&
-    !reviewMode &&
-    !data.internalTestAccess &&
-    (data.canScan ? data.plan?.id === 'legacy_perplexity' : data.trial?.state === 'eligible');
-  const navigate = useNavigate();
-  const suggestionsAvailable =
-    usePublicConfig()?.onboardingSuggestionsAvailable !== false || reviewMode;
-  const trial = useTrialStatus(
-    !selectedPlan &&
-      !reviewMode &&
-      !baseline &&
-      !data.internalTestAccess &&
-      !data.canScan &&
-      !data.project &&
-      !fixtureMode().requested,
-  );
-  const canStartTrial = trial.data?.state === 'eligible';
-  const draftKey = draftOwner && !reviewMode ? `citescout:setup-draft:v1:${draftOwner}` : null;
-  const [draft] = useState(() => readSetupDraft(draftKey));
-  const [step, setStep] = useState(draft?.step ?? 0);
-  const [website, setWebsite] = useState(draft?.website ?? '');
-  const [identity, setIdentity] = useState<IdentityDraft>(() => draft?.identity ?? emptyIdentity());
-  const [questions, setQuestions] = useState(() => draft?.questions ?? emptyQuestions());
-  const [suggestion, setSuggestion] = useState<OnboardingSuggestion | null>(null);
-  const [reviewFinished, setReviewFinished] = useState(false);
-  const [projectDestination, setProjectDestination] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [websiteInvalid, setWebsiteInvalid] = useState(false);
-  const [domainChange, setDomainChange] = useState<{ domain: string; automatic: boolean } | null>(
-    null,
-  );
-  const inFlight = useRef(false);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const scrollArea = useRef<HTMLDivElement>(null);
-  const websiteInput = useRef<HTMLInputElement>(null);
-  const suggestionRequest = useRef<{ domain: string; id: string } | null>(null);
-  const creationRequest = useRef(draft?.creationRequest ?? null);
-
-  useEffect(() => {
-    if (data.project) writeSetupDraft(draftKey);
-    else
-      writeSetupDraft(draftKey, {
-        step,
-        website,
-        identity,
-        questions,
-        creationRequest: creationRequest.current,
-      });
-  }, [data.project, draftKey, step, website, identity, questions]);
-
-  useEffect(() => {
-    scrollArea.current?.scrollTo({ top: 0 });
-    heading.current?.focus({ preventScroll: true });
-  }, [step, reviewFinished]);
-
-  function goTo(next: number) {
-    setError(null);
-    setStep(next);
-  }
-
-  async function run(task: () => Promise<void>) {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      await task();
-    } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : 'Something went wrong. Please try again.',
-      );
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
-    }
-  }
-
-  async function openBrand(domain: string, automatic: boolean) {
-    setDomainChange(null);
-    await run(async () => {
-      if (domain !== identity.canonicalDomain) {
-        if (automatic) {
-          if (suggestionRequest.current?.domain !== domain)
-            suggestionRequest.current = { domain, id: crypto.randomUUID() };
-          const result = await api<OnboardingSuggestion>('/onboarding/suggestions', {
-            website,
-            requestId: suggestionRequest.current.id,
-            ...(reviewMode ? { review: true } : {}),
-          });
-          setSuggestion(result);
-          setIdentity({
-            brandName: result.draft.brandName,
-            canonicalDomain: result.source.domain,
-            competitors: result.draft.competitors.map(({ name }) => ({
-              name,
-              canonicalDomain: null,
-            })),
-          });
-          setQuestions(result.draft.questions.map(({ text }) => text));
-        } else {
-          setSuggestion(null);
-          suggestionRequest.current = null;
-          setIdentity(emptyIdentity(domain));
-          setQuestions(emptyQuestions());
-        }
-      }
-      goTo(1);
-    });
-  }
-
-  function prepare(automatic: boolean) {
-    if (inFlight.current) return;
-    try {
-      const domain = setupDomain(website);
-      setWebsiteInvalid(false);
-      const hasDraft =
-        identity.brandName.trim() ||
-        identity.competitors.some((c) => c.name.trim() || c.canonicalDomain?.trim()) ||
-        questions.some((q) => q.trim());
-      if (identity.canonicalDomain && domain !== identity.canonicalDomain && hasDraft) {
-        setError(null);
-        setDomainChange({ domain, automatic });
-        return;
-      }
-      void openBrand(domain, automatic);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Enter a valid domain.');
-      setWebsiteInvalid(true);
-      websiteInput.current?.focus();
-    }
-  }
-
-  async function submit(event: SubmitEvent) {
-    event.preventDefault();
-    if (inFlight.current || domainChange) return;
-    if (step === 0) {
-      prepare(suggestionsAvailable);
-      return;
-    }
-    if (step === 1) {
-      const names = [identity.brandName, ...identity.competitors.map((c) => c.name)].map(
-        normalizeText,
-      );
-      if (names.some((name) => !name) || new Set(names).size !== names.length) {
-        setError('Enter distinct names for your company and competitors.');
-        return;
-      }
-      try {
-        identity.competitors.forEach((c) => {
-          if (c.canonicalDomain?.trim()) setupDomain(c.canonicalDomain);
-        });
-      } catch {
-        setError('Enter a valid competitor domain or leave it blank.');
-        return;
-      }
-      goTo(2);
-      return;
-    }
-    if (step === 2) {
-      const prompts = questions.map(normalizeText);
-      if (
-        questions.some((q) => q.trim().length < 10) ||
-        prompts.some((q) => !q) ||
-        new Set(prompts).size !== 3
-      ) {
-        setError('Enter three different questions of at least 10 characters.');
-        return;
-      }
-      goTo(3);
-      return;
-    }
-    if (reviewMode) {
-      setReviewFinished(true);
-      return;
-    }
-    await finishSetup(canStartTrial);
-  }
-
-  async function finishSetup(startTrial: boolean) {
-    await run(async () => {
-      if (projectDestination) {
-        if (!(await refreshProject())?.project)
-          throw new Error('Your project was saved. Try opening the workspace again.');
-        await navigate(projectDestination, { replace: true });
-        return;
-      }
-      const fields = { ...identity, questions };
-      const payload = JSON.stringify(fields);
-      if (creationRequest.current?.payload !== payload)
-        creationRequest.current = { payload, id: crypto.randomUUID() };
-      writeSetupDraft(draftKey, {
-        step,
-        website,
-        identity,
-        questions,
-        creationRequest: creationRequest.current,
-      });
-      const created = await api<{ projectId: string }>('/project', {
-        ...fields,
-        idempotencyKey: creationRequest.current.id,
-      });
-      writeSetupDraft(draftKey);
-      if (!baseline && created.projectId)
-        saveGuide(created.projectId, { completed: 1, display: 'minimized' });
-      let next = selectedPlan ? `/app/billing${billingSelectionQuery(params)}` : '/app/overview';
-      if (baseline) {
-        next = '/app/questions';
-        try {
-          const result = await api<{ runId: string }>('/scans', {
-            mode: data.canScan ? 'today' : 'baseline',
-          });
-          sessionStorage.setItem('citescout-run', result.runId);
-          next = `/app/questions?run=${result.runId}`;
-        } catch (reason) {
-          notify(
-            'error',
-            'Project saved, but the check could not start',
-            reason instanceof Error ? reason.message : 'Try again from Prompts.',
-          );
-        }
-      } else if (startTrial) {
-        try {
-          const started = await api<GeoTrial>('/geo/trial/start', {});
-          next = trialRunPath(started.baselineRunId);
-        } catch (reason) {
-          notify(
-            'error',
-            'Workspace saved. Trial did not start.',
-            reason instanceof Error ? reason.message : 'You can try again from Overview.',
-          );
-        }
-      } else if (!selectedPlan && data.canScan && data.plan?.id !== 'legacy_perplexity') {
-        next = '/app/settings#monitoring';
-      }
-      setProjectDestination(next);
-      if (!(await refreshProject())?.project)
-        throw new Error('Your project was saved. Try opening the workspace again.');
-      await navigate(next, { replace: true });
-    });
-  }
-
-  if (reviewRequested && !reviewMode)
-    return data.project ? (
-      <main id="main" className="workspace-theme mx-auto my-12 max-w-lg p-4">
-        <Notice>
-          Onboarding review is available only to the staging owner.{' '}
-          <Link className="underline" to="/app/overview">
-            Return to dashboard
-          </Link>
-        </Notice>
-      </main>
-    ) : (
-      <Navigate to={`/app/onboarding${billingSelectionQuery(params)}`} replace />
-    );
-  if (data.project && !reviewMode && !busy && !projectDestination)
-    return (
-      <Navigate
-        to={selectedPlan ? `/app/billing${billingSelectionQuery(params)}` : '/app/overview'}
-        replace
-      />
-    );
-
-  const title = reviewFinished
-    ? 'Onboarding review complete'
-    : [
-        'Which website do you want to check?',
-        'Set up your brand',
-        'Add your buyer questions',
-        baseline
-          ? 'Review your first check'
-          : canStartTrial
-            ? 'Review your trial setup'
-            : 'Review your project',
-      ][step];
-  const actionLabel = [
-    suggestionsAvailable ? 'Suggest setup' : 'Continue to brand',
-    'Continue to prompts',
-    baseline ? 'Review baseline' : 'Review project',
-    reviewMode
-      ? 'Finish review'
-      : baseline
-        ? 'Run my baseline'
-        : canStartTrial
-          ? 'Create workspace & start trial'
-          : 'Create project',
-  ][step];
-
-  return (
-    <>
-      <div className="setup-backdrop workspace-theme" inert aria-hidden="true">
-        <div className="setup-backdrop-sidebar">
-          <BrandLogo />
-          <i />
-          <i />
-          <i />
-          <i />
-        </div>
-        <div className="setup-backdrop-canvas">
-          <i />
-          <div>
-            <i />
-            <i />
-            <i />
-          </div>
-          <i />
-        </div>
-      </div>
-      <Dialog open>
-        <DialogContent
-          id="main"
-          overlayClassName="setup-overlay"
-          className="setup-dialog workspace-theme"
-          showCloseButton={false}
-          aria-describedby={undefined}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            heading.current?.focus({ preventScroll: true });
-          }}
-          onEscapeKeyDown={(event) => {
-            event.preventDefault();
-          }}
-          onInteractOutside={(event) => {
-            event.preventDefault();
-          }}
-        >
-          <header className="setup-dialog-header">
-            <BrandLogo />
-            {!reviewFinished && (
-              <div className="min-w-0 text-right">
-                <p className="text-right text-xs font-medium text-muted-foreground">
-                  Step {step + 1} of 4 · {setupSteps[step]}
-                </p>
-              </div>
-            )}
-          </header>
-          {!reviewFinished && (
-            <ol className="setup-progress" aria-label="Project setup steps">
-              {setupSteps.map((label, index) => (
-                <li
-                  key={label}
-                  aria-current={index === step ? 'step' : undefined}
-                  data-complete={index < step}
-                >
-                  <span>
-                    {index < step ? (
-                      <Check className="size-3.5" aria-label="Completed" />
-                    ) : (
-                      index + 1
-                    )}
-                  </span>
-                  {label}
-                </li>
-              ))}
-            </ol>
-          )}
-          <form className="setup-form" onSubmit={(event) => void submit(event)}>
-            <div ref={scrollArea} className="setup-dialog-body">
-              <DialogTitle
-                ref={heading}
-                tabIndex={-1}
-                className="text-2xl font-semibold tracking-tight outline-none"
-              >
-                {title}
-              </DialogTitle>
-              {reviewMode && !reviewFinished && (
-                <p className="text-sm text-muted-foreground">
-                  <strong className="text-foreground">Staging onboarding review.</strong> The
-                  existing project stays unchanged.
-                </p>
-              )}
-              {reviewFinished ? (
-                <p className="text-sm text-muted-foreground">
-                  No project changes were saved and no monitoring check was started.
-                </p>
-              ) : step === 0 ? (
-                <>
-                  <div className="space-y-2">
-                    <label className="block text-sm font-medium" htmlFor="onboarding-website">
-                      Website to monitor
-                    </label>
-                    <Input
-                      id="onboarding-website"
-                      ref={websiteInput}
-                      required
-                      maxLength={253}
-                      disabled={busy}
-                      inputMode="url"
-                      autoComplete="url"
-                      placeholder="yourwebsite.com"
-                      aria-invalid={websiteInvalid || undefined}
-                      aria-describedby={
-                        websiteInvalid
-                          ? 'setup-error onboarding-website-help'
-                          : 'onboarding-website-help'
-                      }
-                      value={website}
-                      onChange={(event) => {
-                        setWebsite(event.target.value);
-                        setDomainChange(null);
-                        setError(null);
-                        setWebsiteInvalid(false);
-                      }}
-                    />
-                    {websiteInvalid && (
-                      <p id="setup-error" role="alert" className="text-sm text-destructive">
-                        {error}
-                      </p>
-                    )}
-                    <p id="onboarding-website-help" className="text-sm text-muted-foreground">
-                      {suggestionsAvailable
-                        ? 'Suggest setup uses a short excerpt from your public homepage to draft editable suggestions with OpenAI.'
-                        : 'Enter your company’s website. You’ll add your brand and buyer questions next.'}
-                    </p>
-                  </div>
-                  {selectedPlan && !reviewMode && (
-                    <p className="text-sm text-muted-foreground">
-                      You can review your selected plan in Billing after setup.
-                    </p>
-                  )}
-                  {domainChange && (
-                    <div className="space-y-3 rounded-lg border bg-muted/40 p-3 text-sm">
-                      <p>Changing websites will start a new draft for {domainChange.domain}.</p>
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={() =>
-                            void openBrand(domainChange.domain, domainChange.automatic)
-                          }
-                        >
-                          Start new draft
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            setWebsite(identity.canonicalDomain);
-                            setDomainChange(null);
-                            goTo(1);
-                          }}
-                        >
-                          Keep current draft
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </>
-              ) : step === 1 ? (
-                <>
-                  {suggestion && (
-                    <section
-                      className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm"
-                      aria-label="Suggested setup"
-                    >
-                      <p className="font-medium">
-                        {suggestion.synthetic
-                          ? 'Synthetic example — no website or AI request was made'
-                          : 'Draft suggestions — review before saving'}
-                      </p>
-                      <p className="text-muted-foreground">
-                        {suggestion.draft.category} · {suggestion.source.domain}
-                      </p>
-                      <details>
-                        <summary className="cursor-pointer font-medium">
-                          Why these suggestions?
-                        </summary>
-                        <p className="mt-2">
-                          Homepage excerpt from{' '}
-                          <a
-                            className="text-primary underline"
-                            href={suggestion.source.url}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            {suggestion.source.domain}
-                          </a>{' '}
-                          ·{' '}
-                          <time dateTime={suggestion.generatedAt}>
-                            {time(suggestion.generatedAt)}
-                          </time>
-                        </p>
-                        <p className="mt-2">“{suggestion.draft.brandEvidence}”</p>
-                        <ul className="mt-2 list-disc space-y-1 pl-5">
-                          {suggestion.draft.competitors.map((item) => (
-                            <li key={item.name}>
-                              {item.name} — {item.reason}
-                            </li>
-                          ))}
-                          {suggestion.draft.questions.map((item) => (
-                            <li key={item.text}>
-                              {item.text} — {item.reason}
-                            </li>
-                          ))}
-                        </ul>
-                        <p className="mt-2 text-muted-foreground">
-                          Competitors are inferred from homepage content and should be verified.
-                        </p>
-                      </details>
-                    </section>
-                  )}
-                  <IdentityFields
-                    value={identity}
-                    set={setIdentity}
-                    disabled={busy}
-                    domainReadOnly
-                  />
-                </>
-              ) : step === 2 ? (
-                <>
-                  <p className="text-sm text-muted-foreground">
-                    Use questions a buyer would ask when comparing options.
-                  </p>
-                  {questions.map((question, index) => (
-                    <label key={index} className="block space-y-2 text-sm font-medium">
-                      Buyer question {index + 1}
-                      <Textarea
-                        required
-                        minLength={10}
-                        maxLength={500}
-                        disabled={busy}
-                        value={question}
-                        placeholder="Which tools work well for a small marketing team?"
-                        onChange={(event) => {
-                          setQuestions(
-                            questions.map((value, i) => (i === index ? event.target.value : value)),
-                          );
-                        }}
-                      />
-                      {identity.brandName.trim().length > 1 &&
-                        question.toLowerCase().includes(identity.brandName.toLowerCase()) && (
-                          <span className="block text-xs font-normal text-muted-foreground">
-                            Mentioning your brand can influence the answer.
-                          </span>
-                        )}
-                    </label>
-                  ))}
-                </>
-              ) : (
-                <>
-                  <dl className="grid gap-3 rounded-lg border bg-muted/30 p-4 text-sm sm:grid-cols-2">
-                    <div>
-                      <dt className="text-muted-foreground">Website</dt>
-                      <dd className="break-words font-medium">{identity.canonicalDomain}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">Brand</dt>
-                      <dd className="mt-1 flex min-w-0 items-center gap-2 break-words font-medium">
-                        <BrandAvatar name={identity.brandName} domain={identity.canonicalDomain} />
-                        {identity.brandName}
-                      </dd>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <dt className="text-muted-foreground">Competitors</dt>
-                      <dd>
-                        <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-2">
-                          {identity.competitors.map((item, index) => (
-                            <li key={item.id ?? index} className="flex min-w-0 items-center gap-2">
-                              <BrandAvatar name={item.name} domain={item.canonicalDomain} />
-                              <span className="min-w-0 break-words">{item.name}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </dd>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <dt className="text-muted-foreground">Buyer questions</dt>
-                      <dd>
-                        <ol className="mt-1 list-decimal space-y-1 break-words pl-5">
-                          {questions.map((question, index) => (
-                            <li key={index}>{question}</li>
-                          ))}
-                        </ol>
-                      </dd>
-                    </div>
-                  </dl>
-                  <p className="text-sm text-muted-foreground">
-                    {reviewMode
-                      ? 'Finish this review without saving a project or running checks.'
-                      : baseline && !data.canScan
-                        ? 'We will save a baseline and re-check successful questions 72 hours after the baseline finishes. Your trial ends after 14 days.'
-                        : baseline
-                          ? 'Create the project and run your first Perplexity check.'
-                          : canStartTrial
-                            ? trialSummary
-                            : 'Save your project without starting a check. Daily monitoring stays off until you enable it.'}
-                  </p>
-                </>
-              )}
-            </div>
-            <footer className="setup-dialog-footer">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                <a className="underline underline-offset-4" href={`mailto:${data.supportEmail}`}>
-                  Get help
-                </a>
-                {reviewMode ? (
-                  <Link to="/app/overview" className="underline underline-offset-4">
-                    Exit review
-                  </Link>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void signOut()}
-                    disabled={signingOut || busy}
-                  >
-                    Sign out
-                  </Button>
-                )}
-              </div>
-              {signOutError && (
-                <p role="alert" className="basis-full text-sm text-destructive">
-                  Could not sign out. {signOutError.message}
-                </p>
-              )}
-              {error && !websiteInvalid && (
-                <p role="alert" className="basis-full text-sm text-destructive">
-                  {error}
-                </p>
-              )}
-              <div className="setup-dialog-actions">
-                {reviewFinished ? (
-                  <>
-                    <Button asChild variant="outline">
-                      <Link reloadDocument to="/app/onboarding?review=1">
-                        Start again
-                      </Link>
-                    </Button>
-                    <Button asChild>
-                      <Link to="/app/overview">Return to dashboard</Link>
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    {(step > 0 || suggestionsAvailable) && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={busy || Boolean(domainChange) || Boolean(projectDestination)}
-                        onClick={() => {
-                          if (step === 0) prepare(false);
-                          else goTo(step - 1);
-                        }}
-                      >
-                        {['Set up manually', 'Back to website', 'Back to brand', 'Edit'][step]}
-                      </Button>
-                    )}
-                    {step === 3 && canStartTrial && !projectDestination && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => void finishSetup(false)}
-                        disabled={busy}
-                      >
-                        Save for later
-                      </Button>
-                    )}
-                    <Button
-                      type="submit"
-                      disabled={busy || Boolean(domainChange)}
-                      className={
-                        step === 3 && canStartTrial
-                          ? 'max-sm:col-span-2 max-sm:min-h-11'
-                          : undefined
-                      }
-                    >
-                      {busy
-                        ? step === 0 && suggestionsAvailable
-                          ? 'Reading website and drafting…'
-                          : 'Saving…'
-                        : projectDestination
-                          ? 'Open workspace'
-                          : actionLabel}
-                    </Button>
-                  </>
-                )}
-              </div>
-            </footer>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
-  );
-}
 interface RunView {
   runId: string;
   status: string;
@@ -1537,11 +746,11 @@ export function RunProgress({ id }: { id: string }) {
   if (!run.data) return <Failure error={run.error} />;
   return (
     <section className={`${box} space-y-2`} aria-live="polite">
-      <h2 className="font-medium">
+      <h2 className="text-section-title text-foreground">
         {run.data.counts.successful} of {run.data.counts.selected} answers captured ·{' '}
         {run.data.status}
       </h2>
-      <p className="text-sm text-muted-foreground">
+      <p className="text-body text-text-secondary">
         {run.data.nextRetryAt
           ? `Next eligible attempt: ${time(run.data.nextRetryAt)}`
           : run.data.counts.successful
@@ -1634,11 +843,11 @@ export function V2Questions() {
           >
             Monitor Prompts
           </Button>
-          <p id="legacy-prompt-monitor-status" className="max-w-sm text-xs text-muted-foreground">
+          <p id="legacy-prompt-monitor-status" className="max-w-sm text-meta text-muted-foreground">
             {reason ?? 'Perplexity · daily checks within your allowance.'}
           </p>
           {reason && (
-            <Link className="text-xs text-primary underline" to="/app/settings">
+            <Link className="text-meta text-primary hover:underline" to="/app/settings">
               Review monitoring settings
             </Link>
           )}
@@ -1646,7 +855,7 @@ export function V2Questions() {
       }
       legacy={
         <>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-body text-text-secondary">
             These saved Perplexity answers use literal brand matching, separately from multi-engine
             answer analysis. A name match is not a recommendation or ranking.
           </p>
@@ -1658,7 +867,7 @@ export function V2Questions() {
               Retry saved answers
             </Button>
           ) : rows.data?.questions.length ? (
-            <div className="grid gap-3">
+            <div className="divide-y rounded-lg border">
               {rows.data.questions.map((q) => (
                 <QuestionCard
                   key={q.id}
@@ -1692,10 +901,10 @@ function QuestionCard({
   mutate: (work: () => Promise<unknown>) => Promise<void>;
 }) {
   return (
-    <article className={`${box} space-y-3`}>
+    <article className="min-w-0 space-y-3 break-words p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2 className="max-w-3xl font-medium leading-relaxed">{q.text}</h2>
-        <span className="text-xs text-muted-foreground">
+        <h2 className="max-w-3xl text-body font-medium text-foreground">{q.text}</h2>
+        <span className="text-meta text-muted-foreground">
           {q.archivedAt ? 'Archived' : q.enabled ? 'Active' : 'Paused'}
         </span>
       </div>
@@ -1706,11 +915,11 @@ function QuestionCard({
             ? `${q.latest.brandMatched ? 'Brand match found' : 'No brand match found'}${q.latest.competitors.length ? ` · ${q.latest.competitors.join(', ')}` : ''}`
             : 'Awaiting a successful answer'}
       </p>
-      <p className="text-sm text-muted-foreground">
+      <p className="text-body text-text-secondary">
         {q.delta?.summary ?? 'Baseline investigation'}
         {q.stale ? ' · Last answer is stale' : ''}
       </p>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-meta text-muted-foreground">
         {q.latest
           ? `Last successful check: ${time(q.latest.capturedAt)}`
           : 'No successful check yet'}
@@ -1809,10 +1018,10 @@ export function V2QuestionDetail() {
   );
   return (
     <section className="space-y-6">
-      <Link to="/app/questions" className="text-sm underline">
+      <Link to="/app/questions" className="text-body text-primary hover:underline">
         ← Back to Prompts
       </Link>
-      <h1 className="text-2xl font-semibold leading-snug">
+      <h1 className="text-page-title text-foreground">
         {history.data?.question.text ?? 'Question history'}
       </h1>
       <Failure error={history.error ?? evidence.error ?? action.error} />
@@ -1831,7 +1040,7 @@ export function V2QuestionDetail() {
         <label className="text-sm">
           Observation{' '}
           <select
-            className="ml-2 max-w-full rounded-md border bg-background p-2"
+            className="ml-2 h-9 max-w-full rounded-md border border-border-strong bg-background px-2 text-body text-foreground"
             value={selected ?? ''}
             onChange={(e) => {
               select(e.target.value);
@@ -1893,7 +1102,7 @@ export function V2QuestionDetail() {
       </div>
       {matchesQuestion && evidence.data ? (
         <>
-          <h2 className="text-lg font-medium">
+          <h2 className="text-section-title text-foreground">
             {evidence.data.delta?.summary ??
               (evidence.data.comparisonReason === 'legacy_provenance'
                 ? 'Legacy evidence: historical context is incomplete'
@@ -1943,7 +1152,7 @@ export function V2QuestionDetail() {
             </ul>
           )}
           {evidence.data.comparison && (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-body text-text-secondary">
               {Math.round(
                 (Date.parse(evidence.data.observation.capturedAt) -
                   Date.parse(evidence.data.comparison.capturedAt)) /
@@ -1966,7 +1175,9 @@ export function V2QuestionDetail() {
         !evidence.loading && <Notice>No usable answer is available for this selection.</Notice>
       )}
       <details className={box}>
-        <summary className="cursor-pointer font-medium">All check outcomes</summary>
+        <summary className="cursor-pointer text-body font-medium text-foreground">
+          All check outcomes
+        </summary>
         <ul className="mt-3 space-y-2 text-sm">
           {history.data?.entries.map((e) => (
             <li key={e.id}>
@@ -2012,7 +1223,7 @@ export function V2QuestionDetail() {
       </details>
       {(project.canScan || canEditDraft) && history.data && (
         <details className={box}>
-          <summary className="cursor-pointer font-medium">
+          <summary className="cursor-pointer text-body font-medium text-foreground">
             {canEditDraft ? 'Edit draft question' : 'Replace this question'}
           </summary>
           <form
@@ -2041,7 +1252,7 @@ export function V2QuestionDetail() {
               });
             }}
           >
-            <p className="text-sm text-muted-foreground">
+            <p className="text-body text-text-secondary">
               {canEditDraft
                 ? 'A draft can be edited until its first attempt is claimed.'
                 : 'The old question and its evidence will remain archived. The replacement starts a new baseline.'}
@@ -2075,7 +1286,7 @@ function Answer({ observation: o, label }: { observation: V2Observation; label: 
         part.marked ? (
           <mark
             key={`${String(start)}-${String(index)}`}
-            className="rounded bg-amber-100 text-inherit dark:bg-amber-900/40"
+            className="rounded-sm bg-warning-border/70 text-inherit"
           >
             {part.text}
           </mark>
@@ -2115,7 +1326,7 @@ function Answer({ observation: o, label }: { observation: V2Observation; label: 
   return (
     <article className={`${box} min-w-0 space-y-4`}>
       <header>
-        <p className="text-xs font-medium text-muted-foreground">
+        <p className="text-meta text-muted-foreground">
           {label} · {time(o.capturedAt)}
         </p>
         <p className="mt-2 text-sm font-medium">{o.questionText}</p>
@@ -2150,7 +1361,10 @@ function Answer({ observation: o, label }: { observation: V2Observation; label: 
         <>
           <ul className="flex flex-wrap gap-2 text-xs">
             {capture.entities.map((e) => (
-              <li key={e.id} className="rounded-full border px-3 py-1">
+              <li
+                key={e.id}
+                className="rounded-sm border px-2 py-0.5 text-meta text-text-secondary"
+              >
                 {e.name}: {e.matched ? 'match found' : 'no match found'}
               </li>
             ))}
@@ -2167,7 +1381,7 @@ function Answer({ observation: o, label }: { observation: V2Observation; label: 
           </div>
           <section className="border-t pt-4">
             <h3 className="font-medium">Cited sources — matched by answer markers</h3>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 text-meta text-muted-foreground">
               {cited.size
                 ? `${String(cited.size)} linked source records. Linkage does not establish factual support.`
                 : 'Citation use unverified.'}
@@ -2179,21 +1393,21 @@ function Answer({ observation: o, label }: { observation: V2Observation; label: 
           <section>
             <h3 className="font-medium">Returned sources</h3>
             {capture.sourceParseStatus === 'partial' && (
-              <p className="text-sm text-amber-700">Some source data could not be read.</p>
+              <p className="text-body text-warning">Some source data could not be read.</p>
             )}
             {capture.sources.length === 0 && (
-              <p className="mt-2 text-sm text-muted-foreground">
+              <p className="mt-2 text-body text-text-secondary">
                 {capture.sourceParseStatus === 'complete'
                   ? 'No source records returned.'
                   : 'Source records unavailable.'}
               </p>
             )}
-            <ul className="mt-3 space-y-3">
+            <ul className="mt-2 divide-y">
               {capture.sources.map((source) => (
                 <li
                   id={`source-${o.id}-${source.key.replace(':', '-')}`}
                   key={source.key}
-                  className="min-w-0 rounded-lg border p-3 text-sm"
+                  className="min-w-0 py-3 text-sm"
                 >
                   <a
                     className="inline-flex min-w-0 items-start gap-2 break-words underline"
@@ -2207,7 +1421,7 @@ function Answer({ observation: o, label }: { observation: V2Observation; label: 
                     <SourceIcon url={source.url} />
                     {source.title ?? source.hostname}
                   </a>
-                  <p className="mt-1 break-all text-xs text-muted-foreground">{source.url}</p>
+                  <p className="mt-1 break-all text-meta text-muted-foreground">{source.url}</p>
                   <p className="mt-1 text-xs">
                     {cited.has(source.key) ? 'Cited by matched marker' : 'Citation use unverified'}
                   </p>
@@ -2215,7 +1429,7 @@ function Answer({ observation: o, label }: { observation: V2Observation; label: 
               ))}
             </ul>
           </section>
-          <details className="border-t pt-3 text-xs text-muted-foreground">
+          <details className="border-t pt-3 text-meta text-muted-foreground">
             <summary className="cursor-pointer">Capture metadata and methodology</summary>
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-2">
               <dt>Provider</dt>
@@ -2263,13 +1477,15 @@ const settingsTabs = [
   ['#subscription', 'Billing & usage'],
   ['#account', 'Account'],
 ] as const;
+const aiToolsTab = ['#ai-tools', 'AI tools'] as const;
 
 export function V2Settings() {
   const fixture = fixtureMode();
   const { hash, pathname, search } = useLocation();
   const { data, reload } = useOutletContext<WorkspaceContext>();
+  const tabs = usePublicConfig()?.mcpAvailable ? [...settingsTabs, aiToolsTab] : settingsTabs;
   const activeTab =
-    settingsTabs.find(([target]) => target === hash)?.[0] ??
+    tabs.find(([target]) => target === hash)?.[0] ??
     (new URLSearchParams(search).has('checkout') ? '#subscription' : '#brand-context');
   const showBrand = activeTab === '#brand-context';
   const showMonitoring = activeTab === '#monitoring';
@@ -2291,7 +1507,7 @@ export function V2Settings() {
     <section className="space-y-4">
       <WorkspaceHeading title="Settings" />
       <nav aria-label="Settings sections" className="workspace-tabs">
-        {settingsTabs.map(([target, label]) => (
+        {tabs.map(([target, label]) => (
           <Link
             key={target}
             to={{ pathname, search, hash: target }}
@@ -2318,7 +1534,7 @@ export function V2Settings() {
               aria-labelledby="brand-settings-title"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 id="brand-settings-title" className="text-base font-semibold">
+                <h2 id="brand-settings-title" className="text-section-title text-foreground">
                   Workspace identity
                 </h2>
                 <WorkspaceModal
@@ -2456,7 +1672,7 @@ export function V2Settings() {
       )}
       {showBilling && (
         <section id="subscription" className={`${box} max-w-3xl scroll-mt-20 space-y-4`}>
-          <h2 className="text-base font-semibold">Monitoring and billing</h2>
+          <h2 className="text-section-title text-foreground">Monitoring and billing</h2>
           <p className="text-sm">
             {billing.loading
               ? 'Loading plan…'
@@ -2467,7 +1683,7 @@ export function V2Settings() {
                   : 'No subscription'}
           </p>
           {!billing.loading && !billing.error && (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-body text-text-secondary">
               Subscription: {billing.data?.subscription?.status ?? 'No subscription'}
               {billing.data?.subscription?.testMode ? ' · Test-mode billing' : ''}
             </p>
@@ -2485,10 +1701,15 @@ export function V2Settings() {
           </div>
         </section>
       )}
+      {activeTab === '#ai-tools' && (
+        <div id="ai-tools" className="max-w-3xl">
+          <AiTools />
+        </div>
+      )}
       {activeTab === '#account' && (
         <section id="account" className={`${box} max-w-3xl scroll-mt-20 space-y-4`}>
-          <h2 className="text-base font-semibold">Delete account permanently</h2>
-          <p className="text-sm text-muted-foreground">
+          <h2 className="text-section-title text-foreground">Delete account permanently</h2>
+          <p className="text-body text-text-secondary">
             This removes your project, evidence and product events. Cancel renewal in the billing
             portal first. You must have signed in within the last 15 minutes.
           </p>
@@ -2526,7 +1747,7 @@ export function V2Settings() {
             Delete account
           </Button>
           {fixture.requested && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-meta text-muted-foreground">
               Account deletion is unavailable in this fixture.
             </p>
           )}

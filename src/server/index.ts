@@ -5,7 +5,8 @@ import { getConfig } from './config';
 import { markSecurityHeaders } from '../integrations/brand-mark';
 import { projectRoutes } from './routes/project';
 import { competitorRoutes, promptRoutes } from './routes/dashboard';
-import { billingRoutes, handleLemonWebhook } from './routes/billing';
+import { billingRoutes } from './routes/billing';
+import { handleDodoWebhook } from './routes/dodo-webhook';
 import { loginRoutes } from './routes/login';
 import { scanRoutes } from './routes/scans';
 import { processDueScans } from './v2/scans';
@@ -17,6 +18,9 @@ import { processGeoAnalysis } from './v2/analysis';
 import { publicGeoTrialAvailable } from './v2/geo-trial';
 import { BodyTooLargeError } from './http';
 import { feedbackRoutes } from './routes/feedback';
+import { mcpTokenRoutes } from './routes/mcp-tokens';
+import { purgeMcpOldRows } from './mcp/cleanup';
+import { handleMcpRequest } from './mcp/handler';
 
 interface AppEnv {
   Bindings: CloudflareBindings;
@@ -119,6 +123,7 @@ app.get('/api/public-config', (c) =>
       googleOAuthAvailable: Boolean(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET),
       integrationsEnabled: getConfig(c.env).EXTERNAL_INTEGRATIONS_ENABLED === 'true',
       geoTrialAvailable: publicGeoTrialAvailable(c.env),
+      mcpAvailable: getConfig(c.env).MCP_ENABLED === 'true',
       onboardingSuggestionsAvailable:
         getConfig(c.env).ONBOARDING_SUGGESTIONS_DAILY_CAP > 0 &&
         getConfig(c.env).ONBOARDING_SUGGESTIONS_TOTAL_BUDGET_USD > 0 &&
@@ -172,7 +177,9 @@ app.route('/api/scans', scanRoutes);
 app.route('/api/account', accountRoutes);
 app.route('/api/feedback', feedbackRoutes);
 app.route('/api/operator', operatorRoutes);
-app.post('/api/webhooks/lemonsqueezy', (c) => handleLemonWebhook(c.req.raw, c.env));
+app.route('/api/mcp-tokens', mcpTokenRoutes);
+app.all('/mcp', (c) => handleMcpRequest(c.req.raw, c.env, c.executionCtx));
+app.post('/api/webhooks/dodo', (c) => handleDodoWebhook(c.req.raw, c.env));
 
 app.notFound((c) => {
   if (c.req.path.startsWith('/api/')) {
@@ -222,6 +229,7 @@ async function scheduled(controller: ScheduledController, env: CloudflareBinding
   await env.DB.prepare('DELETE FROM product_events WHERE received_at < ?')
     .bind(Date.now() - 90 * 86400000)
     .run();
+  await purgeMcpOldRows(env.DB).catch(() => undefined); // Retention for MCP audit rows and dead tokens.
 }
 
 export default {

@@ -4,12 +4,12 @@ import { GeoSources } from './Sources';
 import { ExecutiveReport } from './ExecutiveReport';
 import {
   V2Shell,
-  V2Onboarding,
   V2Questions,
   V2QuestionDetail,
   V2Settings,
   LegacyEvidenceRedirect,
 } from './Workspace';
+import { V2Onboarding } from './OnboardingPage';
 import { V2Overview } from './Overview';
 import {
   GeoObservations,

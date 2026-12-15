@@ -17,7 +17,8 @@ import {
 import { downloadCsv } from '../../lib/trend-report';
 import { useResource } from './api';
 import { fixtureMode } from './geo-fixture-mode';
-import { WorkspaceHeading, WorkspaceMetric } from './WorkspaceHeading';
+import { WorkspaceHeading } from './WorkspaceHeading';
+import { Kpi, KpiRatio, KpiStrip, StateBlock } from '../../components/app';
 import type { WorkspaceContext } from './Workspace';
 import { useGuideMilestone } from './workspace-guide';
 import './executive-report.css';
@@ -28,8 +29,9 @@ const formatUtc = new Intl.DateTimeFormat('en', {
   timeZone: 'UTC',
 });
 const section = 'report-section min-w-0';
-const muted = 'text-sm leading-relaxed text-muted-foreground';
-const proofLink = 'text-sm font-medium text-primary underline-offset-4 hover:underline';
+const muted = 'text-body text-text-secondary';
+const proofLink = 'text-body font-medium text-primary underline-offset-4 hover:underline';
+const heading = 'text-section-title text-foreground';
 const priorities = { 1: 'High', 2: 'Medium', 3: 'Low' };
 
 export function ExecutiveReport() {
@@ -175,18 +177,18 @@ export function ExecutiveReport() {
         )}
         <dl className="report-cover-meta">
           <div>
-            <dt className="font-medium">Period</dt>
-            <dd className="text-muted-foreground">Last {days} days</dd>
+            <dt className="text-meta text-muted-foreground">Period</dt>
+            <dd className="text-body text-foreground">Last {days} days</dd>
           </div>
           <div>
-            <dt className="font-medium">Engines</dt>
-            <dd className="text-muted-foreground">
+            <dt className="text-meta text-muted-foreground">Engines</dt>
+            <dd className="text-body text-foreground">
               {engine ? geoSurfaces[engine].label : 'All captured engines'}
             </dd>
           </div>
           <div>
-            <dt className="font-medium">Report as of</dt>
-            <dd className="text-muted-foreground">
+            <dt className="text-meta text-muted-foreground">Report as of</dt>
+            <dd className="text-body text-foreground">
               {validPeriod ? (
                 <time dateTime={trends.data?.asOf}>{formatUtc.format(asOf)} UTC</time>
               ) : (
@@ -196,17 +198,15 @@ export function ExecutiveReport() {
           </div>
           {promptId && (
             <div className="sm:col-span-full">
-              <dt className="font-medium">Prompt</dt>
-              <dd className="break-words text-muted-foreground">{prompt ?? 'Selected prompt'}</dd>
+              <dt className="text-meta text-muted-foreground">Prompt</dt>
+              <dd className="break-words text-body text-foreground">
+                {prompt ?? 'Selected prompt'}
+              </dd>
             </div>
           )}
         </dl>
       </header>
-      {trends.loading && (
-        <p role="status" className={section}>
-          Loading scoped report…
-        </p>
-      )}
+      {trends.loading && <StateBlock variant="loading" title="Loading scoped report…" />}
       {(trends.error ?? incomplete) && (
         <div
           role="status"
@@ -235,7 +235,9 @@ export function ExecutiveReport() {
             className={section + ' report-summary space-y-3'}
             aria-labelledby="report-summary"
           >
-            <h2 id="report-summary">Executive summary</h2>
+            <h2 id="report-summary" className={heading}>
+              Executive summary
+            </h2>
             {!trends.data.captures ? (
               <div className="space-y-3">
                 <p className={muted}>
@@ -251,7 +253,7 @@ export function ExecutiveReport() {
                 {visibility?.eligible ? (
                   <p className="report-summary-lead">
                     Your brand was mentioned in{' '}
-                    <strong>
+                    <strong className="font-medium text-foreground">
                       {visibility.count} of {visibility.eligible}
                     </strong>{' '}
                     eligible daily samples.
@@ -280,23 +282,22 @@ export function ExecutiveReport() {
                     Open latest saved answer
                   </Link>
                 )}
-                <div className="workspace-metrics report-metrics grid grid-cols-2 md:grid-cols-4">
+                <KpiStrip className="report-metrics border-t pt-4">
                   {metrics.map(({ metric, label, count, eligible }) => (
-                    <WorkspaceMetric
+                    <Kpi
                       key={metric}
                       label={label}
-                      value={eligible ? String(count) + ' / ' + String(eligible) : '—'}
-                      description={eligible ? 'Eligible daily samples' : 'No eligible samples'}
-                      compact
+                      value={eligible ? <KpiRatio value={count} total={eligible} /> : null}
+                      footnote={eligible ? 'Eligible daily samples' : undefined}
+                      missingReason="No eligible samples"
                     />
                   ))}
-                  <WorkspaceMetric
+                  <Kpi
                     label="Opportunities"
-                    value={actions.error || actions.loading ? '—' : String(tasks.length)}
-                    description="Open tasks with scoped evidence"
-                    compact
+                    value={actions.error || actions.loading ? null : tasks.length}
+                    footnote="Open tasks with scoped evidence"
                   />
-                </div>
+                </KpiStrip>
               </>
             )}
           </section>
@@ -304,7 +305,9 @@ export function ExecutiveReport() {
             <>
               <div className="grid gap-4 lg:grid-cols-2">
                 <section className={section + ' space-y-2'} aria-labelledby="report-competitors">
-                  <h2 id="report-competitors">Competitor recommendations</h2>
+                  <h2 id="report-competitors" className={heading}>
+                    Competitor recommendations
+                  </h2>
                   {analyses.loading ? (
                     <p role="status" className={muted}>
                       Loading comparisons…
@@ -321,7 +324,7 @@ export function ExecutiveReport() {
                       {competitors.map(({ id, name, canonicalDomain, result }) => (
                         <li
                           key={id}
-                          className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
+                          className="flex flex-wrap items-center justify-between gap-2 py-2"
                         >
                           <div className="flex min-w-0 items-start gap-2.5">
                             <BrandAvatar name={name} domain={canonicalDomain} entityId={id} />
@@ -356,7 +359,9 @@ export function ExecutiveReport() {
                     )}
                 </section>
                 <section className={section + ' space-y-2'} aria-labelledby="report-sources">
-                  <h2 id="report-sources">Referenced sources</h2>
+                  <h2 id="report-sources" className={heading}>
+                    Referenced sources
+                  </h2>
                   {sources.loading ? (
                     <p role="status" className={muted}>
                       Loading sources…
@@ -390,7 +395,9 @@ export function ExecutiveReport() {
                 </section>
               </div>
               <section className={section + ' space-y-2'} aria-labelledby="report-actions">
-                <h2 id="report-actions">Priority actions</h2>
+                <h2 id="report-actions" className={heading}>
+                  Priority actions
+                </h2>
                 {actions.loading ? (
                   <p role="status" className={muted}>
                     Loading recommendations…
@@ -405,7 +412,7 @@ export function ExecutiveReport() {
                   <ol className="divide-y">
                     {tasks.slice(0, 3).map(({ action, evidence }) => (
                       <li key={action.id} className="space-y-1.5 py-3">
-                        <p className="text-sm font-medium">
+                        <p>
                           <Link
                             className={proofLink}
                             to={'/app/playbook/' + encodeURIComponent(action.id)}
@@ -431,7 +438,9 @@ export function ExecutiveReport() {
             </>
           )}
           <footer className={section + ' space-y-2'} aria-labelledby="report-method">
-            <h2 id="report-method">Method and limitations</h2>
+            <h2 id="report-method" className={heading}>
+              Method and limitations
+            </h2>
             {validPeriod && (
               <p className={muted}>
                 {formatUtc.format(from)} UTC to {formatUtc.format(asOf)} UTC.

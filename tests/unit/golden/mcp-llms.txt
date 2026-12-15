@@ -1,0 +1,26 @@
+# Acme Analytics
+
+> Acme Analytics shows product teams how customers use their app.
+
+## About
+
+- Category: Product analytics software
+- Audience: Product managers at SaaS companies
+- Language: en
+
+## Offers
+
+- Funnel reports
+- Session replay
+- Free plan
+
+## Often compared with
+
+- Beta Insights
+- Zeta Metrics
+
+## Links
+
+- [Acme Analytics](https://www.acme-analytics.com/)
+- [github.com](https://github.com/acme-analytics)
+- [linkedin.com](https://www.linkedin.com/company/acme-analytics)

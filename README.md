@@ -20,7 +20,7 @@ One TypeScript repository and one Cloudflare Worker deployment:
 - Better Auth magic links, Resend, and Turnstile
 - Perplexity Agent API behind `ObservationProvider`
 - Optional native DataForSEO task collectors; Clef Flash through Workers AI, explicit Clef alternative and optional Jev classifier
-- Lemon Squeezy hosted checkout, signed webhooks, and Customer Portal
+- Hosted checkout, signed webhooks, and customer portals for Dodo Payments
 - Five-minute Cron Trigger for bounded scheduling, saved-task polling and processing
 - Vitest, Cloudflare Vitest plugin, and Playwright
 
@@ -42,8 +42,7 @@ npm run dev
 
 Local configuration has `EXTERNAL_INTEGRATIONS_ENABLED=false`, GEO flags disabled and GEO budgets zero. Open `http://localhost:5173/app/overview?fixture=1` for the interactive synthetic workspace. Its persistent banner, separate browser-memory store and intercepted workspace API keep provider, classifier and billing requests out of this flow; fixture requests on non-localhost hosts fail closed. Refresh resets its data; Exit fixture clears its session marker. Production fails closed when test authentication is enabled. Local Wrangler intentionally has no `AI` binding; production Wrangler declares `AI`, so enabling production classification can incur inference cost.
 
-**Never commit `.dev.vars`. Never put secrets in `wrangler.jsonc`. Never expose the Perplexity or Lemon
-Squeezy API key to browser code.**
+**Never commit `.dev.vars`. Never put secrets in `wrangler.jsonc`. Never expose the Perplexity or Dodo API key to browser code.**
 
 The production build deletes any local secret file (`.dev.vars`, `.env*`) from the output and fails the
 build if one survives, so local credentials cannot reach a deployable artifact.
@@ -82,7 +81,7 @@ wrangler secret put TURNSTILE_SECRET_KEY --config wrangler.production.jsonc
 wrangler secret put OPERATOR_SECRET --config wrangler.production.jsonc
 ```
 
-(Lemon Squeezy secrets follow the same pattern once the store is configured.)
+(Dodo secrets, `DODO_PAYMENTS_API_KEY` and `DODO_PAYMENTS_WEBHOOK_KEY`, follow the same pattern.)
 
 ## Preview and dogfood testing
 
@@ -101,21 +100,31 @@ Set every production secret interactively (after the first deploy creates the Wo
 
 ```bash
 npx wrangler secret put PERPLEXITY_API_KEY --config wrangler.production.jsonc
-npx wrangler secret put LEMON_SQUEEZY_API_KEY --config wrangler.production.jsonc
-npx wrangler secret put LEMON_SQUEEZY_WEBHOOK_SECRET --config wrangler.production.jsonc
+npx wrangler secret put DODO_PAYMENTS_API_KEY --config wrangler.production.jsonc
+npx wrangler secret put DODO_PAYMENTS_WEBHOOK_KEY --config wrangler.production.jsonc
 npx wrangler secret put BETTER_AUTH_SECRET --config wrangler.production.jsonc
 npx wrangler secret put RESEND_API_KEY --config wrangler.production.jsonc
 npx wrangler secret put TURNSTILE_SECRET_KEY --config wrangler.production.jsonc
 npx wrangler secret put OPERATOR_SECRET --config wrangler.production.jsonc
 ```
 
-Set production values for `APP_URL`, Lemon Squeezy IDs and host, `RESEND_FROM_EMAIL`, `TURNSTILE_SITE_KEY`, and reviewed caps in production Wrangler. Optional GEO collectors need server-side `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`; only the optional Jev selection needs `TYPESAFE_API_KEY`. Clef Flash/Clef use the `AI` binding. See the operations document for all GEO flags, defaults and budgets.
+Set production values for `APP_URL`, Dodo brand, business and product IDs, `RESEND_FROM_EMAIL`, `TURNSTILE_SITE_KEY`, and reviewed caps in production Wrangler. Optional GEO collectors need server-side `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`; only the optional Jev selection needs `TYPESAFE_API_KEY`. Clef Flash/Clef use the `AI` binding. See the operations document for all GEO flags, defaults and budgets.
 
 ## Perplexity Agent API
 
 CiteScout uses `POST https://api.perplexity.ai/v1/agent` with bearer authentication and the current `fast` preset. The preset is the least-depth supported citation-oriented configuration selected for the MVP. The actual model returned by Perplexity, preset, usage, response ID, citations, and answer are stored. Re-check [models](https://docs.perplexity.ai/docs/agent-api/models) and [pricing](https://docs.perplexity.ai/docs/getting-started/pricing) before production launch because dynamic presets can change.
 
 The stable instruction is neutral; tracked brands and competitors are never injected. Retries are bounded to timeout, 408, 429, and transient 5xx errors.
+
+## Claude (Anthropic Messages API)
+
+Claude (`claude_web_search`) uses `POST https://api.anthropic.com/v1/messages` with `claude-sonnet-5-5` and the web search tool. It is in every public plan, like the OpenAI Web Search API, and is **off by default** in every environment. In production it is available only when all three of these hold; otherwise Settings shows it as unavailable with the server's reason:
+
+1. `ANTHROPIC_API_KEY` is a Worker secret: `npx wrangler secret put ANTHROPIC_API_KEY --config wrangler.production.jsonc`.
+2. `GEO_CLAUDE_ENABLED` is `"true"` in `wrangler.production.jsonc` `vars`.
+3. `GEO_PRODUCTION_COST_POLICY` has a `requestCeilingsUsd.anthropic_messages` entry, the USD reserved per Claude request (for example `0.25`). Each request counts against the policy's global and per-project monthly USD and request caps, like every other collector.
+
+The recorded cost is an estimate (`anthropic-sonnet-5-5-web-search-2026-10-20`, never an invoice): US$2 per million input tokens, US$10 per million output tokens, US$0.01 per web search. Output is capped at 4096 tokens. Staging keeps the owner-test path: `GEO_INTERNAL_TEST_USER_ID`, `GEO_INTERNAL_TEST_ANTHROPIC_REQUEST_CAP` and `GEO_INTERNAL_TEST_ANTHROPIC_MAX_COST_USD`. Claude never runs in local development.
 
 ## Better Auth, Resend, and Turnstile
 
@@ -176,26 +185,23 @@ does not save/replace a project or start checks; **Start again** resets the form
 Both the UI and suggestions endpoint restrict review mode to the active staging owner.
 See [suggestion methodology, limits and AI change review](docs/validation/2026-10-17-onboarding-suggestions.md).
 
-## Lemon Squeezy setup
+## Dodo Payments setup
 
-1. Activate a Lemon Squeezy store and choose test mode.
-2. Create one recurring product variant at **$19 USD/month**, with no Lemon Squeezy free trial.
-3. Copy store, product, and variant IDs into configuration.
-4. Generate a test-mode API key and webhook signing secret.
-5. Set webhook endpoint to `https://YOUR_APP/api/webhooks/lemonsqueezy`.
-6. Subscribe to:
-   - subscription created, updated, cancelled, resumed, expired, paused, unpaused
-   - subscription payment success, failed, recovered
-7. Configure Customer Portal back link to `https://YOUR_APP/app/billing`.
-8. Test hosted checkout and signed webhooks before moving to live mode.
+1. In Dodo test mode, create recurring USD products for the [plans you intend to sell](src/shared/plans.ts). Match the listed price and billing interval. Use zero trial days and no product-level discounts or purchasing power parity.
+2. Set `DODO_PAYMENTS_TEST_MODE=true`, `DODO_PAYMENTS_BRAND_ID`, and `DODO_PAYMENTS_BUSINESS_ID`. Add `DODO_PAYMENTS_PRODUCTS` as a JSON string, such as `{"test":{"starter":{"month":"pdt_TEST_STARTER_MONTH","year":"pdt_TEST_STARTER_YEAR"}}}`. Only mapped options are available for new checkout.
+3. Store `DODO_PAYMENTS_API_KEY` and `DODO_PAYMENTS_WEBHOOK_KEY` as Worker secrets. Register `POST https://YOUR_APP/api/webhooks/dodo` in that Dodo environment. Enable `subscription.active`, `subscription.updated`, `subscription.renewed`, `subscription.on_hold`, `subscription.paused`, `subscription.unpaused`, `subscription.plan_changed`, `subscription.cancelled`, `subscription.failed`, `subscription.expired`, `payment.succeeded`, and `refund.succeeded`. Enable `subscription.past_due` if it is available for the account.
+4. Apply the D1 migration before deploying the Worker. Staging requires test mode. On the existing staging Access application, open **Destinations → Manage public paths** and add the exact pattern `/api/webhooks/dodo`. An exact-path Bypass application paired with an owner-only rule for `/api/webhooks/dodo/*` also works.
+5. Enable `BILLING_PLANS_ENABLED` for test checkout. Verify payment, webhook delivery, monitoring access, and the customer portal before switching production to the live Dodo credentials and `live` product map. Keep the provider keys and product IDs separate across environments.
 
-Test and live modes have separate products, IDs, keys, and webhooks. Replace all of them when going live. A checkout redirect only shows “Confirming your subscription”; it never grants access. Only verified webhook state grants entitlement. Cancelled subscriptions retain access until `ends_at`; expired, paused, past-due, and unpaid subscriptions are read-only.
+Checkout redirects only show confirmation in progress. Verified subscription state controls monitoring access.
+
+See the [Dodo checkout API](https://docs.dodopayments.com/api-reference/checkout-sessions/create) and [Dodo webhook events](https://docs.dodopayments.com/developer-resources/webhooks/intents/webhook-events-guide).
 
 Portal URLs are fetched on demand and never persisted because they expire.
 
 ## Billing reconciliation
 
-Use the operator-protected reconciliation endpoint with `Authorization: Bearer $OPERATOR_SECRET` and either an internal user ID or Lemon Squeezy subscription ID. It retrieves current provider state, validates configured IDs/mode, and will not reassign ownership. Normal users cannot access it.
+Use the operator-protected reconciliation endpoint with `Authorization: Bearer $OPERATOR_SECRET` and either an internal user ID or provider subscription ID. It retrieves current state from the subscription's provider and validates the configured IDs, mode, and ownership.
 
 ## Cost controls
 

@@ -3,7 +3,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { subscriptions } from '../../db/schema';
-import { syncSubscription } from '../billing-sync';
+import { syncDodoSubscription } from '../dodo-billing';
 import { readJson } from '../http';
 import { getConfig } from '../config';
 import { reconcileGeoSubmission } from '../v2/collectors';
@@ -53,15 +53,15 @@ operatorRoutes.post('/billing/reconcile', async (c) => {
       or(
         parsed.data.userId ? eq(subscriptions.userId, parsed.data.userId) : undefined,
         parsed.data.subscriptionId
-          ? eq(subscriptions.lemonSqueezySubscriptionId, parsed.data.subscriptionId)
+          ? eq(subscriptions.dodoSubscriptionId, parsed.data.subscriptionId)
           : undefined,
       ),
     )
     .get();
   if (!local)
     return c.json({ error: { code: 'NOT_FOUND', message: 'Subscription was not found.' } }, 404);
-  await syncSubscription(c.env, local.lemonSqueezySubscriptionId, local.userId);
-  return c.json({ data: { reconciled: true, subscriptionId: local.lemonSqueezySubscriptionId } });
+  await syncDodoSubscription(c.env, local.dodoSubscriptionId);
+  return c.json({ data: { reconciled: true, subscriptionId: local.dodoSubscriptionId } });
 });
 operatorRoutes.post('/geo/reconcile', async (c) => {
   const parsed = z

@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 
 export interface PublicConfig {
   geoTrialAvailable?: boolean;
+  mcpAvailable?: boolean;
   onboardingSuggestionsAvailable?: boolean;
 }
 

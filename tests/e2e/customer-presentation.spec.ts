@@ -23,6 +23,28 @@ async function customerWorkspace(page: Page, owner = false, reason: string | nul
   return mutations;
 }
 
+test('workspace settings shows MCP tools only when enabled', async ({ page }) => {
+  await customerWorkspace(page);
+  let enabled = false;
+  await page.route('**/api/public-config', (route) =>
+    route.fulfill({ json: { data: { mcpAvailable: enabled } } }),
+  );
+  await page.route('**/api/mcp-tokens', (route) =>
+    route.fulfill({ json: { data: { tokens: [] } } }),
+  );
+  const config = page.waitForResponse('**/api/public-config');
+  await page.goto('/app/settings#ai-tools');
+  await config;
+  await expect(page.getByRole('link', { name: 'AI tools', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Connected AI tools', { exact: true })).toHaveCount(0);
+
+  enabled = true;
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'AI tools', exact: true })).toBeVisible();
+  await expect(page.getByText('Connected AI tools', { exact: true })).toBeVisible();
+  await expect(page.getByText('No tokens yet.', { exact: true })).toBeVisible();
+});
+
 test('workspace logo returns to Overview and closes mobile navigation', async ({ page }) => {
   const mutations = await customerWorkspace(page);
   await page.goto('/app/observations');
@@ -315,7 +337,7 @@ test('workspace and public pages keep consistent local fonts, including portals'
   await page.goto('/app/settings');
   const heading = page.getByRole('heading', { name: 'Settings', exact: true });
   await expect(heading).toHaveCSS('font-family', /Switzer/);
-  await expect(heading).toHaveCSS('font-weight', '650');
+  await expect(heading).toHaveCSS('font-weight', '600');
   expect(
     await page.evaluate(async () => {
       const faces = await Promise.all([

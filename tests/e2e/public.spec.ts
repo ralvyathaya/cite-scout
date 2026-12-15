@@ -86,6 +86,14 @@ test.describe('public visitor', () => {
       'See when AI mentions your brand. Discover which sources it cites.',
     );
     await expect(page.getByText('AI visibility · In preview')).toBeVisible();
+    const strip = page.getByRole('region', { name: 'AI search engines in preview' });
+    await expect(strip.getByRole('listitem')).toHaveText([
+      'Perplexity',
+      'OpenAI Web Search API',
+      'Google AI Overviews',
+      'Claude',
+    ]);
+    await expect(strip.locator('img[src="/engines/claude.svg"]')).toHaveCount(1);
     const preview = page.getByRole('main').getByRole('link', { name: 'Explore the demo' });
     await expect(preview).toHaveCount(2);
     for (const link of await preview.all()) await expect(link).toHaveAttribute('href', '/demo');
@@ -209,9 +217,9 @@ test.describe('public visitor', () => {
     ).toBeVisible();
     await expect(page.getByRole('status')).toContainText('Setup does not purchase a subscription');
     const body = await page.locator('body').innerText();
-    expect(body).not.toMatch(
-      /\$19|most popular|Claude|Gemini|AI agent|multi-brand|ChatGPT Search/i,
-    );
+    expect(body).not.toMatch(/\$19|most popular|Gemini|AI agent|multi-brand|ChatGPT Search/i);
+    expect(body).toContain('Perplexity · OpenAI Web Search API · Google AI Overviews · Claude');
+    expect(body).toContain('4 AI search engines');
     await page.screenshot({
       path: testInfo.outputPath('pricing-plans-annual.png'),
       fullPage: true,

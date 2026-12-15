@@ -16,7 +16,7 @@ async function workspace(page: Page) {
   return { fixture, requests };
 }
 
-test('monitoring tabs preserve answer scope, browser history and old links without loading hidden pages', async ({
+test('flat monitoring nav keeps answer scope, browser history and old links without loading hidden pages', async ({
   page,
 }) => {
   const { fixture, requests } = await workspace(page);
@@ -25,20 +25,10 @@ test('monitoring tabs preserve answer scope, browser history and old links witho
   if (!capture) throw new Error('Expected fixture capture');
   const query = `days=14&engine=${capture.engine}&promptId=${capture.context.promptId}`;
   await page.goto(`/app/observations?${query}&cursor=20`);
-  const tabs = page.getByRole('navigation', { name: 'Monitoring views' });
-  await expect(tabs.getByRole('link', { name: 'Answers', exact: true })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
   await expect(page.getByRole('heading', { name: 'Answers', exact: true })).toBeVisible();
   expect(requests.some((path) => path.includes('/geo/trends'))).toBe(false);
   expect(requests.some((path) => path.includes('/geo/prompt-sets'))).toBe(false);
-  await tabs.getByRole('link', { name: 'Trends', exact: true }).click();
-  await expect(page).toHaveURL(`/app/trends?${query}`);
-  await expect(tabs.getByRole('link', { name: 'Trends', exact: true })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  await page.goto(`/app/trends?${query}`);
   await expect(
     page
       .getByRole('group', { name: 'Period', exact: true })
@@ -46,32 +36,32 @@ test('monitoring tabs preserve answer scope, browser history and old links witho
   ).toHaveAttribute('aria-pressed', 'true');
   await page.goBack();
   await expect(page).toHaveURL(`/app/observations?${query}&cursor=20`);
-  await tabs.getByRole('link', { name: 'Prompts', exact: true }).click();
-  await expect(page).toHaveURL('/app/questions');
   await page.goto('/app/responses');
   await expect(page).toHaveURL('/app/questions');
-  if ((page.viewportSize()?.width ?? 1440) < 1024) {
+  const mobile = (page.viewportSize()?.width ?? 1440) < 1024;
+  if (mobile) await page.getByRole('button', { name: 'Open navigation' }).click();
+  const nav = mobile
+    ? page.getByRole('dialog', { name: 'Workspace navigation' })
+    : page.getByRole('navigation', { name: 'Application', exact: true });
+  await expect(nav.getByRole('link', { name: 'Prompts', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(nav.locator('[data-selected="true"]')).toHaveCount(1);
+  await expect(nav.getByRole('button', { name: 'Monitoring pages' })).toHaveCount(0);
+  await nav.getByRole('link', { name: 'Answers', exact: true }).click();
+  await expect(page).toHaveURL('/app/observations');
+  if (mobile) {
+    await expect(nav).toBeHidden();
     await page.getByRole('button', { name: 'Open navigation' }).click();
-    const drawer = page.getByRole('dialog', { name: 'Workspace navigation' });
-    await expect(drawer.getByRole('link', { name: 'Monitoring', exact: true })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-    await drawer.getByRole('link', { name: 'Monitoring', exact: true }).click();
-    await expect(drawer).toBeHidden();
-  } else {
-    const app = page.getByRole('navigation', { name: 'Application', exact: true });
-    await expect(app.getByRole('link', { name: 'Monitoring', exact: true })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-    await expect(app.getByRole('link', { name: 'Answers', exact: true })).toHaveAttribute(
-      'href',
-      '/app/observations',
-    );
-    await app.getByRole('button', { name: 'Monitoring pages' }).click();
-    await expect(app.getByRole('link', { name: 'Answers', exact: true })).toHaveCount(0);
   }
+  await expect(nav.getByRole('link', { name: 'Answers', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await nav.getByRole('link', { name: 'Trends', exact: true }).click();
+  await expect(page).toHaveURL('/app/trends');
+  await expect(page.getByRole('navigation', { name: 'Monitoring views' })).toHaveCount(0);
   expect(requests.filter((path) => !path.startsWith('GET '))).toEqual([]);
 });
 

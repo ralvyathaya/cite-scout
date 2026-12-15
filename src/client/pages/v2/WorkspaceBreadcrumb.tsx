@@ -23,7 +23,7 @@ export function WorkspaceBreadcrumb({
         ]
       : [{ label: workspaceName, mobileHidden: true }, { label: activePage }];
   return (
-    <nav aria-label="Breadcrumb" className="min-w-0 text-sm">
+    <nav aria-label="Breadcrumb" className="text-body min-w-0 text-text-secondary">
       <ol className="flex min-w-0 items-center gap-2 sm:gap-3">
         {parts.map((part, index) => (
           <li
@@ -37,12 +37,15 @@ export function WorkspaceBreadcrumb({
               />
             )}
             {part.to ? (
-              <Link className="truncate text-muted-foreground hover:text-foreground" to={part.to}>
+              <Link
+                className="truncate rounded-sm text-text-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                to={part.to}
+              >
                 {part.label}
               </Link>
             ) : (
               <span
-                className={`truncate font-medium ${parent && index === parts.length - 1 ? 'sr-only sm:not-sr-only' : ''}`}
+                className={`truncate font-medium text-foreground ${parent && index === parts.length - 1 ? 'sr-only sm:not-sr-only' : ''}`}
                 aria-current={index === parts.length - 1 ? 'page' : undefined}
               >
                 {part.label}

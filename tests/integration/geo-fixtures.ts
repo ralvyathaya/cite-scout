@@ -9,9 +9,10 @@ import type { NativeDecision, GeoClassification } from '../../src/shared/geo-ana
 
 export function geoBindings(overrides: Record<string, string> = {}) {
   return withBindings({
-    BILLING_PLAN_VARIANTS: JSON.stringify({
-      test: { pro: { month: '900001' } },
-      live: { pro: { month: '900002' } },
+    DODO_PAYMENTS_BRAND_ID: 'bus_test',
+    DODO_PAYMENTS_PRODUCTS: JSON.stringify({
+      test: { pro: { month: 'pdt_900001' } },
+      live: { pro: { month: 'pdt_900002' } },
     }),
     ...overrides,
   });
@@ -20,7 +21,7 @@ export async function seedGeoSubscriber(count = 3, paid = false, at = new Date()
   const owner = await seed(count, paid, at);
   if (paid)
     await testEnv.DB.prepare(
-      "UPDATE subscriptions SET lemon_squeezy_variant_id='900001' WHERE user_id=?",
+      "UPDATE subscriptions SET dodo_product_id='pdt_900001' WHERE user_id=?",
     )
       .bind(owner.userId)
       .run();
@@ -117,6 +118,7 @@ export async function seedGeoEvidence(
     presence?: GeoClassification['brandPresence'];
     stance?: GeoClassification['brandStance'];
   } = {},
+  sources?: GeoObservation['capture']['sources'],
 ) {
   await env.DB.prepare(
     'INSERT OR IGNORE INTO competitors(id,project_id,name,normalized_name,canonical_domain,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',
@@ -162,7 +164,7 @@ export async function seedGeoEvidence(
         raw: { fixture: true },
         model: engine === 'perplexity' ? 'fixture-model' : (item.context.requestedModel ?? null),
         modelReported: engine === 'perplexity' || Boolean(item.context.requestedModel),
-        sources: [
+        sources: sources ?? [
           {
             id: 'source-1',
             url: 'https://reddit.com/r/tools/thread',
