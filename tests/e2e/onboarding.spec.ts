@@ -223,6 +223,7 @@ test('AI setup shows progress, fills an editable draft, and saves the edited pro
   await next(page, 'Looks right');
   await next(page, 'Write my prompts');
   await expect(page.getByRole('heading', { name: 'Review your prompts' })).toBeVisible();
+  await expect(page.getByText('You can save up to 3 prompts.')).toBeVisible();
   // The site read already wrote prompts for the US market, so no second AI call is made.
   expect(inputs).toHaveLength(1);
   expect(inputs[0]).toMatchObject({
@@ -232,6 +233,12 @@ test('AI setup shows progress, fills an editable draft, and saves the edited pro
   await expect(page.getByLabel('Include prompt 1', { exact: true })).toBeChecked();
   await expect(page.getByLabel('Include prompt 3', { exact: true })).toBeChecked();
   await expect(page.getByLabel('Include prompt 4', { exact: true })).not.toBeChecked();
+  if (testInfo.project.name === 'mobile') {
+    const fits = await page
+      .getByLabel('Prompt 2 text', { exact: true })
+      .evaluate((input) => input.scrollHeight <= input.clientHeight + 1);
+    expect(fits).toBe(true);
+  }
   await page
     .getByLabel('Prompt 1 text', { exact: true })
     .fill('Which onboarding tools fit a remote marketing team?');

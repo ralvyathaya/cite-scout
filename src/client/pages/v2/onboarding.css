@@ -487,9 +487,27 @@
     order: -1;
   }
   .onb-prompt {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+  .onb-prompt > input {
+    margin-top: 0;
+  }
+  .onb-prompt-body {
+    display: contents;
+  }
+  .onb-prompt textarea {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    field-sizing: content;
+    min-height: 54px;
+    max-height: 160px;
   }
   .onb-prompt-actions {
+    grid-column: 3;
+    grid-row: 1;
     flex-direction: row;
   }
 }

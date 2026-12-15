@@ -148,7 +148,7 @@ export function V2Onboarding() {
   );
   const canStartTrial = trial.data?.state === 'eligible';
   const limits = limitsFor(data.plan);
-  const planName = data.plan?.name ?? 'Your trial';
+  const planName = data.plan?.name ?? (baseline || canStartTrial ? 'Your trial' : null);
 
   const [draft, setDraftState] = useState<Draft>(() => loadDraft());
   const [error, setError] = useState<string | null>(null);

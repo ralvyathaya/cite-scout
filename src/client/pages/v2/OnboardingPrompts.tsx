@@ -37,7 +37,7 @@ export function OnboardingPrompts({
 }: {
   draft: Draft;
   limits: Limits;
-  planName: string;
+  planName: string | null;
   update: (change: (draft: Draft) => Draft) => void;
   onRegenerate: (marketId: string, promptId: string) => void;
   onRetry: (marketId: string) => void;
@@ -90,18 +90,14 @@ export function OnboardingPrompts({
           {total} of {limits.prompts} prompts selected
         </strong>
         <span>
-          {over ? (
-            <>
-              {planName} scans up to {limits.prompts}. Unselect {total - limits.prompts} or{' '}
-              <Link to="/pricing" className="underline">
-                see plans
-              </Link>
-              .
-            </>
-          ) : (
-            <>
-              {planName} scans up to {limits.prompts} prompts. Unselected ones are dropped.
-            </>
+          {planName ? `${planName} scans` : 'You can save'} up to {limits.prompts} prompts.{' '}
+          {over
+            ? `Unselect ${String(total - limits.prompts)} to continue.`
+            : 'Only selected prompts are saved.'}{' '}
+          {over && planName && (
+            <Link to="/pricing" className="underline">
+              See plans
+            </Link>
           )}
         </span>
       </div>
