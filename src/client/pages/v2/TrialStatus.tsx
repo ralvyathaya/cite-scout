@@ -70,16 +70,16 @@ export function TrialStatus({
   return (
     <section
       aria-labelledby={titleId}
-      className="min-w-0 rounded-xl border bg-card px-4 py-4 sm:px-5"
+      className="min-w-0 rounded-lg border bg-card px-4 py-4 sm:px-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1.5">
-          <h2 id={titleId} className="text-base font-semibold leading-snug">
+          <h2 id={titleId} className="text-section-title text-foreground">
             {title}
           </h2>
-          {available && <p className="max-w-2xl text-sm text-muted-foreground">{trialSummary}</p>}
+          {available && <p className="max-w-2xl text-body text-text-secondary">{trialSummary}</p>}
           {active && (
-            <div className="space-y-1 text-sm text-muted-foreground">
+            <div className="space-y-1 text-body text-text-secondary">
               <p>
                 <strong className="font-medium text-foreground tabular-nums">
                   {status.checksUsed} of {status.checksLimit}
@@ -111,18 +111,18 @@ export function TrialStatus({
             </div>
           )}
           {ended && (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-body text-text-secondary">
               Your saved answers and reports are still available.
             </p>
           )}
           {variant === 'billing' && (ended || active) && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-meta text-muted-foreground">
               This trial uses ChatGPT Search. See the engines listed on each plan before choosing a
               subscription.
             </p>
           )}
           {!available && !active && !ended && (
-            <p role="status" className="text-sm text-muted-foreground">
+            <p role="status" className="text-body text-text-secondary">
               {status.reason === 'capacity'
                 ? 'Today’s trial places are filled. Check again tomorrow.'
                 : status.reason === 'unverified'
@@ -184,7 +184,7 @@ export function TrialStatus({
             }
           >
             {message && (
-              <p role="alert" className="text-sm text-destructive">
+              <p role="alert" className="text-body text-danger">
                 {message}
               </p>
             )}
@@ -192,7 +192,7 @@ export function TrialStatus({
         </div>
       )}
       {message && !stopOpen && (
-        <p role="alert" className="mt-2 text-sm text-destructive">
+        <p role="alert" className="mt-2 text-body text-danger">
           {message}
         </p>
       )}
