@@ -31,6 +31,7 @@ import {
   YAxis,
 } from 'recharts';
 import { Button } from '../../components/ui/button';
+import { DataTableShell, Kpi, KpiStrip, StateBlock } from '../../components/app';
 import { notify } from '../../lib/notify';
 import type { BillingSelection } from '../../../shared/plans';
 import { PricingPlans } from '../../components/PricingPlans';
@@ -54,7 +55,7 @@ import {
 } from '../../components/ui/select';
 import { ApiError, api, useResource } from './api';
 import { fixtureMode } from './geo-fixture-mode';
-import { WorkspaceHeading, WorkspaceMetric } from './WorkspaceHeading';
+import { WorkspaceHeading } from './WorkspaceHeading';
 import { TrialStatus } from './TrialStatus';
 import { useTrialStatus } from './geo-trial';
 import { useGuideMilestone } from './workspace-guide';
@@ -91,13 +92,19 @@ import type {
   GeoPinMeasurement,
 } from '../../../shared/geo-measurement';
 
-const box = 'min-w-0 break-words rounded-xl border bg-card p-4 sm:p-5';
+const box = 'min-w-0 break-words rounded-lg border bg-card p-4 sm:p-5';
 const small = 'text-xs leading-relaxed text-muted-foreground';
+const metricLink =
+  'min-w-0 rounded-md px-3 py-2 hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-ring lg:flex-1 lg:rounded-none lg:px-5 lg:first:pl-0';
 const engines = Object.keys(geoSurfaces) as GeoEngine[];
 const time = (value: string | null) =>
   value
     ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
     : 'Not reported';
+const shortDate = (value: string) =>
+  new Date(value).toLocaleDateString(undefined, { dateStyle: 'medium' });
+const shortTime = (value: string) =>
+  new Date(value).toLocaleTimeString(undefined, { timeStyle: 'short' });
 const words = (value: string) => value.replaceAll('_', ' ');
 function CaptureBadge({ quality }: { quality: GeoObservation['capture']['quality'] }) {
   return (
@@ -185,19 +192,14 @@ function ErrorNotice({ error }: { error: Error | null }) {
   return error ? (
     <p
       role="alert"
-      className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive"
+      className="rounded-lg border border-danger-border bg-danger-bg p-3 text-sm text-danger"
     >
       {message ?? allowanceReasons[error.message] ?? error.message}
     </p>
   ) : null;
 }
 function Empty({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex items-start gap-3 rounded-lg border bg-muted/25 p-4 text-sm text-muted-foreground">
-      <FileSearch className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
-      <div className="min-w-0">{children}</div>
-    </div>
-  );
+  return <StateBlock variant="empty" description={children} className="py-6" />;
 }
 function useMutation() {
   const pending = useRef(false);
@@ -426,7 +428,7 @@ function GeoRunProgress({ id, onComplete }: { id: string; onComplete?: () => voi
       <ErrorNotice error={run.error} />
       {run.data ? (
         <>
-          <h2 className="font-semibold">
+          <h2 className="text-section-title text-foreground">
             {savedCount} of {run.data.items.length} observations saved · {run.data.status}
           </h2>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -446,14 +448,14 @@ function GeoRunProgress({ id, onComplete }: { id: string; onComplete?: () => voi
           )}
           <details className="space-y-3">
             <summary className="cursor-pointer text-sm">Check details</summary>
-            <ul className="space-y-2">
+            <ul className="divide-y">
               {run.data.items.map((item) => (
-                <li key={item.id} className="rounded-lg border p-3 text-sm">
+                <li key={item.id} className="py-3 text-sm first:pt-0 last:pb-0">
                   <span className="font-medium">{geoSurfaces[item.engine].label}</span> ·{' '}
                   {words(item.status)}
                   <p className={small}>{item.context.promptText}</p>
                   {item.terminalReason && (
-                    <p className="mt-1 text-sm text-amber-700">{item.terminalReason}</p>
+                    <p className="mt-1 text-sm text-warning">{item.terminalReason}</p>
                   )}
                   {item.status === 'submission_uncertain' && (
                     <p className={small}>
@@ -472,7 +474,7 @@ function GeoRunProgress({ id, onComplete }: { id: string; onComplete?: () => voi
           </details>
         </>
       ) : (
-        !run.error && <p role="status">Loading monitoring run…</p>
+        !run.error && <StateBlock variant="loading" title="Loading monitoring run…" rows={2} />
       )}
     </section>
   );
@@ -636,10 +638,7 @@ export function GeoMonitor({
             {scopeEngines.length ? (
               <ul className="mt-3 flex flex-wrap gap-2">
                 {scopeEngines.map((engine) => (
-                  <li
-                    key={engine}
-                    className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs"
-                  >
+                  <li key={engine} className="flex items-center gap-1.5 text-xs">
                     <EngineIcon engine={engine} className="size-4" />
                     {geoSurfaces[engine].label}
                   </li>
@@ -658,7 +657,7 @@ export function GeoMonitor({
                 </p>
                 <Link
                   to="/app/settings#monitoring"
-                  className="inline-block text-xs text-primary underline"
+                  className="inline-block text-xs text-primary hover:underline"
                 >
                   Configure engines
                 </Link>
@@ -669,7 +668,10 @@ export function GeoMonitor({
                   {active.length} active prompts. Use the same neutral questions for the baseline
                   and follow-up.
                 </p>
-                <Link to="/app/questions" className="inline-block text-xs text-primary underline">
+                <Link
+                  to="/app/questions"
+                  className="inline-block text-xs text-primary hover:underline"
+                >
                   Review prompts
                 </Link>
               </li>
@@ -681,7 +683,7 @@ export function GeoMonitor({
                 </p>
                 <Link
                   to="/app/observations"
-                  className="inline-block text-xs text-primary underline"
+                  className="inline-block text-xs text-primary hover:underline"
                 >
                   Inspect captured answers
                 </Link>
@@ -689,7 +691,7 @@ export function GeoMonitor({
             </ol>
           </section>
           <section className="space-y-3 rounded-lg border bg-card px-4 py-3">
-            <h3 className="cursor-pointer text-sm font-medium">
+            <h3 className="text-sm font-medium">
               Recent checks · daily schedule {settings.data?.dailyEnabled ? 'enabled' : 'disabled'}
             </h3>
             <p className={small}>
@@ -697,13 +699,11 @@ export function GeoMonitor({
               not start a provider call.
             </p>
             {history.data?.dailyOutcomes.map((outcome) => (
-              <div key={outcome.date} className="rounded-lg border p-3 text-sm">
+              <div key={outcome.date} className="border-t pt-3 text-sm">
                 Daily {outcome.date} · {outcome.status}
                 <p className={small}>Last admission attempt {time(outcome.lastAttemptAt)}</p>
                 {outcome.reason && (
-                  <p className="mt-1 text-amber-700">
-                    {scheduledCheckReason(outcome.reason).label}
-                  </p>
+                  <p className="mt-1 text-warning">{scheduledCheckReason(outcome.reason).label}</p>
                 )}
               </div>
             ))}
@@ -784,7 +784,7 @@ export function GeoMonitor({
         : { to: '/app/settings#monitoring', label: 'Review monitoring settings' };
   const recoveryLink = (primary: boolean) =>
     supportRequired ? (
-      <FeedbackButton className="h-auto justify-start p-0 text-sm font-medium text-primary underline underline-offset-4">
+      <FeedbackButton className="h-auto justify-start p-0 text-sm font-medium text-primary underline-offset-4 hover:underline">
         Contact support about monitoring
       </FeedbackButton>
     ) : primary ? (
@@ -795,10 +795,7 @@ export function GeoMonitor({
         </Link>
       </Button>
     ) : (
-      <Link
-        to={recovery.to}
-        className="text-xs font-medium text-primary underline underline-offset-4"
-      >
+      <Link to={recovery.to} className="text-xs font-medium text-primary hover:underline">
         {recovery.label}
       </Link>
     );
@@ -823,18 +820,16 @@ export function GeoMonitor({
       {navigation}
       {trialStatus}
       {error && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
-          <p role="alert">{error.message}</p>
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-sm">
+          <p role="alert" className="text-danger">
+            {error.message}
+          </p>
           <Button variant="outline" size="sm" onClick={retry}>
             Retry loading data
           </Button>
         </div>
       )}
-      {loadingActivation && (
-        <p role="status" className={small}>
-          Loading monitoring history…
-        </p>
-      )}
+      {loadingActivation && <StateBlock variant="loading" title="Loading monitoring history…" />}
       {activation && (
         <section
           className="workspace-start"
@@ -844,13 +839,13 @@ export function GeoMonitor({
           <div className="min-w-0 space-y-4">
             <div className="flex flex-wrap gap-2">
               {scopeEngines.map((engine) => (
-                <EngineIcon key={engine} engine={engine} tile />
+                <EngineIcon key={engine} engine={engine} className="size-4" />
               ))}
             </div>
-            <h2 id="start-monitoring-heading" className="text-xl tracking-tight">
+            <h2 id="start-monitoring-heading" className="text-page-title text-foreground">
               Get started with monitoring
             </h2>
-            <p className="text-sm leading-relaxed text-muted-foreground">
+            <p className="text-body text-text-secondary">
               See which AI answers mention{' '}
               <strong className="font-medium text-foreground">{data.project?.brandName}</strong> and
               which pages they cite.
@@ -889,9 +884,9 @@ export function GeoMonitor({
               )}
             </div>
           </div>
-          <section className="min-w-0 rounded-xl border bg-card" aria-label="Active prompts">
+          <section className="min-w-0 rounded-lg border bg-card" aria-label="Active prompts">
             <div className="flex items-center justify-between gap-2 border-b px-4 py-3 text-sm">
-              <h3>Active prompts · {active.length}</h3>
+              <h3 className="font-medium">Active prompts · {active.length}</h3>
               <Link
                 to="/app/questions"
                 className="text-xs font-medium text-primary hover:underline"
@@ -917,7 +912,7 @@ export function GeoMonitor({
       )}
       {!trialStatus && !activation && !loadingActivation && showMonitorStatus && (
         <div
-          className={`flex flex-wrap items-start justify-between gap-x-6 gap-y-2 ${compact ? 'px-1 py-1' : 'rounded-lg border bg-card px-3 py-2.5'}`}
+          className={`flex flex-wrap items-start justify-between gap-x-6 gap-y-2 ${compact ? 'px-1 py-1' : 'border-t pt-3'}`}
         >
           <div className="min-w-0 flex-1 basis-72">
             <p id="geo-monitor-status" className={small}>
@@ -975,14 +970,11 @@ function ObservationProof({
       aria-label="Original observation evidence"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 font-semibold">
-          <FileSearch className="size-4 text-primary" aria-hidden="true" />
-          Original answer evidence
-        </h2>
+        <h2 className="text-section-title text-foreground">Original answer evidence</h2>
         <CaptureBadge quality={capture.quality} />
       </div>
-      <div className="rounded-lg border bg-muted/20 p-3">
-        <p className="text-xs font-medium text-muted-foreground">Prompt sent to provider</p>
+      <div>
+        <p className="text-meta text-muted-foreground">Prompt sent to provider</p>
         <p className="mt-1 whitespace-pre-wrap break-words text-sm">{context.promptText}</p>
         <p className={`mt-3 ${small}`}>
           {geoSurfaces[observation.engine].label} · requested{' '}
@@ -1007,7 +999,7 @@ function ObservationProof({
       )}
       {capture.answerText ? (
         <blockquote
-          className={`rounded-r-md border-l-2 border-primary/35 bg-muted/40 px-4 py-3 ${full ? '' : 'max-h-64 overflow-auto'}`}
+          className={`border-l-2 border-border-strong py-1 pl-4 text-text-secondary ${full ? '' : 'max-h-64 overflow-auto'}`}
           tabIndex={full ? undefined : 0}
           aria-label={full ? undefined : 'Saved answer preview'}
         >
@@ -1035,7 +1027,7 @@ function ObservationProof({
             tabIndex={-1}
             className="scroll-mt-20 space-y-3 outline-none"
           >
-            <h3 className="font-medium">Sources and reference strength</h3>
+            <h3 className="text-section-title text-foreground">Sources and reference strength</h3>
             <details>
               <summary className="cursor-pointer text-xs font-medium">About these results</summary>
               <p className={`mt-2 ${small}`}>
@@ -1047,12 +1039,12 @@ function ObservationProof({
             </details>
             {!capture.sources.length && <Empty>No source records returned with this answer.</Empty>}
             {capture.sources.map((source) => (
-              <div key={source.id} className="rounded-lg border p-3 text-sm">
+              <div key={source.id} className="border-t pt-3 text-sm">
                 <div className="flex min-w-0 items-start gap-2">
                   <SourceIcon url={source.url} />
                   <SafeSource url={source.url}>{source.title ?? source.url}</SafeSource>
                 </div>
-                <p className="mt-2 text-xs">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {source.referenceLevel === 'retrieved'
                     ? 'Returned search result · citation use unverified'
                     : source.referenceLevel === 'answer'
@@ -1071,7 +1063,7 @@ function ObservationProof({
             <summary className="cursor-pointer text-sm font-medium">
               Frozen context and capture provenance
             </summary>
-            <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-2 text-xs">
+            <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-xs [&_dt]:text-muted-foreground">
               <dt>Run</dt>
               <dd className="break-all">{observation.runId}</dd>
               <dt>Prompt version</dt>
@@ -1159,7 +1151,7 @@ const axisDate = new Intl.DateTimeFormat('en-GB', {
 });
 const chartPanel = `${box} flex flex-col gap-3`;
 const chartPlaceholder =
-  'flex min-h-32 flex-1 flex-col items-center justify-center gap-2 rounded-md border border-border/70 bg-muted/40 px-4 py-4 text-center';
+  'flex min-h-32 flex-1 flex-col items-center justify-center gap-2 px-4 py-4 text-center';
 
 function TrendChart({
   trends,
@@ -1267,7 +1259,7 @@ function TrendChart({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-1">
-            <h2 className="font-semibold">Visibility over time</h2>
+            <h2 className="text-section-title text-foreground">Visibility over time</h2>
             <WorkspaceModal
               title="Measurement details"
               trigger={
@@ -1395,7 +1387,7 @@ function TrendChart({
       {selected.length > 0 && (tableView || selected.length === 1) ? (
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Results for the selected series</caption>
-          <thead className="bg-muted text-xs text-muted-foreground">
+          <thead className="bg-surface-subtle text-meta text-muted-foreground">
             <tr>
               <th scope="col" className="p-2">
                 Day (UTC)
@@ -1411,11 +1403,11 @@ function TrendChart({
           <tbody className="divide-y">
             {selected.map((sample) => (
               <tr key={sample.day}>
-                <td className="p-2 tabular-nums">{sample.day}</td>
+                <td className="whitespace-nowrap p-2 tabular-nums">{sample.day}</td>
                 <td className="p-2">{sample.value ? 'Present' : 'Absent'}</td>
                 <td className="p-2">
                   <Link
-                    className="text-primary underline underline-offset-4"
+                    className="text-primary hover:underline"
                     to={`/app/observations/${encodeURIComponent(sample.observationId)}`}
                     state={{ returnTo: location.pathname + location.search }}
                   >
@@ -1441,7 +1433,7 @@ function TrendChart({
                   ticks={dateLabels === 'summary' ? summaryTicks : undefined}
                   interval="preserveStartEnd"
                   minTickGap={dateLabels === 'summary' ? 14 : 5}
-                  tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                  tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
                   tickLine={false}
                   axisLine={false}
                   tickFormatter={(day: string) => axisDate.format(new Date(`${day}T00:00:00Z`))}
@@ -1452,12 +1444,12 @@ function TrendChart({
                   ticks={[0, 100]}
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                  tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
                   tickFormatter={(value) => `${String(value)}%`}
                 />
                 <Tooltip
                   formatter={(value) => `${String(value)}%`}
-                  contentStyle={{ borderRadius: 10, borderColor: 'var(--border)', fontSize: 13 }}
+                  contentStyle={{ borderRadius: 8, borderColor: 'var(--border)', fontSize: 13 }}
                 />
                 <Line
                   type="linear"
@@ -1487,7 +1479,7 @@ function TrendChart({
       ) : (
         <div className={chartPlaceholder}>
           <FileSearch className="size-5 text-muted-foreground" aria-hidden="true" />
-          <p className="text-sm font-medium">
+          <p className="text-sm font-medium text-foreground">
             {trends.captures
               ? 'No eligible daily samples for this metric'
               : 'No answers in this scope'}
@@ -1570,7 +1562,7 @@ function TrendChart({
                 <li key={`${sample.cohort}-${sample.day}`} className={small}>
                   {sample.day} · {sample.value ? 'Present' : 'Absent'} ·{' '}
                   <Link
-                    className="text-primary underline"
+                    className="text-primary hover:underline"
                     to={`/app/observations/${encodeURIComponent(sample.observationId)}`}
                     state={{ returnTo: location.pathname + location.search }}
                   >
@@ -1628,14 +1620,14 @@ function Disclosure({
 }) {
   return (
     <details className={className}>
-      <summary className="group flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 rounded-md px-2 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring sm:min-h-8 [&::-webkit-details-marker]:hidden">
+      <summary className="group flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 rounded-md px-2 text-sm font-medium text-primary hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring sm:min-h-8 [&::-webkit-details-marker]:hidden">
         {label}
         <ChevronDown
           className="size-3.5 transition-transform group-open:rotate-180"
           aria-hidden="true"
         />
       </summary>
-      <div className={`mt-2 space-y-2 rounded-md bg-muted/60 p-3 ${small}`}>{children}</div>
+      <div className={`mt-2 space-y-2 rounded-md bg-surface-subtle p-3 ${small}`}>{children}</div>
     </details>
   );
 }
@@ -1662,18 +1654,18 @@ function ActionPins({
     >
       <div className="space-y-3">
         <ErrorNotice error={error} />
-        {loading && (
-          <p role="status" className={small}>
-            Loading comparisons…
-          </p>
-        )}
+        {loading && <StateBlock variant="loading" title="Loading comparisons…" rows={2} />}
         {!loading && !error && comparisons.length === 0 && (
-          <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
-            <p className="text-sm text-muted-foreground">No completed actions in this period.</p>
-            <Button variant="outline" size="sm" asChild>
-              <Link to="/app/playbook">Open Playbook</Link>
-            </Button>
-          </div>
+          <StateBlock
+            variant="empty"
+            description="No completed actions in this period."
+            className="py-6"
+            primaryAction={
+              <Button variant="outline" size="sm" asChild>
+                <Link to="/app/playbook">Open Playbook</Link>
+              </Button>
+            }
+          />
         )}
         {[...comparisons]
           .sort((a, b) => b.pin.recordedAt.localeCompare(a.pin.recordedAt))
@@ -1700,7 +1692,7 @@ function ComparisonCard({ action, pin }: { action: GeoAction; pin: GeoPinMeasure
     <article className="min-w-0 rounded-lg border bg-card">
       <div className="flex flex-wrap items-start justify-between gap-2 px-3 py-3 sm:px-4">
         <div className="min-w-0">
-          <h3 className="break-words text-sm font-semibold">
+          <h3 className="break-words text-sm font-medium">
             <Link
               className="rounded-sm hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring"
               to={`/app/playbook/${encodeURIComponent(action.id)}`}
@@ -1719,7 +1711,7 @@ function ComparisonCard({ action, pin }: { action: GeoAction; pin: GeoPinMeasure
         )}
       </div>
       <table aria-label="Visibility before and after" className="w-full border-y text-xs">
-        <thead>
+        <thead className="bg-surface-subtle text-meta text-muted-foreground">
           <tr>
             <th scope="col" className="px-2 py-2 text-left sm:px-4">
               Metric
@@ -1746,8 +1738,8 @@ function ComparisonCard({ action, pin }: { action: GeoAction; pin: GeoPinMeasure
               delta === null || delta === 0
                 ? 'text-muted-foreground'
                 : delta > 0
-                  ? 'text-emerald-700'
-                  : 'text-destructive';
+                  ? 'text-success'
+                  : 'text-danger';
             return (
               <tr key={metric.metric}>
                 <th scope="row" className="px-2 py-2 text-left font-medium sm:px-4">
@@ -1810,7 +1802,7 @@ function ComparisonCard({ action, pin }: { action: GeoAction; pin: GeoPinMeasure
             {observationIds.map((id, index) => (
               <li key={id}>
                 <Link
-                  className="font-medium text-primary underline"
+                  className="font-medium text-primary hover:underline"
                   to={`/app/observations/${encodeURIComponent(id)}`}
                   state={{ returnTo: pathname + search }}
                 >
@@ -1830,11 +1822,7 @@ function PinMeasurements({ action }: { action: GeoAction }) {
   return (
     <div className="space-y-3">
       <ErrorNotice error={error} />
-      {loading && (
-        <p role="status" className={small}>
-          Loading comparisons…
-        </p>
-      )}
+      {loading && <StateBlock variant="loading" title="Loading comparisons…" />}
       {data?.length === 0 && <p className={small}>No completed work recorded.</p>}
       {data?.map((pin) => (
         <ComparisonCard key={pin.eventId} action={action} pin={pin} />
@@ -1863,13 +1851,13 @@ function EnginePerformance({
   return (
     <section className={`${box} flex flex-col gap-4`} aria-labelledby="engine-performance-title">
       <div>
-        <h2 id="engine-performance-title">Performance by engine</h2>
+        <h2 id="engine-performance-title" className="text-section-title text-foreground">
+          Performance by engine
+        </h2>
         <p className={`mt-1 ${small}`}>Brand mentions in eligible answers</p>
       </div>
       {trends.loading ? (
-        <p role="status" className={small}>
-          Loading engine performance…
-        </p>
+        <StateBlock variant="loading" title="Loading engine performance…" />
       ) : !visibleEngines.length ? (
         <p className={small}>{trends.error ? 'Engine data unavailable' : 'No engine data yet'}</p>
       ) : (
@@ -1884,8 +1872,8 @@ function EnginePerformance({
                   className="flex flex-1 flex-col justify-center gap-2 py-2 first:pt-0 last:pb-0"
                 >
                   <div className="flex items-center justify-between gap-2 text-sm">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <EngineIcon engine={key} tile />
+                    <span className="flex min-w-0 items-center gap-2 text-foreground">
+                      <EngineIcon engine={key} className="size-4" />
                       {geoSurfaces[key].label}
                     </span>
                     <span
@@ -1912,7 +1900,7 @@ function EnginePerformance({
                   </div>
                   {rate !== null && report && (
                     <div
-                      className="ml-10 h-1 overflow-hidden rounded-full bg-muted"
+                      className="ml-6 h-1 overflow-hidden rounded-full bg-surface-hover"
                       aria-hidden="true"
                     >
                       <div
@@ -2065,34 +2053,41 @@ export function GeoOverview({
         retryData={refreshEvidence}
       >
         <div
-          className="workspace-metrics grid grid-cols-2 lg:grid-cols-4"
+          className="grid grid-cols-2 gap-x-2 gap-y-3 py-1 lg:flex lg:gap-0 lg:divide-x lg:divide-border"
           aria-label="Monitoring summary"
         >
           {metrics.map(({ metric, label, eligible, count }) => (
             <Link
-              className="workspace-metric-link"
+              className={metricLink}
               key={metric}
               to={`/app/trends?${filter.query}&metric=${metric}`}
             >
-              <WorkspaceMetric
-                label={label}
-                compact
-                accent={metric === 'mention'}
-                description={
-                  trends.loading
-                    ? 'Loading samples'
-                    : trends.error
-                      ? 'Unavailable'
-                      : eligible
-                        ? 'Eligible daily samples'
-                        : 'No eligible samples'
-                }
-                value={trends.error || !eligible ? '—' : `${String(count)} / ${String(eligible)}`}
-              />
+              <dl>
+                <Kpi
+                  label={label}
+                  footnote={
+                    trends.loading
+                      ? 'Loading samples'
+                      : trends.error
+                        ? 'Unavailable'
+                        : eligible
+                          ? 'Eligible daily samples'
+                          : 'No eligible samples'
+                  }
+                  value={
+                    trends.error || !eligible ? null : (
+                      <>
+                        {count}
+                        <span className="text-body text-muted-foreground"> / {eligible}</span>
+                      </>
+                    )
+                  }
+                />
+              </dl>
             </Link>
           ))}
           <Link
-            className="workspace-metric-link"
+            className={metricLink}
             to="#priority-work-title"
             onClick={() =>
               requestAnimationFrame(() =>
@@ -2100,21 +2095,22 @@ export function GeoOverview({
               )
             }
           >
-            <WorkspaceMetric
-              label="Opportunities"
-              compact
-              description="Open Playbook tasks"
-              value={actions.error || !actions.data ? '—' : String(jobs.length)}
-            />
+            <dl>
+              <Kpi
+                label="Opportunities"
+                footnote="Open Playbook tasks"
+                value={actions.error || !actions.data ? null : String(jobs.length)}
+              />
+            </dl>
           </Link>
         </div>
         {brand && brandProof && !trends.error && (
           <section
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-3 text-sm"
+            className="flex flex-wrap items-center justify-between gap-2 border-y py-3 text-body text-text-secondary"
             aria-label="Visibility finding"
           >
             <div className="min-w-0">
-              <p className="font-semibold">
+              <p className="font-medium text-foreground">
                 Your brand appeared in {brand.count} of {brand.eligible} eligible daily{' '}
                 {brand.eligible === 1 ? 'sample' : 'samples'}.
               </p>
@@ -2134,14 +2130,12 @@ export function GeoOverview({
             </Link>
           </section>
         )}
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
           {trends.loading ? (
             <section className={chartPanel} aria-label="Visibility over time">
-              <h2>Visibility over time</h2>
+              <h2 className="text-section-title text-foreground">Visibility over time</h2>
               <div className={chartPlaceholder}>
-                <p role="status" className={small}>
-                  Loading daily samples…
-                </p>
+                <StateBlock variant="loading" title="Loading daily samples…" />
               </div>
             </section>
           ) : trends.data ? (
@@ -2154,7 +2148,7 @@ export function GeoOverview({
             />
           ) : (
             <section className={chartPanel} aria-label="Visibility over time">
-              <h2>Visibility over time</h2>
+              <h2 className="text-section-title text-foreground">Visibility over time</h2>
               <div className={chartPlaceholder}>
                 <p className={small}>Trends are unavailable.</p>
                 <Button variant="link" size="sm" onClick={() => void trends.reload()}>
@@ -2175,15 +2169,17 @@ export function GeoOverview({
             to={`/app/observations/${encodeURIComponent(proof.id)}`}
             state={{ returnTo: `/app/overview?${filter.query}` }}
           >
-            <EngineIcon engine={proof.engine} tile />
+            <EngineIcon engine={proof.engine} className="size-4" />
             <div className="min-w-0 flex-1">
-              <p className="text-xs text-muted-foreground">
+              <p className="text-meta text-muted-foreground">
                 {selected && proof.id === selected ? 'Selected answer' : 'Latest capture'} ·{' '}
                 {geoSurfaces[proof.engine].label}
               </p>
-              <p className="truncate text-sm font-medium">{proof.context.promptText}</p>
+              <p className="truncate text-sm font-medium text-foreground">
+                {proof.context.promptText}
+              </p>
               {proof.capture.answerText && (
-                <p className="truncate text-sm text-muted-foreground">{proof.capture.answerText}</p>
+                <p className="truncate text-sm text-text-secondary">{proof.capture.answerText}</p>
               )}
             </div>
             {latestCapture && (
@@ -2210,22 +2206,24 @@ export function GeoOverview({
         >
           <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3.5 sm:px-[18px]">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 id="priority-work-title">Priority work</h2>
+              <h2 id="priority-work-title" className="text-section-title text-foreground">
+                Priority work
+              </h2>
               {actions.data && !actions.error && (
-                <Badge variant="secondary" className="rounded-sm">
+                <Badge variant="secondary">
                   {jobs.length} {jobs.length === 1 ? 'task' : 'tasks'}
                 </Badge>
               )}
             </div>
-            <Link to="/app/playbook" className="text-xs font-medium text-primary hover:underline">
-              Full playbook ↗
+            <Link to="/app/playbook" className="text-sm font-medium text-primary hover:underline">
+              Full playbook
             </Link>
           </header>
           <table
             className="overview-priority-table w-full table-fixed text-left text-sm"
             aria-labelledby="priority-work-title"
           >
-            <thead className="border-t">
+            <thead className="border-t bg-surface-subtle text-meta text-muted-foreground">
               <tr>
                 <th scope="col" className="w-[42%] px-4 py-2.5">
                   Finding
@@ -2246,7 +2244,7 @@ export function GeoOverview({
                 <tr>
                   <td colSpan={4} className="p-4">
                     {actions.loading ? (
-                      <p role="status">Loading work…</p>
+                      <StateBlock variant="loading" title="Loading work…" rows={2} />
                     ) : actions.error ? (
                       <Empty>Work is unavailable. Refresh saved evidence to try again.</Empty>
                     ) : (
@@ -2256,32 +2254,28 @@ export function GeoOverview({
                 </tr>
               ) : (
                 jobs.slice(0, 5).map((action) => (
-                  <tr key={action.id} className="border-t align-top">
-                    <th scope="row" className="break-words px-4 py-2.5 font-medium">
+                  <tr key={action.id} className="border-t align-top hover:bg-surface-subtle">
+                    <th scope="row" className="break-words px-4 py-2.5 font-medium text-foreground">
                       {action.title}
                       <span className={`mt-0.5 block font-normal ${small}`}>
                         {actionCopy[action.templateId]?.deliverable ?? action.deliverable}
                       </span>
                     </th>
-                    <td data-label="Evidence" className="break-words px-4 py-2.5">
+                    <td data-label="Evidence" className="break-words px-4 py-2.5 tabular-nums">
                       {action.evidenceCount} evidence{' '}
                       {action.evidenceCount === 1 ? 'item' : 'items'}
                     </td>
                     <td data-label="Priority" className="px-4 py-2.5">
-                      <Badge
-                        variant={action.priority === 1 ? 'warning' : 'secondary'}
-                        className="rounded-sm"
-                        title={action.priorityReason}
-                      >
+                      <Badge variant="secondary" title={action.priorityReason}>
                         {action.priority === 1 ? 'High' : action.priority === 2 ? 'Medium' : 'Low'}
                       </Badge>
                     </td>
                     <td className="px-4 py-2.5">
                       <Link
-                        className="text-xs font-medium text-primary hover:underline"
+                        className="text-sm font-medium text-primary hover:underline"
                         to={`/app/playbook/${encodeURIComponent(action.id)}`}
                       >
-                        View task <span aria-hidden="true">↗</span>
+                        View task
                       </Link>
                     </td>
                   </tr>
@@ -2294,36 +2288,40 @@ export function GeoOverview({
           className={`grid items-start gap-4 ${proof ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]' : ''}`}
         >
           <section className={`${box} space-y-4`}>
-            <h2>Inspect a saved answer</h2>
+            <h2 className="text-section-title text-foreground">Inspect a saved answer</h2>
             {observations.loading ? (
-              <p role="status">Loading original observations…</p>
+              <StateBlock variant="loading" title="Loading original observations…" />
             ) : observations.error ? (
               <Empty>Saved answers are unavailable. Refresh saved evidence to try again.</Empty>
             ) : !observations.data?.observations.length ? (
               <Empty>No saved answers in this period.</Empty>
             ) : (
-              observations.data.observations.slice(0, 6).map((observation) => (
-                <button
-                  key={observation.id}
-                  type="button"
-                  aria-pressed={proof?.id === observation.id}
-                  className={`w-full rounded-lg border p-3 text-left text-sm ${proof?.id === observation.id ? 'border-primary/40 bg-primary/5' : 'hover:bg-muted/30'}`}
-                  onClick={() => {
-                    setSelected(observation.id);
-                  }}
-                >
-                  <span className="block font-medium">{observation.context.promptText}</span>
-                  <span className={`mt-1 flex flex-wrap items-center gap-x-1.5 ${small}`}>
-                    <EngineIcon engine={observation.engine} className="size-4" />
-                    {geoSurfaces[observation.engine].label} · {time(observation.capturedAt)} ·{' '}
-                    {words(observation.capture.quality)}
-                  </span>
-                </button>
-              ))
+              <div className="-mx-2 divide-y">
+                {observations.data.observations.slice(0, 6).map((observation) => (
+                  <button
+                    key={observation.id}
+                    type="button"
+                    aria-pressed={proof?.id === observation.id}
+                    className={`block w-full px-2 py-3 text-left text-sm ${proof?.id === observation.id ? 'bg-surface-selected' : 'hover:bg-surface-subtle'}`}
+                    onClick={() => {
+                      setSelected(observation.id);
+                    }}
+                  >
+                    <span className="block font-medium text-foreground">
+                      {observation.context.promptText}
+                    </span>
+                    <span className={`mt-1 flex flex-wrap items-center gap-x-1.5 ${small}`}>
+                      <EngineIcon engine={observation.engine} className="size-4" />
+                      {geoSurfaces[observation.engine].label} · {time(observation.capturedAt)} ·{' '}
+                      {words(observation.capture.quality)}
+                    </span>
+                  </button>
+                ))}
+              </div>
             )}
             <Link
               to={`/app/observations?${filter.query}`}
-              className="inline-block text-xs text-primary underline"
+              className="inline-block text-xs text-primary hover:underline"
             >
               All answers
             </Link>
@@ -2332,7 +2330,7 @@ export function GeoOverview({
             <div className="space-y-4">
               <ObservationProof key={proof.id} observation={proof} />
               <div className={`${box} space-y-2`}>
-                <h3 className="text-sm font-medium">Answer analysis</h3>
+                <h3 className="text-section-title text-foreground">Answer analysis</h3>
                 <p className={small}>
                   {classification?.state === 'completed'
                     ? `${analysisLabels[classification.classification.brandPresence]}${classification.classification.scope === 'partial' ? ' · Partial analysis' : ''}`
@@ -2341,7 +2339,7 @@ export function GeoOverview({
                       : 'Analysis pending'}
                 </p>
                 <Link
-                  className="text-xs text-primary underline"
+                  className="text-xs text-primary hover:underline"
                   to={`/app/observations/${encodeURIComponent(proof.id)}`}
                   state={{ returnTo: `/app/overview?${filter.query}` }}
                 >
@@ -2371,29 +2369,26 @@ export function GeoTrendsPage() {
       <ScopeLabel filter={filter} />
       <ErrorNotice error={trends.error ?? observations.error ?? actions.error} />
       {trends.loading ? (
-        <p role="status">Loading trends…</p>
+        <StateBlock variant="loading" title="Loading trends…" />
       ) : trends.data ? (
         <>
-          <div className="workspace-metrics grid grid-cols-3">
-            <WorkspaceMetric
-              compact
+          <KpiStrip className="py-2">
+            <Kpi
               label="Saved observations"
               value={trends.data.captures}
-              description="Captures in the selected period"
+              footnote="Captures in the selected period"
             />
-            <WorkspaceMetric
-              compact
+            <Kpi
               label="Usable classifications"
               value={trends.data.classifiedCaptures}
-              description="Complete classifications in this scope"
+              footnote="Complete classifications in this scope"
             />
-            <WorkspaceMetric
-              compact
+            <Kpi
               label="Daily mention samples"
               value={trends.data.samples.filter((sample) => sample.metric === 'mention').length}
-              description="Eligible prompt, engine and day combinations"
+              footnote="Eligible prompt, engine and day combinations"
             />
-          </div>
+          </KpiStrip>
           <div
             className={`grid gap-4 ${(trends.data.engineMentions?.length ?? 0) > 1 ? 'lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]' : ''}`}
           >
@@ -2409,7 +2404,11 @@ export function GeoTrendsPage() {
           </div>
         </>
       ) : (
-        <p className={small}>Trends are unavailable. Refresh to try again.</p>
+        <StateBlock
+          variant="error"
+          title="Trends are unavailable"
+          description="Refresh to try again."
+        />
       )}
     </section>
   );
@@ -2461,13 +2460,13 @@ export function GeoObservations() {
       </label>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <ScopeLabel filter={filter} />
-        <Link className="text-xs text-primary underline" to="/app/questions">
+        <Link className="text-xs text-primary hover:underline" to="/app/questions">
           Previous Perplexity answers
         </Link>
       </div>
       <ErrorNotice error={observations.error} />
       {observations.loading ? (
-        <p role="status">Loading saved AI answers…</p>
+        <StateBlock variant="loading" title="Loading saved AI answers…" rows={5} />
       ) : observations.data ? (
         <>
           {!answers.length ? (
@@ -2477,25 +2476,25 @@ export function GeoObservations() {
                 : 'No saved answers in this period and scope.'}
             </Empty>
           ) : (
-            <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-              <div className="min-w-0 overflow-hidden rounded-lg border bg-card">
-                <table className="answers-table w-full table-fixed text-left text-sm">
+            <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+              <DataTableShell className="min-w-0">
+                <table className="answers-table w-full table-fixed text-left text-table">
                   <caption className="sr-only">Saved answers in the selected scope</caption>
-                  <thead className="bg-muted/40">
+                  <thead className="bg-surface-subtle text-meta text-muted-foreground">
                     <tr>
-                      <th scope="col" className="w-[34%] px-3 py-2">
+                      <th scope="col" className="w-[34%] px-3 py-2.5">
                         Answer
                       </th>
-                      <th scope="col" className="w-[25%] px-3 py-2">
+                      <th scope="col" className="w-[24%] px-3 py-2.5">
                         Prompt
                       </th>
-                      <th scope="col" className="w-[18%] px-3 py-2">
+                      <th scope="col" className="w-[17%] px-3 py-2.5">
                         Engine
                       </th>
-                      <th scope="col" className="w-[12%] px-3 py-2">
+                      <th scope="col" className="w-[12%] px-3 py-2.5">
                         Capture
                       </th>
-                      <th scope="col" className="w-[11%] px-3 py-2">
+                      <th scope="col" className="w-[13%] px-3 py-2.5">
                         Captured
                       </th>
                     </tr>
@@ -2504,10 +2503,10 @@ export function GeoObservations() {
                     {answers.map((observation) => (
                       <tr
                         key={observation.id}
-                        className={`border-t align-top ${preview?.id === observation.id ? 'xl:bg-primary/5' : ''}`}
+                        className={`border-t align-top ${preview?.id === observation.id ? 'xl:bg-surface-selected' : 'hover:bg-surface-subtle'}`}
                       >
-                        <td className="px-3 py-2">
-                          <div className="answer-preview line-clamp-2 break-words text-sm">
+                        <td className="px-3 py-2.5">
+                          <div className="answer-preview line-clamp-2 break-words text-foreground">
                             {observation.capture.answerText ? (
                               <AnswerMarkdown text={observation.capture.answerText} preview />
                             ) : observation.capture.quality === 'no_feature' ? (
@@ -2516,59 +2515,68 @@ export function GeoObservations() {
                               'Answer text unavailable.'
                             )}
                           </div>
-                          <Link
-                            className="mt-1 inline-block text-xs font-medium text-primary hover:underline"
-                            to={`/app/observations/${encodeURIComponent(observation.id)}?${filter.params}`}
-                            state={{ returnTo }}
-                          >
-                            View answer →
-                          </Link>
-                          <button
-                            type="button"
-                            className="mt-1 hidden rounded px-1 py-0.5 text-xs text-muted-foreground hover:bg-muted aria-pressed:font-semibold aria-pressed:text-foreground xl:block"
-                            onClick={() => {
-                              const next = new URLSearchParams(filter.params);
-                              next.set('observation', observation.id);
-                              filter.setParams(next, { replace: true });
-                            }}
-                            aria-pressed={preview?.id === observation.id}
-                            aria-controls="saved-answer-preview"
-                          >
-                            {preview?.id === observation.id ? 'Preview selected' : 'Preview'}
-                          </button>
-                          <div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                            <Link
+                              className="font-medium text-primary hover:underline"
+                              to={`/app/observations/${encodeURIComponent(observation.id)}?${filter.params}`}
+                              state={{ returnTo }}
+                            >
+                              View answer →
+                            </Link>
+                            <button
+                              type="button"
+                              className="hidden rounded-sm text-muted-foreground hover:text-foreground aria-pressed:font-medium aria-pressed:text-foreground xl:inline"
+                              onClick={() => {
+                                const next = new URLSearchParams(filter.params);
+                                next.set('observation', observation.id);
+                                filter.setParams(next, { replace: true });
+                              }}
+                              aria-pressed={preview?.id === observation.id}
+                              aria-controls="saved-answer-preview"
+                            >
+                              {preview?.id === observation.id ? 'Preview selected' : 'Preview'}
+                            </button>
                             <AnswerSources observation={observation} />
                           </div>
                         </td>
                         <th
                           scope="row"
                           data-label="Prompt"
-                          className="break-words px-3 py-2 text-sm font-normal"
+                          className="px-3 py-2.5 font-normal text-foreground"
                         >
-                          {observation.context.promptText}
+                          <span
+                            className="line-clamp-3 break-words"
+                            title={observation.context.promptText}
+                          >
+                            {observation.context.promptText}
+                          </span>
                         </th>
-                        <td className="px-3 py-2" data-label="Engine">
-                          <span className="flex items-center gap-2 text-xs">
-                            <EngineIcon engine={observation.engine} />
+                        <td className="px-3 py-2.5" data-label="Engine">
+                          <span className="flex items-start gap-2">
+                            <EngineIcon engine={observation.engine} className="mt-0.5 size-4" />
                             {geoSurfaces[observation.engine].label}
                           </span>
                         </td>
-                        <td className="px-3 py-2" data-label="Capture">
+                        <td className="px-3 py-2.5" data-label="Capture">
                           <CaptureBadge quality={observation.capture.quality} />
                         </td>
-                        <td
-                          className="px-3 py-2 text-xs text-muted-foreground"
-                          data-label="Captured"
-                        >
-                          <time dateTime={observation.capturedAt}>
-                            {time(observation.capturedAt)}
+                        <td className="px-3 py-2.5" data-label="Captured">
+                          <time
+                            dateTime={observation.capturedAt}
+                            title={time(observation.capturedAt)}
+                            className="block whitespace-nowrap tabular-nums"
+                          >
+                            {shortDate(observation.capturedAt)}
+                            <span className="block text-meta text-muted-foreground">
+                              {shortTime(observation.capturedAt)}
+                            </span>
                           </time>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </DataTableShell>
               {preview && (
                 <aside
                   id="saved-answer-preview"
@@ -2577,18 +2585,23 @@ export function GeoObservations() {
                 >
                   <header className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <h2 id="saved-answer-preview-title">Answer evidence</h2>
+                      <h2
+                        id="saved-answer-preview-title"
+                        className="text-section-title text-foreground"
+                      >
+                        Answer evidence
+                      </h2>
                       <p className={`mt-1 break-words ${small}`}>{preview.context.promptText}</p>
                     </div>
                     <CaptureBadge quality={preview.capture.quality} />
                   </header>
                   <p className={`flex items-center gap-2 ${small}`}>
-                    <EngineIcon engine={preview.engine} />
+                    <EngineIcon engine={preview.engine} className="size-4" />
                     {geoSurfaces[preview.engine].label} · {time(preview.capturedAt)}
                   </p>
                   {preview.capture.answerText ? (
                     <blockquote
-                      className="max-h-72 overflow-auto rounded-md border bg-background p-3"
+                      className="max-h-72 overflow-auto border-l-2 border-border-strong py-1 pl-4 text-text-secondary"
                       tabIndex={0}
                     >
                       <AnswerMarkdown text={preview.capture.answerText} preview />
@@ -2597,11 +2610,11 @@ export function GeoObservations() {
                     <Empty>Answer text unavailable.</Empty>
                   )}
                   <Link
-                    className="text-xs font-medium text-primary hover:underline"
+                    className="text-sm font-medium text-primary hover:underline"
                     to={`/app/observations/${encodeURIComponent(preview.id)}?${filter.params}`}
                     state={{ returnTo }}
                   >
-                    Open full evidence ↗
+                    Open full evidence
                   </Link>
                 </aside>
               )}
@@ -2657,7 +2670,11 @@ export function GeoObservations() {
           </WorkspaceModal>
         </>
       ) : (
-        <p className={small}>Saved answers are unavailable. Refresh to try again.</p>
+        <StateBlock
+          variant="error"
+          title="Saved answers are unavailable"
+          description="Refresh to try again."
+        />
       )}
     </section>
   );
@@ -2666,8 +2683,8 @@ function PromptMatrix({ observations }: { observations: GeoObservation[] }) {
   const { data } = useOutletContext<WorkspaceContext>();
   const [params] = useSearchParams();
   return (
-    <section className={`${box} space-y-3`}>
-      <h2 className="font-semibold">Prompt × engine evidence matrix</h2>
+    <section className="min-w-0 space-y-3">
+      <h2 className="text-section-title text-foreground">Prompt × engine evidence matrix</h2>
       <p className={small}>
         Latest observation on this loaded page, per prompt and engine. An empty cell means no answer
         on this page; it is not a failed check or brand absence. Open a capture to inspect its
@@ -2675,7 +2692,7 @@ function PromptMatrix({ observations }: { observations: GeoObservation[] }) {
       </p>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[600px] text-left text-xs">
-          <thead>
+          <thead className="bg-surface-subtle text-meta text-muted-foreground">
             <tr className="border-b">
               <th scope="col" className="p-2">
                 Prompt
@@ -2701,11 +2718,11 @@ function PromptMatrix({ observations }: { observations: GeoObservation[] }) {
                     <td key={engine} className="p-2">
                       {observation ? (
                         <Link
-                          className="text-primary underline"
+                          className="text-primary hover:underline"
                           to={`/app/observations/${encodeURIComponent(observation.id)}?${params}`}
                         >
                           <CaptureBadge quality={observation.capture.quality} />
-                          <span className="mt-1 block text-muted-foreground">
+                          <span className="mt-1 block whitespace-nowrap text-muted-foreground tabular-nums">
                             {time(observation.capturedAt)}
                           </span>
                         </Link>
@@ -2777,7 +2794,7 @@ function AnalysisCard({ analysis, returnTo }: { analysis: GeoAnalysis; returnTo?
   return (
     <article className={`${box} space-y-3`}>
       <div className="flex flex-wrap justify-between gap-2">
-        <h3 className="font-semibold">Answer analysis</h3>
+        <h3 className="text-section-title text-foreground">Answer analysis</h3>
         <Badge variant={analysis.state === 'failed' || classification ? 'warning' : 'secondary'}>
           {classification
             ? 'Needs review'
@@ -2791,7 +2808,7 @@ function AnalysisCard({ analysis, returnTo }: { analysis: GeoAnalysis; returnTo?
       <p className={small}>Requested {time(analysis.createdAt)}</p>
       {classification ? (
         <>
-          <div className="grid gap-3 rounded-lg bg-muted/40 p-4 text-sm sm:grid-cols-2">
+          <div className="grid gap-3 rounded-lg bg-surface-subtle p-4 text-sm sm:grid-cols-2">
             <p>
               Answer relevance: <strong>{analysisLabels[classification.answerQuality]}</strong>
             </p>
@@ -2806,7 +2823,7 @@ function AnalysisCard({ analysis, returnTo }: { analysis: GeoAnalysis; returnTo?
             </p>
           </div>
           {classification.scope === 'partial' && (
-            <p className="text-sm text-amber-800">
+            <p className="text-sm text-warning">
               This analysis covers only part of the saved answer. Review the full answer before
               drawing conclusions.
             </p>
@@ -2827,10 +2844,7 @@ function AnalysisCard({ analysis, returnTo }: { analysis: GeoAnalysis; returnTo?
               </Empty>
             )}
             {analysis.diagnoses.map((diagnosis, index) => (
-              <div
-                key={`${diagnosis.type}-${String(index)}`}
-                className="rounded-lg border p-3 text-sm"
-              >
+              <div key={`${diagnosis.type}-${String(index)}`} className="border-t pt-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <strong>{findingTitles[diagnosis.type]}</strong>
                   <Badge variant="outline">
@@ -2905,11 +2919,11 @@ function AnalysisCard({ analysis, returnTo }: { analysis: GeoAnalysis; returnTo?
                 </p>
               ))}
               <h4 className="font-medium text-foreground">Persisted diagnoses</h4>
-              <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/30 p-3">
+              <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-surface-subtle p-3">
                 {JSON.stringify(analysis.diagnoses, null, 2)}
               </pre>
               <h4 className="font-medium text-foreground">Model response</h4>
-              <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/30 p-3">
+              <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-surface-subtle p-3">
                 {JSON.stringify(classification.native, null, 2)}
               </pre>
               <p>
@@ -2931,7 +2945,7 @@ function AnalysisCard({ analysis, returnTo }: { analysis: GeoAnalysis; returnTo?
         </div>
       </details>
       <Link
-        className="inline-block text-xs text-primary underline"
+        className="inline-block text-xs text-primary hover:underline"
         to={`/app/observations/${encodeURIComponent(analysis.observationId)}`}
         state={returnTo ? { returnTo } : undefined}
       >
@@ -2983,7 +2997,7 @@ export function GeoObservationDetail() {
   return (
     <section className="space-y-5">
       <WorkspaceHeading title="Answer details">
-        <Link className="text-sm text-primary underline" to={parent.to}>
+        <Link className="text-sm text-primary hover:underline" to={parent.to}>
           Back to {parent.label}
         </Link>
       </WorkspaceHeading>
@@ -2991,27 +3005,27 @@ export function GeoObservationDetail() {
         aria-label="Observation sections"
         className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-primary"
       >
-        <a className="underline underline-offset-4" href="#original-evidence">
+        <a className="text-primary hover:underline" href="#original-evidence">
           Original answer
         </a>
-        <a className="underline underline-offset-4" href="#decision-analysis">
+        <a className="text-primary hover:underline" href="#decision-analysis">
           Answer analysis
         </a>
-        <a className="underline underline-offset-4" href="#owned-page-checks">
+        <a className="text-primary hover:underline" href="#owned-page-checks">
           Owned page checks
         </a>
-        <a className="underline underline-offset-4" href="#related-work">
+        <a className="text-primary hover:underline" href="#related-work">
           Related work
         </a>
       </nav>
       <ErrorNotice error={observation.error} />
       {observation.loading ? (
-        <p role="status">Loading saved answer…</p>
+        <StateBlock variant="loading" title="Loading saved answer…" />
       ) : (
         observation.data && <ObservationProof observation={observation.data} full />
       )}
       <section id="decision-analysis" className={`${box} scroll-mt-20 space-y-3`}>
-        <h2 className="font-semibold">Analyze this answer</h2>
+        <h2 className="text-section-title text-foreground">Analyze this answer</h2>
         <ErrorNotice error={capabilities.error ?? analyses.error} />
         <Button
           variant="outline"
@@ -3038,7 +3052,7 @@ export function GeoObservationDetail() {
             : (capabilities.data?.classifier.reason ?? 'Checking analysis availability…')}{' '}
           Review the findings before acting.
         </p>
-        {analyses.loading && <p role="status">Loading analysis history…</p>}
+        {analyses.loading && <StateBlock variant="loading" title="Loading analysis history…" />}
         {analyses.data?.length === 0 && (
           <Empty>
             No analysis is available for this answer yet. You can still review the saved answer and
@@ -3055,7 +3069,7 @@ export function GeoObservationDetail() {
         className="scroll-mt-20 space-y-3"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="related-work-title" className="font-semibold">
+          <h2 id="related-work-title" className="text-section-title text-foreground">
             Related work
           </h2>
           <div className="flex flex-wrap items-center gap-3">
@@ -3067,7 +3081,7 @@ export function GeoObservationDetail() {
             >
               Refresh related work
             </Button>
-            <Link className="text-sm text-primary underline" to="/app/playbook">
+            <Link className="text-sm text-primary hover:underline" to="/app/playbook">
               All work
             </Link>
           </div>
@@ -3078,7 +3092,7 @@ export function GeoObservationDetail() {
         </p>
         <ErrorNotice error={actions.error} />
         {actions.loading ? (
-          <p role="status">Loading related work…</p>
+          <StateBlock variant="loading" title="Loading related work…" />
         ) : relatedActions.length ? (
           <div className="grid gap-3 lg:grid-cols-2">
             {relatedActions.map((action) => (
@@ -3095,7 +3109,7 @@ export function GeoObservationDetail() {
         )}
       </section>
       <section id="owned-page-checks" className={`${box} scroll-mt-20 space-y-3`}>
-        <h2 className="font-semibold">Owned page checks</h2>
+        <h2 className="text-section-title text-foreground">Owned page checks</h2>
         <p className={small}>
           Check an observed owned source or the frozen brand homepage. A page response does not
           prove search indexing or a retrieval root cause.
@@ -3135,7 +3149,7 @@ export function GeoObservationDetail() {
         </p>
         {checks.data?.length === 0 && <Empty>No page checks recorded.</Empty>}
         {checks.data?.map((check) => (
-          <div key={check.id} className="space-y-2 rounded-lg border p-3 text-sm">
+          <div key={check.id} className="space-y-2 border-t pt-3 text-sm">
             <SafeSource url={check.target}>{check.target}</SafeSource>
             <p>
               {check.status} · {time(check.checkedAt)} · HTTP {check.httpStatus ?? 'unknown'}
@@ -3258,7 +3272,7 @@ export function GeoDiagnoses() {
           </Popover>
         </div>
       </WorkspaceHeading>
-      <div className="monitoring-toolbar flex flex-wrap items-center gap-2 rounded-t-xl border border-b-0 bg-card p-3">
+      <div className="monitoring-toolbar flex flex-wrap items-center gap-2">
         <label className="relative min-w-0 flex-1 basis-48">
           <Search
             className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"
@@ -3399,36 +3413,36 @@ export function GeoDiagnoses() {
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="min-w-0 overflow-hidden rounded-lg border bg-card">
           {analyses.loading ? (
-            <p role="status" className="p-4 text-sm">
-              Loading saved diagnoses…
-            </p>
+            <StateBlock variant="loading" title="" className="p-4" />
           ) : analyses.error || !analyses.data ? (
-            <div className="space-y-2 p-4 text-sm">
-              <p role="alert">
-                Saved diagnoses are unavailable. Refresh saved diagnoses to try again.
-              </p>
-              <Link className="text-primary underline" to="/app/observations">
-                View saved answers
-              </Link>
-            </div>
+            <StateBlock
+              variant="error"
+              title="Saved diagnoses are unavailable"
+              description="Refresh saved diagnoses to try again."
+              secondaryAction={
+                <Link className="text-sm text-primary hover:underline" to="/app/observations">
+                  View saved answers
+                </Link>
+              }
+            />
           ) : !analyses.data.length ? (
             <div className="p-4">
               <Empty>
                 No analysis recorded yet.{' '}
-                <Link className="text-primary underline" to="/app/observations">
+                <Link className="text-primary hover:underline" to="/app/observations">
                   View saved answers
                 </Link>{' '}
                 to review or analyze an answer.
               </Empty>
             </div>
           ) : !rows.length ? (
-            <p className="p-5 text-sm text-muted-foreground">No diagnoses match these filters.</p>
+            <StateBlock variant="empty" description="No diagnoses match these filters." />
           ) : (
-            <table className="diagnoses-table w-full table-fixed text-left text-sm">
+            <table className="diagnoses-table w-full table-fixed text-left text-table">
               <caption className="sr-only">
                 Findings and analysis statuses in loaded saved analyses
               </caption>
-              <thead className="bg-muted/40">
+              <thead className="bg-surface-subtle text-meta text-muted-foreground">
                 <tr>
                   <th scope="col" className={`${cell} w-[32%]`}>
                     Finding
@@ -3457,7 +3471,7 @@ export function GeoDiagnoses() {
                         : FileSearch;
                   return (
                     <Fragment key={row.key}>
-                      <tr className="border-t align-top hover:bg-muted/10">
+                      <tr className="border-t align-top hover:bg-surface-subtle">
                         <th scope="row" className={`${cell} font-normal`}>
                           <div className="flex items-start gap-2">
                             <Icon
@@ -3465,7 +3479,7 @@ export function GeoDiagnoses() {
                               aria-hidden="true"
                             />
                             <div className="min-w-0">
-                              <span className="font-medium">{row.title}</span>
+                              <span className="font-medium text-foreground">{row.title}</span>
                               {row.finding && (
                                 <p className="mt-1 line-clamp-1 text-xs text-muted-foreground sm:line-clamp-2">
                                   {findingReasons[row.finding.reasonCode] ??
@@ -3489,7 +3503,7 @@ export function GeoDiagnoses() {
                             {statusLabels[row.status]}
                           </Badge>
                           {row.analysis.classification?.scope === 'partial' && (
-                            <span className="mt-1 block text-xs text-amber-800">
+                            <span className="mt-1 block text-xs text-warning">
                               Partial analysis
                             </span>
                           )}
@@ -3497,12 +3511,16 @@ export function GeoDiagnoses() {
                         <td className={cell} data-label="Next step">
                           {row.nextStep}
                         </td>
-                        <td
-                          className={`${cell} text-xs text-muted-foreground`}
-                          data-label="Requested"
-                        >
-                          <time dateTime={row.analysis.createdAt}>
-                            {time(row.analysis.createdAt)}
+                        <td className={cell} data-label="Requested">
+                          <time
+                            dateTime={row.analysis.createdAt}
+                            title={time(row.analysis.createdAt)}
+                            className="block whitespace-nowrap tabular-nums"
+                          >
+                            {shortDate(row.analysis.createdAt)}
+                            <span className="block text-meta text-muted-foreground">
+                              {shortTime(row.analysis.createdAt)}
+                            </span>
                           </time>
                         </td>
                         <td className={cell}>
@@ -3542,7 +3560,7 @@ export function GeoDiagnoses() {
         </div>
         {analyses.data && !analyses.error && rows.length > 0 && (
           <aside className={`${box} space-y-4`} aria-label="Diagnosis evidence overview">
-            <h2>Evidence in this view</h2>
+            <h2 className="text-section-title text-foreground">Evidence in this view</h2>
             <dl className="divide-y text-sm">
               {[
                 [
@@ -3557,11 +3575,11 @@ export function GeoDiagnoses() {
               ].map(([label, value]) => (
                 <div key={label} className="flex justify-between gap-3 py-2 first:pt-0 last:pb-0">
                   <dt className="text-muted-foreground">{label}</dt>
-                  <dd className="font-medium tabular-nums">{value}</dd>
+                  <dd className="font-medium text-foreground tabular-nums">{value}</dd>
                 </div>
               ))}
             </dl>
-            <p className={`rounded-md bg-muted p-3 ${small}`}>
+            <p className={small}>
               Open a finding’s details to review its supporting evidence and the next check.
             </p>
           </aside>
@@ -3625,7 +3643,7 @@ function ActionCard({ action }: { action: GeoAction }) {
   return (
     <Link
       to={`/app/playbook/${encodeURIComponent(action.id)}`}
-      className="block min-w-0 space-y-2 rounded-lg border bg-card p-4 transition-colors hover:border-primary/40"
+      className="block min-w-0 space-y-2 rounded-lg border bg-card p-4 transition-colors hover:bg-surface-subtle"
     >
       <div className="flex flex-wrap gap-2">
         <Badge variant={action.category === 'owned' ? 'secondary' : 'outline'}>
@@ -3636,14 +3654,14 @@ function ActionCard({ action }: { action: GeoAction }) {
             action.status === 'completed'
               ? 'success'
               : action.status === 'in_progress'
-                ? 'default'
+                ? 'info'
                 : 'outline'
           }
         >
           {actionStatuses[action.status]}
         </Badge>
       </div>
-      <h3 className="text-sm font-semibold">{action.title}</h3>
+      <h3 className="text-sm font-medium text-foreground">{action.title}</h3>
       <p className={small}>{copy?.deliverable ?? action.deliverable}</p>
       <p className={small}>Estimated time: {action.effort}</p>
     </Link>
@@ -3668,30 +3686,27 @@ export function GeoPlaybook() {
         description="Choose a task, record your work and compare follow-up answers."
       />
       {actions.data && !actions.error && (
-        <div className="workspace-metrics grid grid-cols-3">
-          <WorkspaceMetric
-            compact
+        <KpiStrip>
+          <Kpi
             label="Open tasks"
             value={
               actions.data.filter(
                 (action) => action.status !== 'completed' && action.status !== 'dismissed',
               ).length
             }
-            description="Suggested, planned and in-progress work"
+            footnote="Suggested, planned and in-progress work"
           />
-          <WorkspaceMetric
-            compact
+          <Kpi
             label="Work in progress"
             value={actions.data.filter((action) => action.status === 'in_progress').length}
-            description="Tasks with work underway"
+            footnote="Tasks with work underway"
           />
-          <WorkspaceMetric
-            compact
+          <Kpi
             label="Completed tasks"
             value={actions.data.filter((action) => action.status === 'completed').length}
-            description="Work recorded as completed"
+            footnote="Work recorded as completed"
           />
-        </div>
+        </KpiStrip>
       )}
       <div className="min-w-0">
         <ChoiceButtons
@@ -3714,11 +3729,13 @@ export function GeoPlaybook() {
         </p>
       )}
       {actions.loading ? (
-        <p role="status">Loading tasks…</p>
+        <StateBlock variant="loading" title="Loading tasks…" />
       ) : actions.error ? (
-        <p className="text-sm text-muted-foreground">
-          Tasks are unavailable right now. Try refreshing this page.
-        </p>
+        <StateBlock
+          variant="error"
+          title="Tasks are unavailable right now"
+          description="Try refreshing this page."
+        />
       ) : visible.length ? (
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2.5fr)_minmax(0,1fr)]">
           <div className="grid gap-2">
@@ -3727,15 +3744,13 @@ export function GeoPlaybook() {
             ))}
           </div>
           <aside className={`${box} space-y-3`} aria-label="Playbook guidance">
-            <h2>How to use the playbook</h2>
-            <ol className="list-decimal space-y-2 ps-4 text-sm text-muted-foreground">
+            <h2 className="text-section-title text-foreground">How to use the playbook</h2>
+            <ol className="list-decimal space-y-2 ps-4 text-sm text-text-secondary">
               <li>Review the saved evidence in the task brief.</li>
               <li>Record the changes you made and when they went live.</li>
               <li>Compare follow-up answers with your baseline.</li>
             </ol>
-            <p className={`rounded-md bg-muted p-3 ${small}`}>
-              Results need your review. Improvements are not guaranteed.
-            </p>
+            <p className={small}>Results need your review. Improvements are not guaranteed.</p>
           </aside>
         </div>
       ) : (
@@ -3793,23 +3808,23 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
         title="Action brief"
         description="Review the evidence, record your work, and compare follow-up answers."
       >
-        <Link className="text-sm text-primary underline" to="/app/playbook">
+        <Link className="text-sm text-primary hover:underline" to="/app/playbook">
           All work
         </Link>
       </WorkspaceHeading>
       <ErrorNotice error={detail.error} />
       {detail.loading ? (
-        <p role="status">Loading task and supporting answers…</p>
+        <StateBlock variant="loading" title="Loading task and supporting answers…" />
       ) : (
         action && (
           <>
             <section className={`${box} space-y-4`}>
               <div className="flex flex-wrap gap-2">
-                <Badge>{actionCategories[action.category]}</Badge>
+                <Badge variant="secondary">{actionCategories[action.category]}</Badge>
                 <Badge variant="outline">{actionStatuses[action.status]}</Badge>
                 <Badge variant="warning">Needs review</Badge>
               </div>
-              <h2 className="text-xl font-semibold">{action.title}</h2>
+              <h2 className="text-section-title text-foreground">{action.title}</h2>
               <p className={small}>Estimated time: {action.effort}</p>
               {action.targetUrl ? (
                 <SafeSource url={action.targetUrl}>Page to review</SafeSource>
@@ -3862,7 +3877,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
               </div>
               {brief && (
                 <section className="space-y-2 border-t pt-4 text-sm" aria-label="Content brief">
-                  <h3 className="font-semibold">Content brief</h3>
+                  <h3 className="text-section-title text-foreground">Content brief</h3>
                   <p className="font-medium">{brief.topic}</p>
                   <p className={small}>
                     {brief.channel} · {brief.format}
@@ -3883,7 +3898,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                         summary?.focus({ preventScroll: true });
                       });
                     }}
-                    className="inline-flex min-h-11 items-center text-primary underline underline-offset-4"
+                    className="inline-flex min-h-11 items-center text-primary hover:underline"
                   >
                     Review supporting answers
                   </Link>
@@ -4027,7 +4042,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
             </section>
             {origin && (
               <section className={`${box} space-y-2 text-sm`} aria-label="Follow-up origin">
-                <h2 className="font-semibold">Follow-up work</h2>
+                <h2 className="text-section-title text-foreground">Follow-up work</h2>
                 <p>Starting answers selected: {origin.scopes.length}</p>
                 <p>
                   {typeof origin.details.changeDescription === 'string'
@@ -4035,7 +4050,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                     : ''}
                 </p>
                 <Link
-                  className="text-primary underline"
+                  className="text-primary hover:underline"
                   to={`/app/playbook/${encodeURIComponent(String(origin.details.sourceActionId))}`}
                 >
                   Previous task history
@@ -4045,7 +4060,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
             <details className={`${box} space-y-3`}>
               <summary
                 id="supporting-answers"
-                className="scroll-mt-24 cursor-pointer font-semibold"
+                className="scroll-mt-24 cursor-pointer text-section-title text-foreground"
               >
                 Supporting answers
               </summary>
@@ -4056,7 +4071,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
               {[...(detail.data?.evidence ?? []), ...extraEvidence].map((evidence, index) => (
                 <div
                   key={`${evidence.observationId}-${evidence.analysisId}-${String(index)}`}
-                  className="rounded-lg border p-3 text-sm"
+                  className="border-t pt-3 text-sm"
                 >
                   <p className="whitespace-pre-wrap break-words">
                     {evidence.scope.context.promptText}
@@ -4071,7 +4086,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
                     {evidence.evidenceIds.join(', ') || 'Scope association only'}
                   </p>
                   <Link
-                    className="mt-2 inline-block text-xs text-primary underline"
+                    className="mt-2 inline-block text-xs text-primary hover:underline"
                     to={`/app/observations/${encodeURIComponent(evidence.observationId)}`}
                     state={{ returnTo: `/app/playbook/${encodeURIComponent(action.id)}` }}
                   >
@@ -4235,7 +4250,7 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
               </WorkspaceModal>
             )}
             <section className={`${box} space-y-3`}>
-              <h2 className="font-semibold">Follow-up measurement</h2>
+              <h2 className="text-section-title text-foreground">Follow-up measurement</h2>
               <p className={small}>
                 Compare answers from before and after your work. New monitoring uses your current
                 questions and settings; changes to either can prevent a direct comparison.
@@ -4263,9 +4278,9 @@ function GeoActionDetailPage({ actionId }: { actionId: string }) {
               />
             </section>
             <section className={`${box} space-y-3`}>
-              <h2 className="font-semibold">Work history</h2>
+              <h2 className="text-section-title text-foreground">Work history</h2>
               {detail.data?.events.map((event) => (
-                <div key={event.id} className="rounded-lg border p-3">
+                <div key={event.id} className="border-t pt-3">
                   <p className="text-sm font-medium">
                     {actionEvents[event.kind]} · {time(event.recordedAt)}
                   </p>
@@ -4392,31 +4407,28 @@ export function GeoCompetitors() {
       </WorkspaceHeading>
       {!loading && !unavailable && (
         <>
-          <div className="workspace-metrics grid grid-cols-2 xl:grid-cols-4">
-            <WorkspaceMetric compact label="Answers compared" value={comparisons.length} />
-            <WorkspaceMetric
-              compact
-              label="Complete comparisons"
-              value={completeComparisons.length}
-            />
-            <WorkspaceMetric
-              compact
+          <KpiStrip className="py-2">
+            <Kpi label="Answers compared" value={comparisons.length} />
+            <Kpi label="Complete comparisons" value={completeComparisons.length} />
+            <Kpi
               label="Brand mentions"
               value={
-                decidedBrand.length
-                  ? `${String(brandMentions.length)} / ${String(decidedBrand.length)}`
-                  : '—'
+                decidedBrand.length ? (
+                  <>
+                    {brandMentions.length}
+                    <span className="text-body text-muted-foreground">
+                      {' '}
+                      / {decidedBrand.length}
+                    </span>
+                  </>
+                ) : null
               }
             />
-            <WorkspaceMetric
-              compact
-              label="Tracked competitors"
-              value={configuredCompetitors.length}
-            />
-          </div>
+            <Kpi label="Tracked competitors" value={configuredCompetitors.length} />
+          </KpiStrip>
         </>
       )}
-      <div className="monitoring-toolbar flex flex-wrap items-center gap-2 rounded-t-xl border border-b-0 bg-card px-3 py-2">
+      <div className="monitoring-toolbar flex flex-wrap items-center gap-2 py-2">
         <div className="flex min-w-0 flex-1 basis-full items-center gap-2 md:basis-48">
           <label className="relative min-w-0 flex-1 basis-48">
             <Search
@@ -4459,20 +4471,23 @@ export function GeoCompetitors() {
         </div>
         <EvidenceFilters filter={filter} />
       </div>
-      <div className="overflow-hidden rounded-b-xl border bg-card">
+      <div className="overflow-hidden rounded-lg border bg-card">
         {loading ? (
-          <p role="status" className="p-4 text-sm">
-            Loading competitor comparisons…
-          </p>
+          <StateBlock variant="loading" title="" className="p-4" />
         ) : unavailable ? (
-          <div className="space-y-2 p-4 text-sm">
-            <p role="alert">
-              Competitor comparisons are unavailable. Refresh saved comparisons to try again.
-            </p>
-            <Link className="text-primary underline" to={`/app/observations?${filter.query}`}>
-              View saved answers
-            </Link>
-          </div>
+          <StateBlock
+            variant="error"
+            title="Competitor comparisons are unavailable"
+            description="Refresh saved comparisons to try again."
+            secondaryAction={
+              <Link
+                className="text-sm text-primary hover:underline"
+                to={`/app/observations?${filter.query}`}
+              >
+                View saved answers
+              </Link>
+            }
+          />
         ) : !observations.data?.observations.length ? (
           <div className="p-4">
             <Empty>No saved answers in this period and scope.</Empty>
@@ -4482,19 +4497,23 @@ export function GeoCompetitors() {
             <Empty>
               No analyzed competitor comparisons in this scope yet. Visibility is unknown until
               eligible evidence is available.{' '}
-              <Link className="text-primary underline" to={`/app/observations?${filter.query}`}>
+              <Link
+                className="text-primary hover:underline"
+                to={`/app/observations?${filter.query}`}
+              >
                 View saved answers
               </Link>
             </Empty>
           </div>
         ) : !comparisons.length ? (
-          <p className="p-5 text-sm text-muted-foreground">
-            No comparisons on this page match your search.
-          </p>
+          <StateBlock
+            variant="empty"
+            description="No comparisons on this page match your search."
+          />
         ) : (
-          <table className="competitors-table w-full table-fixed text-left text-sm">
+          <table className="competitors-table w-full table-fixed text-left text-table">
             <caption className="sr-only">Competitor comparisons in loaded analyzed answers</caption>
-            <thead className="bg-muted/40">
+            <thead className="bg-surface-subtle text-meta text-muted-foreground">
               <tr>
                 <th scope="col" className={`${cell} w-[30%]`}>
                   Prompt
@@ -4515,8 +4534,8 @@ export function GeoCompetitors() {
             </thead>
             <tbody>
               {comparisons.map(({ observation, classification }) => (
-                <tr key={observation.id} className="border-t align-top hover:bg-muted/10">
-                  <th scope="row" className={`${cell} font-normal`}>
+                <tr key={observation.id} className="border-t align-top hover:bg-surface-subtle">
+                  <th scope="row" className={`${cell} font-normal text-foreground`}>
                     {observation.context.promptText}
                   </th>
                   <td className={cell} data-label="Your brand">
@@ -4567,13 +4586,13 @@ export function GeoCompetitors() {
                     )}
                   </td>
                   <td className={cell} data-label="Engine & captured">
-                    <span className="flex items-start gap-2 text-xs">
-                      <EngineIcon engine={observation.engine} />
+                    <span className="flex items-start gap-2">
+                      <EngineIcon engine={observation.engine} className="mt-0.5 size-4" />
                       {geoSurfaces[observation.engine].label}
                     </span>
                     <time
                       dateTime={observation.capturedAt}
-                      className="mt-1 block text-xs text-muted-foreground"
+                      className="mt-1 block whitespace-nowrap text-meta text-muted-foreground tabular-nums"
                     >
                       {time(observation.capturedAt)}
                     </time>
@@ -4670,7 +4689,7 @@ export function GeoCompetitors() {
       {!loading && !unavailable && (
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
           <section className={`${box} space-y-3`}>
-            <h2>Brand mentions by engine</h2>
+            <h2 className="text-section-title text-foreground">Brand mentions by engine</h2>
             {decidedBrand.length ? (
               <ul className="space-y-3">
                 {engines.map((engine) => {
@@ -4685,14 +4704,17 @@ export function GeoCompetitors() {
                     <li key={engine} className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-sm">
                         <span className="flex min-w-0 items-center gap-2">
-                          <EngineIcon engine={engine} tile />
+                          <EngineIcon engine={engine} className="size-4" />
                           {geoSurfaces[engine].label}
                         </span>
                         <span className={small}>
                           {mentions} of {count}
                         </span>
                       </div>
-                      <div className="h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                      <div
+                        className="h-1 overflow-hidden rounded-full bg-surface-hover"
+                        aria-hidden="true"
+                      >
                         <div
                           className="h-full bg-primary"
                           style={{ width: `${String((100 * mentions) / count)}%` }}
@@ -4709,7 +4731,7 @@ export function GeoCompetitors() {
             )}
           </section>
           <section className={`${box} space-y-3`}>
-            <h2>Configured competitors</h2>
+            <h2 className="text-section-title text-foreground">Configured competitors</h2>
             {configuredCompetitors.length ? (
               <ul className="divide-y text-sm">
                 {configuredCompetitors.map((competitor) => (
@@ -4816,18 +4838,21 @@ export function GeoBilling() {
         <section className={box} aria-label="Current subscription">
           <p className={small}>Current subscription</p>
           {billing.loading ? (
-            <p role="status" className="mt-3 text-sm">
-              {checkoutReturned ? 'Checking payment status…' : 'Loading subscription…'}
-            </p>
+            <StateBlock
+              variant="loading"
+              title={checkoutReturned ? 'Checking payment status…' : 'Loading subscription…'}
+              rows={2}
+              className="mt-3"
+            />
           ) : billing.data ? (
             <>
-              <h2 className="mt-3 text-xl font-semibold capitalize">
+              <h2 className="mt-2 text-page-title text-foreground capitalize">
                 {billing.data.subscription
                   ? words(billing.data.subscription.status)
                   : 'No subscription'}
               </h2>
               {billing.data.subscription && (
-                <p className="mt-2 text-sm text-muted-foreground">
+                <p className="mt-1 text-body text-text-secondary">
                   {subscriptionLabel(billing.data.plan)}
                 </p>
               )}
@@ -4841,7 +4866,7 @@ export function GeoBilling() {
               )}
             </>
           ) : (
-            <p role="alert" className="mt-3 text-sm">
+            <p role="alert" className="mt-3 text-sm text-danger">
               Subscription status unavailable.
             </p>
           )}
@@ -4871,8 +4896,10 @@ export function GeoBilling() {
         </section>
         {canManage && (
           <section className={`${box} space-y-2`} aria-labelledby="billing-portal-title">
-            <h2 id="billing-portal-title">Payment &amp; invoices</h2>
-            <p className="text-sm text-muted-foreground">
+            <h2 id="billing-portal-title" className="text-section-title text-foreground">
+              Payment &amp; invoices
+            </h2>
+            <p className="text-body text-text-secondary">
               Manage payment details and download invoices from your billing portal.
             </p>
             {canChoosePlan && manage}
@@ -4880,26 +4907,29 @@ export function GeoBilling() {
         )}
         {data.project && (
           <section className={box} aria-label="Monitoring usage">
-            <h2 className="font-semibold">Monitoring usage</h2>
+            <h2 className="text-section-title text-foreground">Monitoring usage</h2>
             {allowance.loading ? (
-              <p role="status" className="mt-4 text-sm">
-                Loading monitoring usage…
-              </p>
+              <StateBlock
+                variant="loading"
+                title="Loading monitoring usage…"
+                rows={2}
+                className="mt-4"
+              />
             ) : allowance.data ? (
               <>
                 <dl className="mt-4 grid gap-5 sm:grid-cols-2">
                   <div>
                     <dt className={small}>Monitoring attempts today</dt>
-                    <dd className="mt-2 text-2xl font-semibold tabular-nums">
+                    <dd className="mt-1 text-kpi text-foreground tabular-nums">
                       {allowance.data.today}{' '}
-                      <span className="text-base font-normal text-muted-foreground">
+                      <span className="text-body text-muted-foreground">
                         / {allowance.data.limits.projectDaily}
                       </span>
                     </dd>
                     {allowance.data.limits.projectDaily > 0 && (
                       <div
                         aria-hidden="true"
-                        className="mt-2 h-1 overflow-hidden rounded-full bg-muted"
+                        className="mt-2 h-1 overflow-hidden rounded-full bg-surface-hover"
                       >
                         <div
                           className="h-full rounded-full bg-primary"
@@ -4912,16 +4942,16 @@ export function GeoBilling() {
                   </div>
                   <div>
                     <dt className={small}>Monitoring attempts this month</dt>
-                    <dd className="mt-2 text-2xl font-semibold tabular-nums">
+                    <dd className="mt-1 text-kpi text-foreground tabular-nums">
                       {allowance.data.month}{' '}
-                      <span className="text-base font-normal text-muted-foreground">
+                      <span className="text-body text-muted-foreground">
                         / {allowance.data.limits.projectMonthly}
                       </span>
                     </dd>
                     {allowance.data.limits.projectMonthly > 0 && (
                       <div
                         aria-hidden="true"
-                        className="mt-2 h-1 overflow-hidden rounded-full bg-muted"
+                        className="mt-2 h-1 overflow-hidden rounded-full bg-surface-hover"
                       >
                         <div
                           className="h-full rounded-full bg-primary"
@@ -4955,7 +4985,7 @@ export function GeoBilling() {
                   <div className="mt-4 text-sm" role="status">
                     {allowanceReason(allowance.data.reason)}
                     {supportRequired && (
-                      <FeedbackButton className="mt-2 block font-medium text-primary underline">
+                      <FeedbackButton className="mt-2 block font-medium text-primary hover:underline">
                         Contact support about monitoring
                       </FeedbackButton>
                     )}
@@ -4963,12 +4993,16 @@ export function GeoBilling() {
                 )}
               </>
             ) : (
-              <div className="mt-3 space-y-2 text-sm">
-                <p role="status">Monitoring usage unavailable.</p>
-                <Button variant="outline" size="sm" onClick={() => void allowance.reload()}>
-                  Retry monitoring usage
-                </Button>
-              </div>
+              <StateBlock
+                variant="error"
+                title="Monitoring usage unavailable"
+                className="py-6"
+                primaryAction={
+                  <Button variant="outline" size="sm" onClick={() => void allowance.reload()}>
+                    Retry monitoring usage
+                  </Button>
+                }
+              />
             )}
           </section>
         )}
@@ -4998,7 +5032,9 @@ export function GeoBilling() {
         )}
       {billing.data?.plan?.id === 'legacy_perplexity' && (
         <details className={`${box} space-y-3`} aria-label="Perplexity plan usage">
-          <summary className="cursor-pointer font-semibold">Perplexity plan usage</summary>
+          <summary className="cursor-pointer text-section-title text-foreground">
+            Perplexity plan usage
+          </summary>
           <p className={small}>
             This allowance is separate from the multi-engine monitoring limits above.
           </p>
@@ -5032,12 +5068,12 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
   if (settings.loading || capabilities.loading || !value || !stored) {
     return (
       <section id={summary ? undefined : 'monitoring'} className={`${box} space-y-3`}>
-        <h2 className="font-semibold">{summary ? 'Monitoring' : 'Monitoring configuration'}</h2>
+        <h2 className="text-section-title text-foreground">
+          {summary ? 'Monitoring' : 'Monitoring configuration'}
+        </h2>
         <ErrorNotice error={settings.error ?? capabilities.error} />
         {(settings.loading || capabilities.loading) && (
-          <p role="status" className={small}>
-            Loading monitoring settings…
-          </p>
+          <StateBlock variant="loading" title="Loading monitoring settings…" />
         )}
       </section>
     );
@@ -5047,7 +5083,7 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
     return (
       <div className="min-w-0 space-y-4">
         <section className={`${box} space-y-3`}>
-          <h2 className="font-semibold">Monitoring schedule</h2>
+          <h2 className="text-section-title text-foreground">Monitoring schedule</h2>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span>{stored.dailyEnabled ? 'Daily monitoring' : 'Manual checks'}</span>
             <Badge variant={stored.dailyEnabled ? 'success' : 'secondary'}>
@@ -5061,7 +5097,7 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
           </Button>
         </section>
         <section className={`${box} space-y-3`}>
-          <h2 className="font-semibold">AI engines</h2>
+          <h2 className="text-section-title text-foreground">AI engines</h2>
           <ErrorNotice error={capabilities.error} />
           {stored.engines.length ? (
             <ul className="divide-y">
@@ -5072,8 +5108,8 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
                     key={engine}
                     className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
                   >
-                    <span className="flex min-w-0 items-center gap-2 text-sm">
-                      <EngineIcon engine={engine} />
+                    <span className="flex min-w-0 items-center gap-2 text-sm text-foreground">
+                      <EngineIcon engine={engine} className="size-4" />
                       {geoSurfaces[engine].label}
                     </span>
                     <Badge variant={available ? 'success' : 'secondary'}>
@@ -5137,12 +5173,12 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
         }}
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <h2 className="text-base font-semibold">Monitoring configuration</h2>
+          <h2 className="text-section-title text-foreground">Monitoring configuration</h2>
         </div>
         <ErrorNotice error={settings.error ?? capabilities.error} />
         <fieldset disabled={mutation.busy || !capabilities.data} className="min-w-0 space-y-4">
           <legend className="sr-only">Monitoring preferences</legend>
-          <label className="flex items-start gap-3 rounded-md border bg-muted/35 p-3 text-sm">
+          <label className="flex items-start gap-3 text-sm">
             <input
               type="checkbox"
               className="mt-0.5 size-4 shrink-0 accent-primary"
@@ -5152,14 +5188,14 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
               }}
             />
             <span>
-              <span className="block font-medium">Enable daily monitoring</span>
+              <span className="block font-medium text-foreground">Enable daily monitoring</span>
               <span className={small}>Runs daily within your monitoring allowance.</span>
             </span>
           </label>
           <fieldset className="min-w-0 space-y-2">
-            <legend className="text-sm font-semibold">AI answer engines</legend>
+            <legend className="text-sm font-medium text-foreground">AI answer engines</legend>
             <p className={small}>{value.engines.length} of 4 engine slots selected.</p>
-            <div className="grid gap-2 md:grid-cols-2">
+            <div className="grid border-t md:grid-cols-2 md:gap-x-6">
               {engines
                 .filter(
                   (engine) =>
@@ -5174,7 +5210,7 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
                   return (
                     <label
                       key={engine}
-                      className={`flex min-w-0 items-start gap-2.5 rounded-md border p-3 ${checked ? 'border-primary/30 bg-primary/5' : ''}`}
+                      className={`flex min-w-0 items-start gap-2.5 border-b px-2 py-3 ${checked ? 'bg-surface-selected' : 'hover:bg-surface-subtle'}`}
                     >
                       <input
                         type="checkbox"
@@ -5195,7 +5231,7 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
                       />
                       <EngineIcon engine={engine} className="size-4" />
                       <span className="min-w-0">
-                        <span className="block text-sm font-medium">
+                        <span className="block text-sm font-medium text-foreground">
                           {geoSurfaces[engine].label}
                         </span>
                         <span className={`block ${small}`}>
@@ -5211,7 +5247,7 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
                 })}
             </div>
             {unavailable.length > 0 && (
-              <p className="rounded-md border bg-muted/35 p-3 text-sm">
+              <p className="rounded-md border border-warning-border bg-warning-bg p-3 text-sm text-warning">
                 Selected but unavailable:{' '}
                 {unavailable.map((engine) => geoSurfaces[engine].label).join(', ')}. Remove these
                 engines or turn off daily monitoring to save.
