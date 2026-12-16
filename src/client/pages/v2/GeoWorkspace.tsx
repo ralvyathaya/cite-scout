@@ -80,6 +80,7 @@ import type { Billing, WorkspaceContext } from './Workspace';
 import {
   geoRoundFit,
   geoSurfaces,
+  optionalGeoEngines,
   type GeoAllowance,
   type GeoEngine,
   type GeoObservation,
@@ -558,7 +559,7 @@ export function GeoMonitor({
   const scheduleWarning =
     settings.data?.dailyEnabled && schedule && schedule.checksPerRound > 0
       ? schedule.fit === 'over_daily_limit'
-        ? `Daily schedule needs ${String(schedule.checksPerRound)} checks per round (${String(schedule.activePrompts)} prompts × ${String(schedule.engines.length)} engines), but your plan allows ${String(dailyLimit)} per day. Scheduled checks are skipped until you pause prompts or remove engines.`
+        ? `Daily schedule needs ${String(schedule.checksPerRound)} checks per round (${String(schedule.activePrompts)} prompts × ${String(schedule.engines.length)} engines), but your plan allows ${String(dailyLimit)} per day. Scheduled checks are skipped until you pause prompts or remove engines${schedule.engines.includes('claude_web_search') ? ', such as the optional Claude engine' : ''}.`
         : schedule.fit === 'over_remaining_today'
           ? `Today’s scheduled round still needs ${String(schedule.pendingToday)} checks and ${String(schedule.remainingToday)} are left today. It is skipped today and tries again after the UTC reset.`
           : null
@@ -5288,6 +5289,7 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
   const stored = settings.data;
   useGuideMilestone(stored?.configured ? 2 : null);
   const [firstSetupSaved, setFirstSetupSaved] = useState(false);
+  const [claudeAck, setClaudeAck] = useState(false);
   const value = draft ?? stored;
 
   if (settings.loading || capabilities.loading || !value || !stored) {
@@ -5392,20 +5394,30 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
     plan && dailyLimit !== undefined && value.engines.length > 0
       ? `Daily round: ${String(activePrompts)} active prompts × ${String(value.engines.length)} engines = ${String(roundChecks)} checks. Your plan allows ${String(dailyLimit)} per day; manual and scheduled checks share it.`
       : null;
-  const roundTooLarge =
+  const roundOverDaily =
     roundNeed !== null &&
-    value.dailyEnabled &&
     dailyLimit !== undefined &&
     geoRoundFit(roundChecks, roundChecks, dailyLimit, 0) === 'over_daily_limit';
+  const roundTooLarge = roundOverDaily && value.dailyEnabled;
+  // Claude is opt-in. When it makes the round larger than the plan, the user confirms before saving;
+  // nothing picks a subset for them.
+  const claudeOver = roundOverDaily && value.engines.includes('claude_web_search');
+  const claudeConfirmNeeded = claudeOver && draft !== null;
+  const promptsThatFit =
+    dailyLimit !== undefined && value.engines.length > 0
+      ? Math.floor(dailyLimit / value.engines.length)
+      : 0;
   const canSave = Boolean(draft) || !stored.configured;
   const blocked =
     !capabilities.data ||
     outsidePlan ||
     value.engines.length === 0 ||
     value.engines.length > 4 ||
-    (value.dailyEnabled && unavailable.length > 0);
+    (value.dailyEnabled && unavailable.length > 0) ||
+    (claudeConfirmNeeded && !claudeAck);
   const change = (updates: Partial<GeoSettingsInput>) => {
     setDraft({ ...value, ...updates });
+    setClaudeAck(false);
   };
 
   return (
@@ -5431,6 +5443,7 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
             await settings.reload();
             if (!stored.configured) setFirstSetupSaved(true);
             setDraft(null);
+            setClaudeAck(false);
             notify('success', 'Monitoring settings saved');
           });
         }}
@@ -5459,7 +5472,7 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
             <legend className="text-sm font-medium text-foreground">AI answer engines</legend>
             <p className={small}>{value.engines.length} of 4 engine slots selected.</p>
             {roundNeed && <p className={small}>{roundNeed}</p>}
-            {roundTooLarge && (
+            {roundTooLarge && !claudeOver && (
               <p
                 role="status"
                 className="rounded-md border border-warning-border bg-warning-bg p-3 text-sm text-warning"
@@ -5470,6 +5483,54 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
                   Review prompts
                 </Link>
               </p>
+            )}
+            {claudeOver && (
+              <div
+                role="status"
+                aria-label="Claude round check"
+                className="space-y-2 rounded-md border border-warning-border bg-warning-bg p-3 text-sm text-warning"
+              >
+                <p>
+                  With Claude, one round is {roundChecks} checks. Your plan allows {dailyLimit} per
+                  day.{' '}
+                  {value.dailyEnabled
+                    ? 'Daily monitoring skips a round that does not fit, so these prompts will not run on every engine each day.'
+                    : 'A check of every active prompt on every engine will not fit in one day.'}
+                </p>
+                <p>
+                  To fit, keep {promptsThatFit} active prompts or remove an engine.{' '}
+                  <Link className="underline" to="/app/questions">
+                    Pause prompts
+                  </Link>
+                </p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      change({
+                        engines: value.engines.filter((engine) => engine !== 'claude_web_search'),
+                      });
+                    }}
+                  >
+                    Remove Claude
+                  </Button>
+                  {claudeConfirmNeeded && (
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="size-4 shrink-0 accent-primary"
+                        checked={claudeAck}
+                        onChange={(event) => {
+                          setClaudeAck(event.target.checked);
+                        }}
+                      />
+                      Keep Claude; a full round will not fit the daily checks
+                    </label>
+                  )}
+                </div>
+              </div>
             )}
             <div className="grid border-t md:grid-cols-2 md:gap-x-6">
               {engines.map((engine) => {
@@ -5505,6 +5566,7 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
                         {geoSurfaces[engine].label}
                       </span>
                       <span className={`block ${small}`}>
+                        {optionalGeoEngines.includes(engine) && 'Optional · '}
                         {outsidePlan
                           ? 'Outside your current plan'
                           : capability?.available
@@ -5513,6 +5575,9 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
                               ? 'In your plan · Currently unavailable'
                               : 'Currently unavailable'}
                       </span>
+                      {!outsidePlan && capability && !capability.available && capability.reason && (
+                        <span className={`block ${small}`}>{capability.reason}</span>
+                      )}
                     </span>
                   </label>
                 );
@@ -5611,6 +5676,7 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
               disabled={mutation.busy}
               onClick={() => {
                 setDraft(null);
+                setClaudeAck(false);
               }}
             >
               Cancel
