@@ -8,6 +8,7 @@ import {
   claimGeoItem,
   geoAllowance,
   geoSchedule,
+  readGeoSettings,
   saveGeoSettings,
   startGeoRun,
 } from '../../src/server/v2/geo-store';
@@ -49,6 +50,27 @@ const bindings = () =>
     GEO_GLOBAL_DAILY_CALL_CAP: '1000',
     GLOBAL_DAILY_PROVIDER_CALL_CAP: '1000',
   });
+/** Claude flag, a synthetic key and an Anthropic ceiling. No request leaves the test. */
+const claudeReady = (base: CloudflareBindings, ceiling = true) => ({
+  ...base,
+  GEO_CLAUDE_ENABLED: 'true',
+  ANTHROPIC_API_KEY: 'synthetic-test-key-not-a-credential',
+  GEO_PRODUCTION_COST_POLICY: JSON.stringify({
+    version: 'synthetic-plan-tests',
+    globalMonthlyUsd: 100,
+    projectMonthlyUsd: 10,
+    globalMonthlyRequests: 1000,
+    projectMonthlyRequests: 100,
+    requestCeilingsUsd: {
+      perplexity_api: 0.1,
+      openai_responses: 0.1,
+      serpapi: 0.01,
+      workers_ai: 0.01,
+      typesafe: 0.01,
+      ...(ceiling ? { anthropic_messages: 0.1 } : {}),
+    },
+  }),
+});
 async function subscriber(count: number, variant = '11', test = false) {
   const owner = await seed(count, true, at),
     env = bindings();
@@ -319,6 +341,77 @@ describe('public plan monitoring limits', () => {
       startGeoRun(env, owner.userId, { requestId: crypto.randomUUID() }, at, 'scheduled'),
     ).rejects.toThrow('GEO_QUOTA_EXCEEDED');
     expect((await geoAllowance(env, owner.userId, at)).today).toBe(1);
+  });
+  it('defaults new and unconfigured projects to three engines without Claude', async () => {
+    const { env, owner } = await subscriber(5);
+    // Claude ready in this env: it is still not in the default selection.
+    const ready = claudeReady(env);
+    const stored = await readGeoSettings(ready, owner.userId);
+    expect(stored.configured).toBe(false);
+    expect(stored.engines).toEqual(['perplexity', 'openai_web_search', 'google_aio']);
+    await saveGeoSettings(ready, owner.userId, { ...settings, engines: stored.engines }, at);
+    expect(
+      await geoSchedule(ready, owner.userId, await geoAllowance(ready, owner.userId, at), at),
+    ).toMatchObject({ checksPerRound: 15, remainingToday: 15, fit: 'fits' });
+    const plain = await seed(1, false, at);
+    expect((await readGeoSettings(env, plain.userId)).engines).toEqual([
+      'perplexity',
+      'openai_web_search',
+      'google_aio',
+    ]);
+  });
+  it('refuses to opt into Claude while its flag, key or budget ceiling is missing', async () => {
+    const { env, owner } = await subscriber(3);
+    const withClaude = {
+      ...settings,
+      engines: [...settings.engines, 'claude_web_search' as const],
+    };
+    for (const blocked of [
+      env,
+      { ...claudeReady(env), GEO_CLAUDE_ENABLED: 'false' },
+      { ...claudeReady(env), ANTHROPIC_API_KEY: '' },
+      claudeReady(env, false),
+    ])
+      await expect(saveGeoSettings(blocked, owner.userId, withClaude, at)).rejects.toThrow(
+        'GEO_CLAUDE_DISABLED',
+      );
+    expect((await readGeoSettings(env, owner.userId)).configured).toBe(false);
+    expect(
+      (await saveGeoSettings(claudeReady(env), owner.userId, withClaude, at)).engines,
+    ).toContain('claude_web_search');
+  });
+  it('shares the daily checks between a manual Claude check and the schedule', async () => {
+    const { env: base, owner } = await subscriber(3);
+    const env = claudeReady(base);
+    await saveGeoSettings(
+      env,
+      owner.userId,
+      { ...settings, engines: [...settings.engines, 'claude_web_search'] },
+      at,
+    );
+    const manual = await startGeoRun(
+      env,
+      owner.userId,
+      { requestId: crypto.randomUUID(), promptIds: owner.promptIds.slice(0, 1) },
+      at,
+    );
+    expect(manual.items).toHaveLength(4);
+    const allowance = await geoAllowance(env, owner.userId, at);
+    expect(await geoSchedule(env, owner.userId, allowance, at)).toMatchObject({
+      checksPerRound: 12,
+      pendingToday: 8,
+      remainingToday: 11,
+      fit: 'fits',
+    });
+    const daily = await startGeoRun(
+      env,
+      owner.userId,
+      { requestId: crypto.randomUUID() },
+      new Date(at.getTime() + 3600000),
+      'scheduled',
+    );
+    expect(daily.items).toHaveLength(8);
+    expect((await geoAllowance(env, owner.userId, at)).today).toBe(12);
   });
   it('counts only the pairs a scheduled round still needs after a manual check', async () => {
     const { env, owner } = await subscriber(5);

@@ -88,13 +88,13 @@ describe('Claude for production customers', () => {
     });
     const owner = await customer(env);
     const outbound = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('UNEXPECTED'));
-    const saved = saveGeoSettings(env, owner.userId, settings, at);
-    if ('GEO_PRODUCTION_COST_POLICY' in overrides) {
-      await saved;
-      await expect(
-        startGeoRun(env, owner.userId, { requestId: crypto.randomUUID() }, at),
-      ).rejects.toThrow('GEO_CLAUDE_DISABLED');
-    } else await expect(saved).rejects.toThrow('GEO_CLAUDE_DISABLED');
+    // Claude is opt-in: without its flag, key or budget ceiling it cannot be selected at all.
+    await expect(saveGeoSettings(env, owner.userId, settings, at)).rejects.toThrow(
+      'GEO_CLAUDE_DISABLED',
+    );
+    await expect(
+      startGeoRun(env, owner.userId, { requestId: crypto.randomUUID() }, at),
+    ).rejects.toThrow('GEO_CONFIGURATION_REQUIRED');
     expect(outbound).not.toHaveBeenCalled();
   });
 

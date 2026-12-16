@@ -34,7 +34,8 @@ const engines = [
 ];
 
 // The strip lists every supported engine; the sample numbers above cover only three of them.
-const supportedEngines = [...engines, { name: 'Claude', icon: 'claude' }];
+// Claude is opt-in in every plan, so the strip says so instead of promising it daily.
+const supportedEngines = [...engines, { name: 'Claude (optional)', icon: 'claude' }];
 
 export function EngineStrip() {
   return (

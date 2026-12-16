@@ -118,7 +118,7 @@ The stable instruction is neutral; tracked brands and competitors are never inje
 
 ## Claude (Anthropic Messages API)
 
-Claude (`claude_web_search`) uses `POST https://api.anthropic.com/v1/messages` with `claude-sonnet-5-5` and the web search tool. It is in every public plan, like the OpenAI Web Search API, and is **off by default** in every environment. In production it is available only when all three of these hold; otherwise Settings shows it as unavailable with the server's reason:
+Claude (`claude_web_search`) uses `POST https://api.anthropic.com/v1/messages` with `claude-sonnet-5-5` and the web search tool. It is in every public plan as an **opt-in** engine: new projects default to the other three engines, so one round fits the daily checks. The flag is on in `wrangler.production.jsonc` and off in staging and local. In production it is available only when all three of these hold; otherwise Settings shows it as unavailable with the server's reason and it cannot be selected:
 
 1. `ANTHROPIC_API_KEY` is a Worker secret: `npx wrangler secret put ANTHROPIC_API_KEY --config wrangler.production.jsonc`.
 2. `GEO_CLAUDE_ENABLED` is `"true"` in `wrangler.production.jsonc` `vars`.

@@ -7,6 +7,7 @@ import {
   geoSurfaces,
   geoCollectorPolicy,
   geoRoundFit,
+  defaultGeoEngines,
   type GeoAllowance,
   type GeoSchedule,
   type GeoCapture,
@@ -142,7 +143,8 @@ export async function readGeoSettings(
   if (!row)
     return {
       projectId: project.id,
-      engines: ['perplexity'],
+      // Claude is opt-in: the default is the plan's other engines, so one round fits the daily checks.
+      engines: defaultGeoEngines((await userPlan(env, userId))?.engines ?? publicPlans[0].engines),
       dailyEnabled: false,
       languageCode: 'en',
       locationCode: 2840,
@@ -179,7 +181,8 @@ export async function saveGeoSettings(
     throw new Error('ENGINE_NOT_IN_PLAN');
   if (
     input.engines.includes('claude_web_search') &&
-    !geoCollectorConfigured(env, 'anthropic_messages')
+    // Same gate as startGeoRun: flag, key and a budget ceiling. Opting in needs all three.
+    (!geoCollectorConfigured(env, 'anthropic_messages') || !claudeBudgetReady(env))
   ) {
     const existing = await readGeoSettings(env, userId);
     if (!existing.engines.includes('claude_web_search') || input.dailyEnabled)

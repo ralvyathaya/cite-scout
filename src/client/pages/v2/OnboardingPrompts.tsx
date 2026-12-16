@@ -1,8 +1,9 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { MarketName } from '../../components/CountryFlag';
 import { Button } from '../../components/ui/button';
-import { countryName, flagEmoji, languageName, parseMarketId } from '../../../shared/markets';
+import { parseMarketId } from '../../../shared/markets';
 import {
   newId,
   selectedCount,
@@ -19,11 +20,6 @@ const INTENT_LABEL: Record<string, string> = {
   pricing: 'Pricing',
   custom: 'Yours',
 };
-
-function marketTitle(id: string) {
-  const p = parseMarketId(id);
-  return p ? `${countryName(p.country)} · ${languageName(p.language)}` : id;
-}
 
 export function OnboardingPrompts({
   draft,
@@ -106,7 +102,6 @@ export function OnboardingPrompts({
         <div role="tablist" aria-label="Markets" className="onb-tabs">
           {draft.chosen.map((id, i) => {
             const count = draft.markets[id]?.prompts.filter((p) => p.selected).length ?? 0;
-            const p = parseMarketId(id);
             return (
               <button
                 key={id}
@@ -126,8 +121,7 @@ export function OnboardingPrompts({
                   onTabKey(e, i);
                 }}
               >
-                <span aria-hidden="true">{p ? flagEmoji(p.country) : ''}</span> {marketTitle(id)} (
-                {count})
+                <MarketName id={id} /> ({count})
               </button>
             );
           })}
@@ -139,7 +133,11 @@ export function OnboardingPrompts({
         role={draft.chosen.length > 1 ? 'tabpanel' : undefined}
         aria-labelledby={draft.chosen.length > 1 ? `onb-tab-${current}` : undefined}
       >
-        {draft.chosen.length === 1 && <h2 className="onb-h2">{marketTitle(current)}</h2>}
+        {draft.chosen.length === 1 && (
+          <h2 className="onb-h2">
+            <MarketName id={current} />
+          </h2>
+        )}
         {!market || (market.error && market.prompts.length === 0) ? (
           <div className="onb-error" role="alert">
             <p>
