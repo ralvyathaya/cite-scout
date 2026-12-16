@@ -261,6 +261,14 @@ export function geoRoundFit(
   return 'fits';
 }
 
+/** Engines a customer opts into. They are never part of the default selection. */
+export const optionalGeoEngines: readonly GeoEngine[] = ['claude_web_search'];
+
+/** Default selection: the plan's engines without the opt-in ones, so one round fits the daily checks. */
+export function defaultGeoEngines(planEngines: readonly GeoEngine[]): GeoEngine[] {
+  return planEngines.filter((engine) => !optionalGeoEngines.includes(engine));
+}
+
 export async function geoHash(value: unknown): Promise<string> {
   const hash = await crypto.subtle.digest(
     'SHA-256',
