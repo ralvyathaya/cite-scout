@@ -112,19 +112,75 @@
   background: #eaf2ff;
 }
 .site-footer {
+  position: relative;
+  overflow: hidden;
   border-top: 1px solid var(--site-line);
   font-size: 15px;
 }
 .site-footer-grid {
-  padding-block: 64px;
+  padding-block: 64px 56px;
   display: grid;
-  grid-template-columns: 2fr repeat(3, 1fr);
+  grid-template-columns: 2fr repeat(2, 1fr);
   gap: 40px;
 }
+.site-footer-intro {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+}
 .site-footer-grid p {
-  max-width: 270px;
+  max-width: 300px;
   color: var(--site-muted);
   margin-top: 16px;
+  line-height: 1.55;
+}
+.site-footer .site-footer-cta {
+  align-items: center;
+  gap: 6px;
+  margin-top: 24px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--site-ink);
+  color: white;
+  font-size: 14px;
+  font-weight: 550;
+  transition: background-color 160ms;
+}
+.site-footer .site-footer-cta:hover {
+  background: var(--site-blue);
+}
+.site-footer-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  border-top: 1px solid var(--site-line);
+  padding-block: 20px 24px;
+}
+.site-footer .site-footer-legal {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  font-size: 13px;
+}
+/* The closing wordmark: oversized, cropped by the bottom edge and fading into the page. */
+.site-footer-mark {
+  margin-bottom: -0.2em;
+  background: linear-gradient(180deg, var(--site-blue) 0%, rgb(22 98 249 / 0%) 82%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  font-size: clamp(64px, 17vw, 248px);
+  font-weight: 650;
+  letter-spacing: -0.05em;
+  line-height: 0.9;
+  opacity: 0.16;
+  text-align: center;
+  user-select: none;
+  pointer-events: none;
+  white-space: nowrap;
 }
 .site-footer nav {
   display: flex;
@@ -146,8 +202,6 @@
   text-underline-offset: 4px;
 }
 .site-copyright {
-  padding: 24px 0 32px;
-  border-top: 1px solid var(--site-line);
   font-size: 13px;
 }
 
@@ -485,7 +539,7 @@ ol.landing-columns li::before {
     padding-bottom: 48px;
   }
   .site-footer-grid {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
   }
   .site-footer-grid > div {
     grid-column: 1 / -1;
@@ -584,9 +638,15 @@ ol.landing-columns li::before {
   .site-footer-grid nav {
     gap: 2px;
   }
-  .site-footer-grid nav a {
+  .site-footer-grid nav a,
+  .site-footer .site-footer-legal a {
     min-height: 44px;
     align-items: center;
+  }
+  .site-footer-bottom {
+    flex-direction: column;
+    align-items: flex-start;
+    padding-top: 12px;
   }
 }
 @media (max-width: 370px) {
