@@ -67,6 +67,7 @@ import { isPlaybookListState } from './playbook-navigation';
 import { WorkspaceModal, ChoiceButtons, ChoiceList, ActiveFilters } from './WorkspaceControls';
 import { GeoFollowUpDialog } from './GeoFollowUpDialog';
 import { MarketSettings } from './MarketSettings';
+import { PeriodEmpty } from './PeriodEmpty';
 import { actionCopy, actionSummary, contentBriefFor } from './action-copy';
 import { AnswerMarkdown } from '../../components/AnswerMarkdown';
 import { EngineIcon } from '../../components/EngineIcon';
@@ -2373,7 +2374,13 @@ export function GeoOverview({
           ) : observations.error ? (
             <Empty>Saved answers are unavailable. Refresh saved evidence to try again.</Empty>
           ) : !observations.data?.observations.length ? (
-            <Empty>No saved answers in this period.</Empty>
+            <PeriodEmpty
+              days={filter.days}
+              engine={filter.engine}
+              promptId={filter.promptId || undefined}
+              path="/app/overview"
+              className="py-6"
+            />
           ) : (
             <ul className="divide-y">
               {observations.data.observations.slice(0, 6).map((observation) => (
@@ -2568,11 +2575,21 @@ export function GeoObservations() {
       ) : observations.data ? (
         <>
           {!answers.length ? (
-            <Empty>
-              {loaded.length
-                ? 'No prompts match on this page.'
-                : 'No saved answers in this period and scope.'}
-            </Empty>
+            loaded.length || cursor ? (
+              <Empty>
+                {loaded.length
+                  ? 'No prompts match on this page.'
+                  : 'No saved answers in this period and scope.'}
+              </Empty>
+            ) : (
+              <PeriodEmpty
+                days={filter.days}
+                engine={filter.engine}
+                promptId={filter.promptId || undefined}
+                path="/app/observations"
+                className="py-6"
+              />
+            )
           ) : (
             <div className="min-w-0 overflow-hidden rounded-lg border bg-card">
               <table className="answers-table w-full table-fixed text-left text-sm">
