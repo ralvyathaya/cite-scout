@@ -143,7 +143,7 @@ test('a migrated checklist stays incomplete when its report has no saved answers
     );
   });
   await page.goto('/app/report');
-  await expect(page.getByText(/No saved answers match this period/)).toBeVisible();
+  await expect(page.getByText('No saved answers yet', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Setup progress 4/5' })).toBeVisible();
   await expect
     .poll(async () =>

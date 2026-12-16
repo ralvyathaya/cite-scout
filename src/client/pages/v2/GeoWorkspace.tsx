@@ -67,6 +67,7 @@ import { isPlaybookListState } from './playbook-navigation';
 import { WorkspaceModal, ChoiceButtons, ChoiceList, ActiveFilters } from './WorkspaceControls';
 import { GeoFollowUpDialog } from './GeoFollowUpDialog';
 import { MarketSettings } from './MarketSettings';
+import { PeriodEmpty } from './PeriodEmpty';
 import { actionCopy, actionSummary, contentBriefFor } from './action-copy';
 import { AnswerMarkdown } from '../../components/AnswerMarkdown';
 import { EngineIcon } from '../../components/EngineIcon';
@@ -452,6 +453,17 @@ function GeoRunProgress({ id, onComplete }: { id: string; onComplete?: () => voi
               Some checks need support to confirm whether they ran.
             </p>
           )}
+          {done && savedCount < run.data.items.length && (
+            // Settled with missing answers: say what happened and what to do; nothing retries.
+            <p role="status" className="text-sm">
+              {savedCount === 0
+                ? 'No answers were saved in this check.'
+                : `${String(run.data.items.length - savedCount)} of ${String(run.data.items.length)} checks did not save an answer.`}{' '}
+              A check that reached the AI engine still counts toward today’s checks. Nothing retries
+              automatically. Open Check details for the reason, then start a new check when you are
+              ready.
+            </p>
+          )}
           <details className="space-y-3">
             <summary className="cursor-pointer text-sm">Check details</summary>
             <ul className="divide-y">
@@ -527,6 +539,7 @@ export function GeoMonitor({
     value.runs.some((run) => run.completedAt === null),
   );
   const mutation = useMutation();
+  const runRequest = useRef<{ scope: string; id: string } | null>(null);
   const [params, setParams] = useSearchParams();
   const locationState: unknown = useLocation().state;
   function updateRunParams(next: URLSearchParams) {
@@ -808,11 +821,17 @@ export function GeoMonitor({
       aria-describedby={!activation && showMonitorStatus ? 'geo-monitor-status' : undefined}
       onClick={() =>
         void mutation.run(async () => {
+          // A retry of the same scope keeps its request id, so a lost response replays the saved
+          // run instead of starting a second paid check. A new id is made only after a success.
+          const scope = JSON.stringify({ engines: scopeEngines, promptIds: promptIds ?? null });
+          if (runRequest.current?.scope !== scope)
+            runRequest.current = { scope, id: crypto.randomUUID() };
           const run = await api<GeoRun>('/geo/runs', {
-            requestId: crypto.randomUUID(),
+            requestId: runRequest.current.id,
             engines: scopeEngines,
             ...(promptIds?.length ? { promptIds } : {}),
           });
+          runRequest.current = null;
           const next = new URLSearchParams(params);
           next.set('geoRun', run.id);
           updateRunParams(next);
@@ -919,6 +938,13 @@ export function GeoMonitor({
                   ? 'Your project is saved. New subscriptions are paused. Explore a sample report while you wait.'
                   : (reason ?? 'Run your first check to save AI answers for your active prompts.')}
             </p>
+            {!reason && data.plan && allowance.data && (
+              // The first check states its engines and cost before the click that starts it.
+              <p className="text-sm text-text-secondary" aria-label="First check cost">
+                {scopeEngines.map((engine) => geoSurfaces[engine].label).join(', ')} · This check
+                uses {checkNeed} · {leftToday} of {dailyLimit} left today
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-3">
               {salesClosed ? (
                 <Button asChild>
@@ -2366,7 +2392,13 @@ export function GeoOverview({
           ) : observations.error ? (
             <Empty>Saved answers are unavailable. Refresh saved evidence to try again.</Empty>
           ) : !observations.data?.observations.length ? (
-            <Empty>No saved answers in this period.</Empty>
+            <PeriodEmpty
+              days={filter.days}
+              engine={filter.engine}
+              promptId={filter.promptId || undefined}
+              path="/app/overview"
+              className="py-6"
+            />
           ) : (
             <ul className="divide-y">
               {observations.data.observations.slice(0, 6).map((observation) => (
@@ -2561,11 +2593,21 @@ export function GeoObservations() {
       ) : observations.data ? (
         <>
           {!answers.length ? (
-            <Empty>
-              {loaded.length
-                ? 'No prompts match on this page.'
-                : 'No saved answers in this period and scope.'}
-            </Empty>
+            loaded.length || cursor ? (
+              <Empty>
+                {loaded.length
+                  ? 'No prompts match on this page.'
+                  : 'No saved answers in this period and scope.'}
+              </Empty>
+            ) : (
+              <PeriodEmpty
+                days={filter.days}
+                engine={filter.engine}
+                promptId={filter.promptId || undefined}
+                path="/app/observations"
+                className="py-6"
+              />
+            )
           ) : (
             <div className="min-w-0 overflow-hidden rounded-lg border bg-card">
               <table className="answers-table w-full table-fixed text-left text-sm">

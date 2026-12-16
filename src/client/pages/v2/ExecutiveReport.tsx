@@ -22,6 +22,7 @@ import { Kpi, KpiRatio, KpiStrip, StateBlock } from '../../components/app';
 import type { WorkspaceContext } from './Workspace';
 import { useGuideMilestone } from './workspace-guide';
 import { actionSummary } from './action-copy';
+import { PeriodEmpty } from './PeriodEmpty';
 import './executive-report.css';
 
 const formatUtc = new Intl.DateTimeFormat('en', {
@@ -240,15 +241,18 @@ export function ExecutiveReport() {
               Executive summary
             </h2>
             {!trends.data.captures ? (
-              <div className="space-y-3">
-                <p className={muted}>
-                  No saved answers match this period and scope. Try a different scope or check
-                  monitoring progress.
-                </p>
-                <Button asChild variant="outline" className="report-controls">
-                  <Link to={'/app/overview?' + query}>Review monitoring</Link>
-                </Button>
-              </div>
+              <PeriodEmpty
+                days={days}
+                engine={engine}
+                promptId={promptId}
+                path="/app/report"
+                className="py-6"
+                nextStep={
+                  <Button asChild variant="outline" className="report-controls">
+                    <Link to={'/app/overview?' + query}>Review monitoring</Link>
+                  </Button>
+                }
+              />
             ) : (
               <>
                 {visibility?.eligible ? (
