@@ -12,7 +12,8 @@ import type { GeoTrial } from '../../src/shared/geo-trial';
 // Run: npm run build && npm run snap:app   (SNAP_OUT=<dir> to choose the output folder)
 
 const out = process.env.SNAP_OUT ?? join('test-results', 'app-snapshots');
-const widths = [375, 768, 1440] as const;
+// SNAP_WIDTHS=320,1440 picks other widths.
+const widths = process.env.SNAP_WIDTHS?.split(',').map(Number) ?? [375, 768, 1440];
 const now = new Date('2026-12-01T10:00:00Z');
 const DAY = 86_400_000;
 

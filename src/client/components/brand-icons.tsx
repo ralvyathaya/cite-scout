@@ -236,8 +236,10 @@ export function BrandAvatar({
   const image = local ?? (brand ? null : remote);
   const [failed, setFailed] = useState<string | null>(null);
   return (
+    // A transparent 32px slot keeps names aligned; the logo itself draws no frame.
     <span
-      className="grid size-8 shrink-0 place-items-center rounded-md border bg-card text-muted-foreground"
+      className="grid size-8 shrink-0 place-items-center text-muted-foreground"
+      data-brand-slot=""
       aria-hidden="true"
     >
       {image && failed !== image ? (
@@ -254,9 +256,9 @@ export function BrandAvatar({
           }}
         />
       ) : brand ? (
-        <brand.Icon className="size-4" style={{ color: brand.color }} />
+        <brand.Icon className="size-[18px]" style={{ color: brand.color }} />
       ) : (
-        <Globe className="size-4" />
+        <Globe className="size-[18px]" />
       )}
     </span>
   );

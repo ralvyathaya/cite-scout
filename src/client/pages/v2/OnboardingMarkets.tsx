@@ -1,14 +1,9 @@
 import { useId, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { X } from 'lucide-react';
+import { CountryFlag, MarketName } from '../../components/CountryFlag';
 import { Input } from '../../components/ui/input';
-import {
-  countryName,
-  flagEmoji,
-  languageName,
-  listMarkets,
-  type Market,
-} from '../../../shared/markets';
+import { countryName, languageName, listMarkets, type Market } from '../../../shared/markets';
 import { MAX_MARKETS, marketProblem, type Limits } from './onboarding-model';
 
 interface Row {
@@ -112,9 +107,8 @@ export function OnboardingMarkets({
             if (!row) return null;
             return (
               <li key={id} className="onb-chip">
-                <span aria-hidden="true">{flagEmoji(row.market.country)}</span>
-                {row.country} · {row.language}
-                {i === 0 && <em>main</em>}
+                <MarketName id={id} primary={i === 0} />
+
                 <button
                   type="button"
                   onClick={() => {
@@ -172,8 +166,8 @@ export function OnboardingMarkets({
                   }}
                   aria-describedby={statusId}
                 />
-                <span className="onb-flag" aria-hidden="true">
-                  {flagEmoji(r.market.country)}
+                <span className="onb-flag">
+                  <CountryFlag country={r.market.country} />
                 </span>
                 <span className="onb-row-text">
                   <span>{r.country}</span>
