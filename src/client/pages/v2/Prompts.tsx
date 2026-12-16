@@ -26,6 +26,7 @@ import {
 } from '../../components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/tooltip';
 import { EngineIcon } from '../../components/EngineIcon';
+import { MarketName } from '../../components/CountryFlag';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
 import { api, useResource } from './api';
 import { marketTag, promptMarketId, type ProjectMarketsPayload } from './project-markets';
@@ -842,11 +843,10 @@ export function PromptWorkspace({
                       </WorkspaceModal>
                       {/* One market: no tag, so the row header name stays the prompt text. */}
                       {marketList.length > 1 && (
-                        <span className="mt-1 block text-meta font-normal text-muted-foreground">
-                          {marketTag(
-                            promptMarketId(prompt.marketRowId, marketList) ?? primaryMarket,
-                          )}
-                        </span>
+                        <MarketName
+                          className="mt-1 flex text-meta font-normal text-muted-foreground"
+                          id={promptMarketId(prompt.marketRowId, marketList) ?? primaryMarket ?? ''}
+                        />
                       )}
                     </th>
                     {showGroups && (

@@ -1,4 +1,4 @@
-import { flagEmoji, getMarket, languageName } from '../../../shared/markets';
+import { countryName, getMarket, languageName } from '../../../shared/markets';
 
 /** Shape of GET and PATCH /api/v2/project/markets. */
 export interface ProjectMarket {
@@ -36,10 +36,13 @@ export function patchBody(chosen: readonly string[], contextVersion: number) {
 export const withPrimary = (chosen: readonly string[], id: string): string[] =>
   chosen.includes(id) ? [id, ...chosen.filter((x) => x !== id)] : [...chosen];
 
-/** "🇩🇪 German" for a market id. Falls back to the id. */
+/**
+ * "Canada · French" for a market id, plain text for native <option>s (emoji flags show as
+ * letters on Windows; the CountryFlag component draws flags elsewhere). Falls back to the id.
+ */
 export function marketTag(id: string | null | undefined): string {
   const market = id ? getMarket(id) : undefined;
-  return market ? `${flagEmoji(market.country)} ${languageName(market.language)}` : (id ?? '');
+  return market ? `${countryName(market.country)} · ${languageName(market.language)}` : (id ?? '');
 }
 
 /** Market id ("DE-de") for a prompt, or null when the prompt has no market (older prompts). */

@@ -285,14 +285,11 @@
   border-radius: 999px;
   background: #eef3ff;
   font-size: 13px;
-}
-.onb-chip em {
-  font-style: normal;
-  font-size: 11px;
-  color: var(--onb-blue);
+  max-width: 100%;
 }
 .onb-chip button {
   display: grid;
+  flex-shrink: 0;
   place-items: center;
   width: 22px;
   height: 22px;
@@ -338,8 +335,15 @@
   outline-offset: -3px;
 }
 .onb-flag {
-  font-size: 22px;
-  line-height: 1;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.onb-summary-markets {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .onb-row-text {
   display: grid;
