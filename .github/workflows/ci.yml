@@ -59,6 +59,8 @@ jobs:
         run: npm run test:integration
       - name: V2 migration and retention checks
         run: npm run check:v2
+      - name: Migration release rehearsal (synthetic SQLite)
+        run: npm run check:migrations
       - name: Check migration metadata
         run: |
           npm run db:generate
