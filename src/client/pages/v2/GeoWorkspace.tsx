@@ -453,6 +453,17 @@ function GeoRunProgress({ id, onComplete }: { id: string; onComplete?: () => voi
               Some checks need support to confirm whether they ran.
             </p>
           )}
+          {done && savedCount < run.data.items.length && (
+            // Settled with missing answers: say what happened and what to do; nothing retries.
+            <p role="status" className="text-sm">
+              {savedCount === 0
+                ? 'No answers were saved in this check.'
+                : `${String(run.data.items.length - savedCount)} of ${String(run.data.items.length)} checks did not save an answer.`}{' '}
+              A check that reached the AI engine still counts toward today’s checks. Nothing retries
+              automatically. Open Check details for the reason, then start a new check when you are
+              ready.
+            </p>
+          )}
           <details className="space-y-3">
             <summary className="cursor-pointer text-sm">Check details</summary>
             <ul className="divide-y">
@@ -927,6 +938,13 @@ export function GeoMonitor({
                   ? 'Your project is saved. New subscriptions are paused. Explore a sample report while you wait.'
                   : (reason ?? 'Run your first check to save AI answers for your active prompts.')}
             </p>
+            {!reason && data.plan && allowance.data && (
+              // The first check states its engines and cost before the click that starts it.
+              <p className="text-sm text-text-secondary" aria-label="First check cost">
+                {scopeEngines.map((engine) => geoSurfaces[engine].label).join(', ')} · This check
+                uses {checkNeed} · {leftToday} of {dailyLimit} left today
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-3">
               {salesClosed ? (
                 <Button asChild>
