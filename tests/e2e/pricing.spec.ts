@@ -195,6 +195,75 @@ test('a downgrade keeps prompts readable and asks which remain active', async ({
   await expect(page.getByRole('menuitem', { name: 'Pause', exact: true })).toBeEnabled();
 });
 
+test('monitoring shows checks per round and tells a full schedule from used checks', async ({
+  page,
+}) => {
+  await billingWorkspace(page, {});
+  const fixture = new GeoFixtureWorkspace();
+  const payload = (await fixture.request('/project')) as V2ProjectPayload;
+  const sample = payload.project?.questions[0];
+  if (!payload.project || !sample) throw new Error('Missing fixture project');
+  payload.project.questions = Array.from({ length: 5 }, (_, index) => ({
+    ...sample,
+    id: `prompt-${String(index)}`,
+    text: `Which tool fits buyer scenario ${String(index)}?`,
+  }));
+  payload.plan = { ...publicPlans[0], interval: 'month' };
+  payload.promptLimit = 5;
+  const settings = {
+    ...((await fixture.request('/geo/settings')) as object),
+    engines: ['perplexity', 'openai_web_search', 'google_aio'],
+    dailyEnabled: true,
+    configured: true,
+  };
+  let allowance: Record<string, unknown> = {};
+  const quota = (today: number, schedule: Record<string, unknown>) => ({
+    enabled: true,
+    reason: null,
+    today,
+    month: today,
+    globalToday: today,
+    limits: { projectDaily: 15, projectMonthly: 465, globalDaily: 1000 },
+    cooldownSeconds: 300,
+    schedule: {
+      activePrompts: 5,
+      engines: settings.engines,
+      remainingToday: 15 - today,
+      ...schedule,
+    },
+  });
+  await page.route('**/api/v2/project', (route) => route.fulfill({ json: { data: payload } }));
+  await page.route('**/api/v2/geo/settings', (route) =>
+    route.fulfill({ json: { data: settings } }),
+  );
+  await page.route('**/api/v2/geo/allowance', (route) =>
+    route.fulfill({ json: { data: allowance } }),
+  );
+
+  allowance = quota(1, { checksPerRound: 15, pendingToday: 15, fit: 'over_remaining_today' });
+  await page.goto('/app/questions');
+  const status = page.locator('#geo-monitor-status');
+  await expect(status).toContainText(
+    'This check needs 5 prompts × 3 engines = 15 checks. 14 of 15 are left today.',
+  );
+  await expect(page.getByRole('button', { name: 'Monitor Prompts', exact: true })).toBeDisabled();
+  await expect(page.getByRole('link', { name: 'Pause prompts' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Remove engines' })).toBeVisible();
+  await expect(page.getByText(/Today’s scheduled round still needs 15 checks/)).toBeVisible();
+
+  // Synthetic: the server says the saved daily round is bigger than the plan allows.
+  allowance = quota(0, {
+    engines: [...settings.engines, 'claude_web_search'],
+    checksPerRound: 20,
+    pendingToday: 20,
+    fit: 'over_daily_limit',
+  });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Monitor Prompts', exact: true })).toBeEnabled();
+  await expect(page.getByText(/Daily schedule needs 20 checks per round/)).toBeVisible();
+  await expect(page.getByText(/your plan allows 15 per day/)).toBeVisible();
+});
+
 test('legacy subscribers keep Perplexity monitoring with saved multi-engine settings', async ({
   page,
 }) => {
