@@ -318,7 +318,7 @@ const pricingFaq = [
   {
     question: 'What does CiteScout observe?',
     answer:
-      'The new plans cover Perplexity, OpenAI Web Search API, Google AI Overviews and Claude. API results can differ from consumer apps. A saved answer is a sample; a brand mention is not a ranking, recommendation or evidence of increased revenue.',
+      'The new plans cover Perplexity, OpenAI Web Search API and Google AI Overviews by default, with Claude as an optional engine. With Claude added, a full round is larger than the daily checks, so not every prompt runs on every engine each day. API results can differ from consumer apps. A saved answer is a sample; a brand mention is not a ranking, recommendation or evidence of increased revenue.',
   },
   {
     question: 'What is included in the pilot?',
@@ -425,8 +425,8 @@ function Pricing() {
               Keep checking the questions buyers ask.
             </h1>
             <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
-              One brand, three AI search engines, and the same evidence tools in every plan. Choose
-              the number of buyer prompts you need to monitor.
+              One brand, three AI search engines with Claude optional, and the same evidence tools
+              in every plan. Choose the number of buyer prompts you need to monitor.
             </p>
           </div>
 

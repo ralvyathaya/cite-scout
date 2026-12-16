@@ -6,7 +6,10 @@ import {
   geoPromptSetSchema,
   geoSurfaces,
   geoCollectorPolicy,
+  geoRoundFit,
+  defaultGeoEngines,
   type GeoAllowance,
+  type GeoSchedule,
   type GeoCapture,
   type GeoEngine,
   type GeoItemStatus,
@@ -140,7 +143,8 @@ export async function readGeoSettings(
   if (!row)
     return {
       projectId: project.id,
-      engines: ['perplexity'],
+      // Claude is opt-in: the default is the plan's other engines, so one round fits the daily checks.
+      engines: defaultGeoEngines((await userPlan(env, userId))?.engines ?? publicPlans[0].engines),
       dailyEnabled: false,
       languageCode: 'en',
       locationCode: 2840,
@@ -177,7 +181,8 @@ export async function saveGeoSettings(
     throw new Error('ENGINE_NOT_IN_PLAN');
   if (
     input.engines.includes('claude_web_search') &&
-    !geoCollectorConfigured(env, 'anthropic_messages')
+    // Same gate as startGeoRun: flag, key and a budget ceiling. Opting in needs all three.
+    (!geoCollectorConfigured(env, 'anthropic_messages') || !claudeBudgetReady(env))
   ) {
     const existing = await readGeoSettings(env, userId);
     if (!existing.engines.includes('claude_web_search') || input.dailyEnabled)
@@ -409,6 +414,62 @@ export async function geoAllowance(
   )
     reason = 'GEO_QUOTA_EXCEEDED';
   return { ...count, limits, enabled: reason === null, reason, cooldownSeconds: 300 };
+}
+
+/** What the daily round needs against today's allowance, using the same pairs the scheduler admits. */
+export async function geoSchedule(
+  env: CloudflareBindings,
+  userId: string,
+  allowance: GeoAllowance,
+  at = new Date(),
+): Promise<GeoSchedule> {
+  const project = await projectFor(env, userId),
+    settings = await readGeoSettings(env, userId),
+    plan = await userPlan(env, userId),
+    internal = ownerTest(env, userId, at);
+  // Same engines startGeoRun reserves for a scheduled round: saved settings inside the plan.
+  // saveGeoSettings refuses engines outside the plan and daily Claude while Claude is off;
+  // whether an engine can run right now is geoCapabilities, which the client already reads.
+  const engines = settings.configured
+    ? settings.engines.filter(
+        (engine) => internal || Boolean(plan?.engines.some((item) => item === engine)),
+      )
+    : [];
+  const prompts = (
+    await sql(
+      env,
+      'SELECT id FROM prompts WHERE project_id=? AND enabled=1 AND archived_at IS NULL',
+      project.id,
+    ).all<{ id: string }>()
+  ).results;
+  const used = (
+    await sql(
+      env,
+      `SELECT v.prompt_id,v.provider FROM provider_call_reservations v WHERE v.project_id=? AND v.usage_date=? AND ${internal ? '1=1' : customerSlotReservationSql()}`,
+      project.id,
+      utcDate(at),
+    ).all<{ prompt_id: string | null; provider: string }>()
+  ).results;
+  const checksPerRound = prompts.length * engines.length;
+  const pendingToday = internal
+    ? checksPerRound
+    : prompts.reduce(
+        (sum, prompt) =>
+          sum +
+          engines.filter(
+            (engine) =>
+              !used.some((pair) => pair.prompt_id === prompt.id && pair.provider === engine),
+          ).length,
+        0,
+      );
+  return {
+    activePrompts: prompts.length,
+    engines,
+    checksPerRound,
+    pendingToday,
+    remainingToday: Math.max(0, allowance.limits.projectDaily - allowance.today),
+    fit: geoRoundFit(checksPerRound, pendingToday, allowance.limits.projectDaily, allowance.today),
+  };
 }
 
 function itemView(row: GeoItemRow): GeoRunItem {

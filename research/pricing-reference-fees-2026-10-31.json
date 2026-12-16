@@ -11,14 +11,17 @@
   "costs": {
     "perplexityPerCheckUsd": 0.00356,
     "openaiPerCheckUsd": 0.01152175,
+    "claudePerCheckUsd": null,
     "classificationPerCheckUsd": 0.0000984238,
     "infrastructurePerAccountUsd": 2
   },
+  "retryFraction": null,
   "payment": { "rate": 0.07, "perTransactionUsd": 0.5 },
   "reserveFraction": 0.25,
   "evidence": {
     "providerRatesVerified": false,
     "completeCapturesVerified": false,
-    "billingLifecycleVerified": false
+    "billingLifecycleVerified": false,
+    "paymentFeesVerified": false
   }
 }

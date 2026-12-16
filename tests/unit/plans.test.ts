@@ -7,6 +7,7 @@ import {
   planPrice,
 } from '../../src/shared/plans';
 import { dodoPlanProducts, subscriptionPlan } from '../../src/server/billing-plans';
+import { defaultGeoEngines } from '../../src/shared/geo';
 
 const bindings = {
   DODO_PAYMENTS_BRAND_ID: 'bus_1',
@@ -52,6 +53,15 @@ describe('commercial plan contract', () => {
     expect(legacyPlan.promptLimit).toBe(10);
     expect(legacyPlan.monthlyPriceUsd).toBe(19);
     expect(legacyPlan.engines).toEqual(['perplexity']);
+  });
+  it('selects three engines by default so one round fits the daily checks; Claude is opt-in', () => {
+    for (const plan of publicPlans) {
+      const engines = defaultGeoEngines(plan.engines);
+      expect(engines).toEqual(['perplexity', 'openai_web_search', 'google_aio']);
+      expect(plan.promptLimit * engines.length).toBe(plan.dailyChecks);
+      expect(plan.promptLimit * plan.engines.length).toBeGreaterThan(plan.dailyChecks);
+    }
+    expect(defaultGeoEngines(legacyPlan.engines)).toEqual(['perplexity']);
   });
   it('allows 1, 2 and 5 markets on Starter, Growth and Pro; unknown plans get 1', () => {
     expect(publicPlans.map((p) => marketLimit(p.id))).toEqual([1, 2, 5]);
