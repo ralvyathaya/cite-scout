@@ -8,13 +8,16 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ArrowRight, Check, ChevronDown, Circle, ListChecks, Maximize2, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ListChecks, Maximize2, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
+import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '../../components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
+import { AnimatePresence, m } from 'motion/react';
 import {
   advanceGuide,
+  describeGuide,
   GuideContext,
   readGuide,
   saveGuide,
@@ -26,19 +29,24 @@ import './setup-checklist.css';
 const GuideTrigger = createContext<ReactNode>(null);
 const desktopQuery = '(min-width: 768px)';
 
-const steps = [
-  'Create your workspace',
-  'Set up monitoring',
-  'Get your first result',
-  'Inspect a saved answer',
-  'Open your first report',
-];
-const nextSteps = [
-  { label: 'Review monitoring options', to: '/app/overview' },
-  { label: 'See first check status', to: '/app/overview' },
-  { label: 'Inspect a saved answer', to: '/app/observations' },
-  { label: 'Open your first report', to: '/app/report' },
-];
+/** Progress ring for the checklist header; the arc eases to each new count. */
+function ProgressRing({ completed, total }: { completed: number; total: number }) {
+  return (
+    <svg viewBox="0 0 24 24" className="setup-checklist-ring" aria-hidden="true">
+      <circle cx="12" cy="12" r="9.5" pathLength={1} className="setup-checklist-ring-track" />
+      <m.circle
+        cx="12"
+        cy="12"
+        r="9.5"
+        className="setup-checklist-ring-value"
+        initial={false}
+        animate={{ pathLength: completed / total }}
+        transition={{ type: 'spring', visualDuration: 0.5, bounce: 0 }}
+      />
+    </svg>
+  );
+}
+
 const tips = [
   {
     title: 'Monitoring',
@@ -93,10 +101,7 @@ export function WorkspaceGuide({
   const modalOpen = Boolean(
     showLauncher && (view === 'full' || (view === 'checklist' && !desktop)),
   );
-  const evidenceCompleted = guide?.completed ?? 1;
-  const reportOpened = guide?.reportOpened ?? false;
-  const completed = evidenceCompleted + Number(reportOpened);
-  const next = completed === steps.length ? undefined : nextSteps[evidenceCompleted - 1];
+  const { steps, completed, total, next } = describeGuide(guide);
 
   const advance = useCallback((step: Milestone, offer: boolean) => {
     latest.current = advanceGuide(latest.current, step);
@@ -172,6 +177,7 @@ export function WorkspaceGuide({
     return (
       <>
         <div className="setup-checklist-header">
+          <ProgressRing completed={completed} total={total} />
           {modal ? (
             <DialogTitle ref={heading} tabIndex={-1}>
               Setup progress
@@ -262,50 +268,74 @@ export function WorkspaceGuide({
           ) : (
             <>
               <p className="text-xs text-muted-foreground">
-                {completed} of {steps.length} complete
-              </p>
-              <progress
-                className="setup-checklist-progress"
-                max={steps.length}
-                value={completed}
-                aria-label="Setup steps completed"
-              />
-              <ol className="divide-y text-sm">
-                {steps.map((label, index) => {
-                  const done = index < evidenceCompleted || (index === 4 && reportOpened);
-                  const Icon = done ? Check : Circle;
-                  return (
-                    <li
-                      key={label}
-                      className="flex min-h-10 items-center gap-2.5"
-                      aria-current={next && index === evidenceCompleted ? 'step' : undefined}
-                    >
-                      <Icon
-                        className={done ? 'size-4 text-primary' : 'size-4 text-muted-foreground'}
-                        aria-hidden
-                      />
-                      <span>
-                        {label}
-                        {done && <span className="sr-only"> (completed)</span>}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
-              <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                {next && (
-                  <Button asChild>
-                    <Link
-                      to={next.to}
-                      onClick={() => {
-                        followLink(next.to);
-                      }}
-                    >
-                      {next.label}
-                      <ArrowRight aria-hidden />
-                    </Link>
-                  </Button>
+                {next ? `${String(completed)} of ${String(total)} complete` : 'All set'}
+                {!next && (
+                  <span className="sr-only">
+                    : {total} of {total} complete
+                  </span>
                 )}
+              </p>
+              <ol className="setup-checklist-steps">
+                {steps.map(({ label, description, status, action }) => (
+                  <li
+                    key={label}
+                    data-status={status}
+                    aria-current={status === 'current' ? 'step' : undefined}
+                  >
+                    <span className="setup-checklist-mark" aria-hidden>
+                      <AnimatePresence initial={false}>
+                        {status === 'done' && (
+                          <m.span
+                            key="done"
+                            className="grid place-items-center"
+                            initial={{ scale: 0.4, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            transition={{ type: 'spring', visualDuration: 0.3, bounce: 0.35 }}
+                          >
+                            <Check strokeWidth={3} />
+                          </m.span>
+                        )}
+                      </AnimatePresence>
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="setup-checklist-title">
+                        {label}
+                        {status === 'done' && <span className="sr-only"> (completed)</span>}
+                        {status === 'current' && (
+                          <Badge size="sm" variant="info" className="ml-2 align-middle">
+                            Up next
+                          </Badge>
+                        )}
+                      </p>
+                      {status === 'current' && (
+                        <m.div
+                          initial={{ opacity: 0, y: -2 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+                        >
+                          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                            {description}
+                          </p>
+                          {action && (
+                            <Button asChild size="sm" className="mt-2">
+                              <Link
+                                to={action.to}
+                                onClick={() => {
+                                  followLink(action.to);
+                                }}
+                              >
+                                {action.label}
+                                <ArrowRight aria-hidden />
+                              </Link>
+                            </Button>
+                          )}
+                        </m.div>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t pt-2">
                 <Button
                   ref={tour}
                   variant="ghost"
