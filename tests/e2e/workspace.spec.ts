@@ -375,12 +375,18 @@ for (const width of [320, 390, 1440])
       await page.getByRole('button', { name: 'Open navigation' }).focus();
       await page.keyboard.press('Enter');
     }
-    const settings = page
-      .getByRole('navigation', { name: 'Application' })
-      .getByRole('link', { name: 'Settings' });
-    await settings.focus();
+    // Settings and Billing live in the account menu, reached by keyboard only.
+    await expect(
+      page.getByRole('navigation', { name: 'Application' }).getByRole('link', { name: 'Settings' }),
+    ).toHaveCount(0);
+    await page.getByRole('button', { name: 'Account', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    const settings = page.getByRole('menuitem', { name: 'Settings', exact: true });
+    await expect(settings).toBeVisible();
+    await expect(settings).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/app\/settings$/);
+    await expect(page.getByRole('menu')).toHaveCount(0);
     for (const path of [
       '/app/questions',
       '/app/responses?observation=older-answer',

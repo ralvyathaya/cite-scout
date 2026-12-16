@@ -119,10 +119,19 @@ export function Footer() {
   return (
     <footer className="site-footer">
       <div className="site-width">
+        {/* Layout adapted from the Arc UI site footer (uiarc.dev, MIT, (c) 2026 Elia Kuratli):
+            intro, link columns, a quiet legal row and a large fading mark. CSS only, no motion. */}
         <div className="site-footer-grid">
-          <div>
+          <div className="site-footer-intro">
             <Logo />
             <p>Track your brand in AI answers and follow the citations back to their sources.</p>
+            <Link
+              to={trialAvailable ? trialSignupPath : '/login?mode=signup'}
+              className="site-footer-cta"
+            >
+              {trialAvailable ? 'Start free trial' : 'Get started'}
+              <ArrowUpRight size={15} aria-hidden />
+            </Link>
           </div>
           <nav aria-label="Product">
             <h2>Product</h2>
@@ -133,20 +142,21 @@ export function Footer() {
           <nav aria-label="Account">
             <h2>Account</h2>
             <Link to="/login">Sign in</Link>
-            <Link to={trialAvailable ? trialSignupPath : '/login?mode=signup'}>
-              {trialAvailable ? 'Start free trial' : 'Get started'}
-            </Link>
             <a href="mailto:support@cite-scout.com">Support</a>
           </nav>
-          <nav aria-label="Legal">
-            <h2>Legal</h2>
+        </div>
+        <div className="site-footer-bottom">
+          <p className="site-copyright">
+            © {String(new Date().getUTCFullYear())} CiteScout. All rights reserved.
+          </p>
+          <nav aria-label="Legal" className="site-footer-legal">
             <Link to="/privacy">Privacy Policy</Link>
             <Link to="/terms">Terms</Link>
           </nav>
         </div>
-        <p className="site-copyright">
-          © {String(new Date().getUTCFullYear())} CiteScout. All rights reserved.
-        </p>
+      </div>
+      <div className="site-footer-mark" aria-hidden="true">
+        CiteScout
       </div>
     </footer>
   );

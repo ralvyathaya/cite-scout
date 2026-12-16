@@ -13,12 +13,8 @@ import {
   FileText,
   ScrollText,
   ChartNoAxesCombined,
-  LogOut,
-  ChevronDown,
   CircleHelp,
-  UserRound,
 } from 'lucide-react';
-import { DropdownMenu } from 'radix-ui';
 import {
   Link,
   NavigationType,
@@ -60,7 +56,9 @@ import {
 } from '../../lib/billing-selection';
 import { SourceIcon } from '../../components/SourceIdentity';
 import { WorkspaceBreadcrumb } from './WorkspaceBreadcrumb';
-import { WorkspaceSearch, WorkspaceNotifications } from './WorkspaceTools';
+import { WorkspaceSearch } from './WorkspaceTools';
+import { WorkspaceNotifications } from './WorkspaceNotifications';
+import { AccountMenu } from './AccountMenu';
 import { WorkspaceGuide, WorkspaceGuideTrigger } from './WorkspaceGuide';
 import { answerQuery } from '../../lib/answer-navigation';
 import { usesLegacyMonitoring } from '../../lib/monitoring-activity';
@@ -404,7 +402,6 @@ export function V2Shell() {
           {workspaceLinks.slice(6).map((item) => renderNavLink(item, 'lg:min-h-9'))}
         </div>
         <div className="grid gap-1">
-          {accountLinks.map((item) => renderNavLink(item, 'lg:min-h-9'))}
           {plan && usage && monthlyPercent !== null && (
             <Link
               to="/app/billing"
@@ -432,51 +429,16 @@ export function V2Shell() {
         </div>
       </nav>
       <div className="shrink-0 border-t pt-3">
-        <DropdownMenu.Root modal={false}>
-          <DropdownMenu.Trigger asChild>
-            <Button
-              type="button"
-              aria-label="Account"
-              variant="ghost"
-              className="workspace-sidebar-account h-10 w-full justify-start gap-2.5 px-1.5 text-left hover:bg-background"
-              disabled={action.busy}
-            >
-              <span
-                className="text-meta grid size-7 shrink-0 place-items-center rounded-full bg-surface-hover text-text-secondary"
-                aria-hidden="true"
-              >
-                {email ? email.slice(0, 2).toUpperCase() : <UserRound className="size-4" />}
-              </span>
-              <span className="min-w-0 flex-1">
-                {email && (
-                  <span className="text-meta block truncate text-foreground" title={email}>
-                    {email}
-                  </span>
-                )}
-                <span
-                  className={email ? 'text-meta block text-muted-foreground' : 'text-nav block'}
-                >
-                  Account
-                </span>
-              </span>
-              <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            </Button>
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content
-            side="top"
-            align="start"
-            sideOffset={8}
-            className="z-[60] min-w-[var(--radix-dropdown-menu-trigger-width)] rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-sm"
-          >
-            <DropdownMenu.Item
-              className="flex min-h-10 cursor-default items-center gap-2.5 rounded-md px-2.5 outline-none data-[highlighted]:bg-surface-hover"
-              onSelect={() => void signOut()}
-            >
-              <LogOut className="size-4" aria-hidden="true" />
-              Sign out
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+        <AccountMenu
+          email={email}
+          planName={plan?.name}
+          links={accountLinks}
+          signingOut={action.busy}
+          onNavigate={() => {
+            setMobileOpen(false);
+          }}
+          onSignOut={() => signOut()}
+        />
       </div>
     </>
   );
@@ -513,7 +475,7 @@ export function V2Shell() {
                 ]}
               />
               <WorkspaceGuideTrigger />
-              <WorkspaceNotifications hasProject={Boolean(project)} />
+              <WorkspaceNotifications key={project?.id ?? 'none'} projectId={project?.id} />
               <FeedbackButton
                 support
                 className="w-11 justify-center px-0 text-muted-foreground sm:w-9 lg:w-auto lg:px-2.5"

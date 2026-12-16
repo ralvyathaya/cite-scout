@@ -1,13 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Bell, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
-import type { GeoRunHistory } from '../../../shared/geo';
 import type { GeoAction, GeoSourceOpportunity } from '../../../shared/geo-actions';
 import type { V2Project } from '../../../shared/v2';
-import { scheduledCheckReason } from '../../lib/monitoring-activity';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
 import { useResource } from './api';
 import { WorkspaceModal } from './WorkspaceControls';
 
@@ -195,112 +192,5 @@ export function WorkspaceSearch({
         )}
       </div>
     </WorkspaceModal>
-  );
-}
-
-const runDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-
-export function WorkspaceNotifications({ hasProject }: { hasProject: boolean }) {
-  const [open, setOpen] = useState(false);
-  const history = useResource<GeoRunHistory>(open && hasProject ? '/geo/runs' : null, (data) =>
-    data.runs.some((run) => run.completedAt === null),
-  );
-  const activity = [
-    ...(history.data?.runs ?? []).map((run) => ({
-      key: run.id,
-      title:
-        run.status === 'partial' && run.completedAt === null
-          ? 'Monitoring needs review'
-          : run.completedAt === null
-            ? 'Monitoring in progress'
-            : run.status === 'failed'
-              ? 'Monitoring failed'
-              : run.status === 'partial'
-                ? 'Monitoring partially completed'
-                : 'Monitoring completed',
-      date: run.completedAt ?? run.createdAt,
-      detail: run.completedAt
-        ? `${String(run.successfulCount)}/${String(run.totalCount)} answers saved`
-        : '',
-      to: `/app/overview?geoRun=${encodeURIComponent(run.id)}`,
-    })),
-    ...(history.data?.dailyOutcomes ?? [])
-      .filter((outcome) => outcome.status === 'skipped')
-      .map((outcome) => {
-        const reason = scheduledCheckReason(outcome.reason);
-        return {
-          key: `skipped-${outcome.date}`,
-          title: 'Scheduled check skipped',
-          date: outcome.lastAttemptAt,
-          detail: reason.label,
-          to: reason.to,
-        };
-      }),
-  ]
-    .sort((left, right) => right.date.localeCompare(left.date))
-    .slice(0, 5);
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="w-11 text-muted-foreground sm:w-9"
-          aria-label="Notifications"
-        >
-          <Bell className="size-4" aria-hidden="true" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        sideOffset={8}
-        aria-label="Notifications"
-        className="workspace-theme w-80 max-w-[calc(100vw-1.5rem)] p-0"
-      >
-        <h2 className="border-b px-4 py-3 text-sm font-semibold">Notifications</h2>
-        {history.loading || history.error || !activity.length ? (
-          <p role="status" className="p-4 text-sm text-muted-foreground">
-            {history.loading
-              ? 'Loading monitoring activity…'
-              : history.error
-                ? 'Monitoring activity is unavailable.'
-                : 'No monitoring activity yet.'}
-          </p>
-        ) : (
-          <ul className="divide-y">
-            {activity.map(({ key, title, date, detail, to }) => {
-              const text = (
-                <>
-                  <span className="block font-medium">{title}</span>
-                  <span className="mt-0.5 block text-xs text-muted-foreground">
-                    <time dateTime={date}>{runDate.format(new Date(date))}</time>
-                    {detail && ` · ${detail}`}
-                  </span>
-                </>
-              );
-              return (
-                <li key={key}>
-                  {to ? (
-                    <Link
-                      to={to}
-                      onClick={() => {
-                        setOpen(false);
-                      }}
-                      className="block px-4 py-3 text-sm hover:bg-surface-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-                    >
-                      {text}
-                    </Link>
-                  ) : (
-                    <div className="px-4 py-3 text-sm">{text}</div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </PopoverContent>
-    </Popover>
   );
 }
