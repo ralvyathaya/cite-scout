@@ -227,6 +227,38 @@ export interface GeoAllowance {
   globalToday: number;
   limits: { projectDaily: number; projectMonthly: number; globalDaily: number };
   cooldownSeconds: 300;
+  /** Daily schedule need, computed on the server. Absent from older responses and test fixtures. */
+  schedule?: GeoSchedule;
+}
+
+/** One check = one prompt on one engine. */
+export interface GeoSchedule {
+  activePrompts: number;
+  /** Engines in the plan, available now and selected in settings: the ones a round really uses. */
+  engines: GeoEngine[];
+  checksPerRound: number;
+  /** Round pairs not yet used today; the scheduled run only reserves these. */
+  pendingToday: number;
+  remainingToday: number;
+  fit: GeoRoundFit;
+}
+/**
+ * fits: the round runs today.
+ * over_daily_limit: the round is bigger than the daily allowance, so it never runs as a whole.
+ * over_remaining_today: the round fits the plan, but today's checks are already partly used.
+ */
+export type GeoRoundFit = 'fits' | 'over_daily_limit' | 'over_remaining_today';
+
+/** Admission is all or nothing: a round never runs as a silent subset. */
+export function geoRoundFit(
+  checksPerRound: number,
+  pendingToday: number,
+  dailyLimit: number,
+  usedToday: number,
+): GeoRoundFit {
+  if (checksPerRound > dailyLimit) return 'over_daily_limit';
+  if (pendingToday > Math.max(0, dailyLimit - usedToday)) return 'over_remaining_today';
+  return 'fits';
 }
 
 export async function geoHash(value: unknown): Promise<string> {

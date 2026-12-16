@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { ZodError } from 'zod';
 import {
   geoAllowance,
+  geoSchedule,
   readGeoSettings,
   saveGeoSettings,
   readGeoPromptSets,
@@ -189,9 +190,13 @@ geoRoutes.put('/settings', async (c) =>
     ),
   }),
 );
-geoRoutes.get('/allowance', async (c) =>
-  c.json({ data: await geoAllowance(c.env, c.get('userId')) }),
-);
+geoRoutes.get('/allowance', async (c) => {
+  const at = new Date(),
+    allowance = await geoAllowance(c.env, c.get('userId'), at);
+  return c.json({
+    data: { ...allowance, schedule: await geoSchedule(c.env, c.get('userId'), allowance, at) },
+  });
+});
 geoRoutes.get('/prompt-sets', async (c) =>
   c.json({ data: await readGeoPromptSets(c.env, c.get('userId')) }),
 );

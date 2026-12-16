@@ -7,6 +7,7 @@ import { paidAccess, projectPayload } from '../../src/server/v2/read-model';
 import {
   claimGeoItem,
   geoAllowance,
+  geoSchedule,
   saveGeoSettings,
   startGeoRun,
 } from '../../src/server/v2/geo-store';
@@ -233,6 +234,109 @@ describe('public plan monitoring limits', () => {
     const item = run.items[0];
     assert(item);
     expect(await claimGeoItem(env, item.id, at)).toBeNull();
+  });
+  it('returns the same run for a repeated manual request without using checks twice', async () => {
+    const { env, owner } = await subscriber(2);
+    await saveGeoSettings(env, owner.userId, settings, at);
+    const requestId = crypto.randomUUID();
+    const first = await startGeoRun(env, owner.userId, { requestId }, at);
+    const retry = await startGeoRun(
+      env,
+      owner.userId,
+      { requestId },
+      new Date(at.getTime() + 1000),
+    );
+    expect(retry.id).toBe(first.id);
+    expect((await geoAllowance(env, owner.userId, at)).today).toBe(6);
+    expect(
+      await env.DB.prepare(
+        'SELECT count(DISTINCT idempotency_key) AS keys,count(*) AS n FROM provider_call_reservations WHERE project_id=?',
+      )
+        .bind(owner.projectId)
+        .first(),
+    ).toEqual({ keys: 6, n: 6 });
+  });
+  it('reports a round larger than the daily allowance and never admits a silent subset', async () => {
+    const { env: base, owner } = await subscriber(5);
+    const env = {
+      ...base,
+      GEO_CLAUDE_ENABLED: 'true',
+      ANTHROPIC_API_KEY: 'synthetic-test-key-not-a-credential',
+      GEO_PRODUCTION_COST_POLICY: JSON.stringify({
+        version: 'synthetic-plan-tests',
+        globalMonthlyUsd: 100,
+        projectMonthlyUsd: 10,
+        globalMonthlyRequests: 1000,
+        projectMonthlyRequests: 100,
+        requestCeilingsUsd: {
+          perplexity_api: 0.1,
+          openai_responses: 0.1,
+          serpapi: 0.01,
+          workers_ai: 0.01,
+          typesafe: 0.01,
+          anthropic_messages: 0.1,
+        },
+      }),
+    };
+    await saveGeoSettings(
+      env,
+      owner.userId,
+      { ...settings, engines: [...settings.engines, 'claude_web_search'] },
+      at,
+    );
+    const allowance = await geoAllowance(env, owner.userId, at);
+    expect(await geoSchedule(env, owner.userId, allowance, at)).toMatchObject({
+      activePrompts: 5,
+      checksPerRound: 20,
+      remainingToday: 15,
+      fit: 'over_daily_limit',
+    });
+    await expect(
+      startGeoRun(env, owner.userId, { requestId: crypto.randomUUID() }, at, 'scheduled'),
+    ).rejects.toThrow('GEO_QUOTA_EXCEEDED');
+    expect((await geoAllowance(env, owner.userId, at)).today).toBe(0);
+    await saveGeoSettings(env, owner.userId, settings, at);
+    expect(
+      (await geoSchedule(env, owner.userId, await geoAllowance(env, owner.userId, at), at)).fit,
+    ).toBe('fits');
+  });
+  it('tells a full schedule apart from checks already used today', async () => {
+    const { env, owner } = await subscriber(5);
+    await saveGeoSettings(env, owner.userId, settings, at);
+    await env.DB.prepare(
+      "INSERT INTO provider_call_reservations(id,idempotency_key,user_id,project_id,provider,usage_date,status,reserved_at) VALUES(?,?,?,?,'perplexity','2026-10-23','succeeded',?)",
+    )
+      .bind(crypto.randomUUID(), crypto.randomUUID(), owner.userId, owner.projectId, at.getTime())
+      .run();
+    const allowance = await geoAllowance(env, owner.userId, at);
+    expect(await geoSchedule(env, owner.userId, allowance, at)).toMatchObject({
+      checksPerRound: 15,
+      pendingToday: 15,
+      remainingToday: 14,
+      fit: 'over_remaining_today',
+    });
+    await expect(
+      startGeoRun(env, owner.userId, { requestId: crypto.randomUUID() }, at, 'scheduled'),
+    ).rejects.toThrow('GEO_QUOTA_EXCEEDED');
+    expect((await geoAllowance(env, owner.userId, at)).today).toBe(1);
+  });
+  it('counts only the pairs a scheduled round still needs after a manual check', async () => {
+    const { env, owner } = await subscriber(5);
+    await saveGeoSettings(env, owner.userId, settings, at);
+    const manual = await startGeoRun(
+      env,
+      owner.userId,
+      { requestId: crypto.randomUUID(), promptIds: owner.promptIds.slice(0, 1) },
+      at,
+    );
+    expect(manual.items).toHaveLength(3);
+    const allowance = await geoAllowance(env, owner.userId, at);
+    expect(await geoSchedule(env, owner.userId, allowance, at)).toMatchObject({
+      checksPerRound: 15,
+      pendingToday: 12,
+      remainingToday: 12,
+      fit: 'fits',
+    });
   });
   it('atomically excludes concurrent different request ids for a pair', async () => {
     const { env, owner } = await subscriber(1);
