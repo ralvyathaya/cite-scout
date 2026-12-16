@@ -112,7 +112,7 @@ export function WorkspaceNotifications({ projectId }: { projectId?: string }) {
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.5, opacity: 0 }}
                 transition={{ type: 'spring', visualDuration: 0.25, bounce: 0.3 }}
-                className="absolute top-1 right-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] leading-none font-semibold text-primary-foreground tabular-nums ring-2 ring-background sm:top-0.5 sm:right-0.5"
+                className="absolute top-1 right-1 text-meta grid h-[1.125rem] min-w-[1.125rem] place-items-center rounded-full bg-primary px-1 leading-none font-semibold text-primary-foreground tabular-nums ring-2 ring-background sm:top-0.5 sm:right-0.5"
               >
                 {unread > 9 ? '9+' : unread}
               </m.span>

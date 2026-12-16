@@ -103,7 +103,7 @@ export function AccountMenu({
           sideOffset={8}
           collisionPadding={12}
           aria-label="Account"
-          className="workspace-theme account-menu z-[70] rounded-xl border bg-popover p-1 text-sm text-popover-foreground shadow-lg data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-bottom-2 motion-reduce:animate-none"
+          className="workspace-theme account-menu z-[70] rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-sm data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-bottom-2 motion-reduce:animate-none"
         >
           <span className="account-menu-handle" aria-hidden="true" />
           <div className="flex items-center gap-3 px-2.5 pt-2 pb-2.5">
