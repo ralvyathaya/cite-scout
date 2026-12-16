@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { LazyMotion, MotionConfig, domAnimation } from 'motion/react';
 import { Navigate, Route, Routes } from 'react-router';
 import { GeoSources } from './Sources';
 import { ExecutiveReport } from './ExecutiveReport';
@@ -22,6 +23,16 @@ import {
 } from './GeoWorkspace';
 
 export default function WorkspaceRoutes({ notFound }: { notFound: ReactNode }) {
+  // Motion stays in this lazy app chunk: `m` components load only the DOM animation features, and
+  // every animation follows the visitor's prefers-reduced-motion setting.
+  return (
+    <LazyMotion features={domAnimation} strict>
+      <MotionConfig reducedMotion="user">{routes(notFound)}</MotionConfig>
+    </LazyMotion>
+  );
+}
+
+function routes(notFound: ReactNode) {
   return (
     <Routes>
       <Route element={<V2Shell />}>
