@@ -91,7 +91,7 @@ test.describe('public visitor', () => {
       'Perplexity',
       'OpenAI Web Search API',
       'Google AI Overviews',
-      'Claude',
+      'Claude (optional)',
     ]);
     await expect(strip.locator('img[src="/engines/claude.svg"]')).toHaveCount(1);
     const preview = page.getByRole('main').getByRole('link', { name: 'Explore the demo' });
@@ -218,8 +218,11 @@ test.describe('public visitor', () => {
     await expect(page.getByRole('status')).toContainText('Setup does not purchase a subscription');
     const body = await page.locator('body').innerText();
     expect(body).not.toMatch(/\$19|most popular|Gemini|AI agent|multi-brand|ChatGPT Search/i);
-    expect(body).toContain('Perplexity · OpenAI Web Search API · Google AI Overviews · Claude');
-    expect(body).toContain('4 AI search engines');
+    expect(body).toContain(
+      'Perplexity · OpenAI Web Search API · Google AI Overviews · Claude (optional)',
+    );
+    expect(body).toContain('3 AI search engines daily, Claude optional');
+    expect(body).not.toContain('4 AI search engines');
     await page.screenshot({
       path: testInfo.outputPath('pricing-plans-annual.png'),
       fullPage: true,

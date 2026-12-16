@@ -88,12 +88,15 @@ describe('package economics release gate', () => {
     const report = evaluatePlanEconomics(input);
     expect(report.searchRequests).toBe(7130);
     expect(report.requiredSearchCapacity).toBe(Math.ceil(7130 * 1.1 * 1.2));
-    const allocated = report.plans
-      .filter((p) => p.interval === 'month')
-      .reduce((sum, p) => sum + p.searchAllocationUsd * input.accounts[p.planId], 0);
-    expect(allocated).toBeCloseTo(150);
+    for (const mix of ['default', 'with_claude'] as const) {
+      const allocated = report.plans
+        .filter((p) => p.interval === 'month' && p.engineMix === mix)
+        .reduce((sum, p) => sum + p.searchAllocationUsd * input.accounts[p.planId], 0);
+      expect(allocated).toBeCloseTo(150);
+    }
     expect(report.ready).toBe(false);
-    expect(report.plans).toHaveLength(6);
+    // 3 plans × 2 cadences × 2 engine mixes.
+    expect(report.plans).toHaveLength(12);
   });
   it('keeps annual usage unchanged and amortizes one annual Dodo charge, not twelve', () => {
     const report = evaluatePlanEconomics(input);
@@ -130,25 +133,57 @@ describe('package economics release gate', () => {
     expect(report.unvalidated).toEqual(['claudePerCheckUsd', 'retryFraction']);
     expect(report.requiredSearchCapacity).toBeNull();
     expect(report.plans.every((p) => p.serviceCostUsd === null && p.viable === null)).toBe(true);
-    expect(report.notViable).toHaveLength(6);
-    expect(report.notViable[0]?.reasons).toEqual([
+    expect(report.notViable).toHaveLength(12);
+    const reasons = (engineMix: string) =>
+      report.notViable.find((p) => p.planId === 'starter' && p.engineMix === engineMix)?.reasons;
+    expect(reasons('default')).toEqual(['Cost not validated: retryFraction.']);
+    expect(reasons('with_claude')).toEqual([
       'Cost not validated: claudePerCheckUsd, retryFraction.',
     ]);
     expect(report.blockers).toContain('Shared search capacity is insufficient.');
   });
-  it('flags every plan whose full four-engine round exceeds its daily checks for the owner', () => {
+  it('prices the default mix while an unvalidated Claude cost stays unknown', () => {
+    const report = evaluatePlanEconomics({
+      ...input,
+      costs: { ...input.costs, claudePerCheckUsd: null },
+    });
+    expect(report.unvalidated).toEqual(['claudePerCheckUsd']);
+    const byMix = (mix: string) => report.plans.filter((p) => p.engineMix === mix);
+    expect(byMix('default').every((p) => p.serviceCostUsd !== null && p.viable !== null)).toBe(
+      true,
+    );
+    expect(byMix('with_claude').every((p) => p.serviceCostUsd === null && p.viable === null)).toBe(
+      true,
+    );
+    expect(report.blockers).toContain('Provider costs are incomplete.');
+    expect(report.ready).toBe(false);
+  });
+  it('fits one default round a day and names the plans a Claude round exceeds', () => {
     const report = evaluatePlanEconomics(input);
-    const monthly = report.plans.filter((p) => p.interval === 'month');
-    expect(monthly.map((p) => [p.planId, p.checksPerRound, p.dailyChecks])).toEqual([
+    const monthly = (mix: string) =>
+      report.plans.filter((p) => p.interval === 'month' && p.engineMix === mix);
+    expect(monthly('default').map((p) => [p.planId, p.checksPerRound, p.dailyChecks])).toEqual([
+      ['starter', 15, 15],
+      ['growth', 45, 45],
+      ['pro', 90, 90],
+    ]);
+    expect(monthly('default').every((p) => p.fullRoundFitsDaily)).toBe(true);
+    expect(monthly('default')[0]?.engines).toEqual([
+      'perplexity',
+      'openai_web_search',
+      'google_aio',
+    ]);
+    expect(monthly('with_claude').map((p) => [p.planId, p.checksPerRound, p.dailyChecks])).toEqual([
       ['starter', 20, 15],
       ['growth', 60, 45],
       ['pro', 120, 90],
     ]);
-    expect(monthly.every((p) => !p.fullRoundFitsDaily)).toBe(true);
-    expect(monthly.map((p) => p.monthlyChecks)).toEqual([15 * 31, 45 * 31, 90 * 31]);
-    expect(report.ownerDecisions).toEqual([
-      'A full round on every plan engine exceeds the daily checks for: starter, growth, pro. Prices and allowances are unchanged here.',
+    expect(monthly('with_claude').every((p) => !p.fullRoundFitsDaily)).toBe(true);
+    expect(monthly('with_claude').map((p) => p.monthlyChecks)).toEqual([15 * 31, 45 * 31, 90 * 31]);
+    expect(report.claudeOptIn).toEqual([
+      'With Claude opted in, one full round exceeds the daily checks for: starter, growth, pro. The customer is told before saving and can pause prompts or remove engines; the schedule skips a round that does not fit.',
     ]);
+    expect(report.blockers.some((b) => b.startsWith('The default engines'))).toBe(false);
   });
   it('prices the worst engine mix inside the daily checks and adds retries', () => {
     const base = {
@@ -158,13 +193,15 @@ describe('package economics release gate', () => {
       reserveFraction: 0,
       searchPlan: { ...input.searchPlan, monthlyUsd: 0 },
     };
-    const starter = (value: unknown) =>
+    const starter = (value: unknown, engineMix = 'with_claude') =>
       evaluatePlanEconomics(value).plans.find(
-        (p) => p.planId === 'starter' && p.interval === 'month',
+        (p) => p.planId === 'starter' && p.interval === 'month' && p.engineMix === engineMix,
       )?.serviceCostUsd;
-    // Starter: 15 checks a day, at most 5 per engine: 5 Claude + 5 OpenAI + 5 free.
+    // Starter with Claude: 15 checks a day, at most 5 per engine: 5 Claude + 5 OpenAI + 5 free.
     expect(starter(base)).toBeCloseTo((5 * 1 + 5 * 0.5) * 31);
     expect(starter({ ...base, retryFraction: 0.5 })).toBeCloseTo((5 * 1 + 5 * 0.5) * 31 * 1.5);
+    // Default mix: 5 OpenAI + 5 Perplexity (free here) + 5 Google.
+    expect(starter(base, 'default')).toBeCloseTo(5 * 0.5 * 31);
   });
   it('requires measured evidence and the margin target for every cadence', () => {
     const report = evaluatePlanEconomics({

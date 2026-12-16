@@ -15,6 +15,7 @@
     "snap:app": "playwright test --config playwright.visual.config.ts",
     "typecheck": "tsc -b --pretty false",
     "check:v2": "tsx tests/integration/check-v2.ts",
+    "check:migrations": "tsx scripts/migration-rehearsal.ts",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

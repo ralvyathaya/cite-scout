@@ -7,6 +7,8 @@ const report = evaluatePlanEconomics(JSON.parse(await readFile(path, 'utf8')) as
 console.log(JSON.stringify(report, null, 2));
 // Scenario figures, not measured margins. stderr keeps stdout valid JSON.
 for (const plan of report.notViable)
-  console.error(`Not viable: ${plan.planId}/${plan.interval}: ${plan.reasons.join(' ')}`);
-for (const decision of report.ownerDecisions) console.error(`Owner decision: ${decision}`);
+  console.error(
+    `Not viable: ${plan.planId}/${plan.interval}/${plan.engineMix}: ${plan.reasons.join(' ')}`,
+  );
+for (const note of report.claudeOptIn) console.error(`Claude opt-in: ${note}`);
 if (!report.ready) process.exitCode = 1;

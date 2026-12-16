@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { Check, LoaderCircle } from 'lucide-react';
 import { publicPlans, type BillingInterval, type BillingSelection } from '@/shared/plans';
+import { defaultGeoEngines } from '@/shared/geo';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
 import type { PlanBillingStatus } from '@/client/lib/billing-selection';
@@ -95,7 +96,7 @@ export function PricingPlans({
                 {[
                   `${String(plan.promptLimit)} active buyer prompts`,
                   `${String(plan.dailyChecks)} checks per day`,
-                  `${String(plan.engines.length)} AI search engines included`,
+                  `${String(defaultGeoEngines(plan.engines).length)} AI search engines daily, Claude optional`,
                   'One brand workspace',
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-2">
@@ -146,12 +147,13 @@ export function PricingPlans({
           Every plan includes Answers, Sources, Competitors, Diagnoses, Action Playbook and
           comparable follow-up measurements.
         </p>
-        <p>Perplexity · OpenAI Web Search API · Google AI Overviews · Claude</p>
+        <p>Perplexity · OpenAI Web Search API · Google AI Overviews · Claude (optional)</p>
         <p className="text-xs">
           One check = one prompt on one engine. Manual and scheduled checks share the daily
-          allowance; no rollover. Every prompt on every engine may not fit in one day; Settings
-          shows which engines are ready and what a daily round needs. Prices exclude applicable
-          taxes.
+          allowance; no rollover. The default three engines fit every active prompt each day. Adding
+          Claude makes a full round larger than the daily checks, so not every prompt runs on every
+          engine each day; Settings shows what a daily round needs before you save. Prices exclude
+          applicable taxes.
         </p>
         {!onCheckout && !billing?.plansEnabled && (
           <p role="status" className="text-xs">
