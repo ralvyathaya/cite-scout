@@ -43,6 +43,9 @@ test('workspace settings shows MCP tools only when enabled', async ({ page }) =>
   await expect(page.getByRole('link', { name: 'AI tools', exact: true })).toBeVisible();
   await expect(page.getByText('Connected AI tools', { exact: true })).toBeVisible();
   await expect(page.getByText('No tokens yet.', { exact: true })).toBeVisible();
+  const sections = page.getByRole('navigation', { name: 'Settings sections' });
+  await page.setViewportSize({ width: 320, height: 720 });
+  expect(await sections.evaluate((nav) => nav.scrollWidth <= nav.clientWidth)).toBe(true);
 });
 
 test('workspace logo returns to Overview and closes mobile navigation', async ({ page }) => {

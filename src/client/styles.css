@@ -602,6 +602,9 @@ body:has([data-guide-target='/app/playbook']) .workspace-nav-link[href='/app/pla
   text-decoration: none;
 }
 @media (max-width: 639px) {
+  .workspace-tabs a {
+    padding-inline: 0.5rem;
+  }
   .workspace-tabs a,
   .workspace-theme .workspace-text-action {
     min-height: 2.75rem;

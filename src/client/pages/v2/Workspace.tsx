@@ -1506,7 +1506,7 @@ export function V2Settings() {
   return (
     <section className="space-y-4">
       <WorkspaceHeading title="Settings" />
-      <nav aria-label="Settings sections" className="workspace-tabs">
+      <nav aria-label="Settings sections" className="workspace-tabs flex-wrap">
         {tabs.map(([target, label]) => (
           <Link
             key={target}
