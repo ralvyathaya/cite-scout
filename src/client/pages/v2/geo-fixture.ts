@@ -18,6 +18,7 @@ import {
   geoPromptSetSchema,
   geoSurfaces,
   geoCollectorPolicy,
+  defaultGeoEngines,
   type GeoEngine,
   type GeoObservation,
   type GeoRun,
@@ -43,6 +44,7 @@ import {
   type GeoPinMeasurement,
 } from '../../../shared/geo-measurement';
 import type { V2ProjectPayload } from '../../../shared/v2';
+import { publicPlans } from '../../../shared/plans';
 import { z } from 'zod';
 export const fixtureDisposition = (hostname: string, requested: boolean) => ({
   requested,
@@ -73,9 +75,28 @@ export class GeoFixtureWorkspace {
     revision: 1,
   };
   private project: V2ProjectPayload;
+  /**
+   * A new account: no project, no runs and unconfigured settings with the three default engines.
+   * Browser tests save the project with `adopt` after the onboarding request.
+   */
+  static blank(at = new Date()) {
+    const workspace = new GeoFixtureWorkspace(at, false, false);
+    workspace.project = { ...workspace.project, project: null, enrolled: false };
+    workspace.settings = {
+      ...workspace.settings,
+      engines: defaultGeoEngines(publicPlans[0].engines),
+      configured: false,
+    };
+    return workspace;
+  }
+  adopt(project: NonNullable<V2ProjectPayload['project']>) {
+    this.project = { ...this.project, project: structuredClone(project), enrolled: true };
+    this.settings = { ...this.settings, projectId: project.id };
+  }
   constructor(
     private at = new Date(),
     private claude = false,
+    seeded = true,
   ) {
     if (claude)
       this.settings.engines = ['perplexity', 'claude_web_search', 'google_aio', 'bing_copilot'];
@@ -115,7 +136,7 @@ export class GeoFixtureWorkspace {
         monthlyResetAt: new Date(at.getTime() + 30 * DAY).toISOString(),
       },
     };
-    this.seed();
+    if (seeded) this.seed();
   }
   private seed() {
     for (const days of [3, 1]) this.collect(new Date(this.at.getTime() - days * DAY), false);
@@ -624,6 +645,7 @@ export class GeoFixtureWorkspace {
         this.settings = {
           ...this.settings,
           ...geoSettingsSchema.parse(body),
+          configured: true,
           revision: this.settings.revision + 1,
         };
       return this.settings;
@@ -692,9 +714,11 @@ export class GeoFixtureWorkspace {
         ids = new Set(observations.map((row) => row.id)),
         rows = this.metricRows().filter((row) => ids.has(row.id));
       this.freeze(await dailySamples(rows, 'trend'));
-      const samples = Array.from(this.samples.values()).filter(
-        (sample) => sample.series === 'trend' && ids.has(sample.observationId),
-      );
+      // Each sample names its engine, as the server's trends response does.
+      const engineOf = new Map(observations.map((row) => [row.id, row.engine]));
+      const samples = Array.from(this.samples.values())
+        .filter((sample) => sample.series === 'trend' && ids.has(sample.observationId))
+        .map((sample) => ({ ...sample, engine: engineOf.get(sample.observationId) }));
       return {
         version: geoMeasurementVersion,
         asOf: this.at.toISOString(),
