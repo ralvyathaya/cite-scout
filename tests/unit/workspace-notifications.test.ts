@@ -128,6 +128,16 @@ describe('deriveNotifications', () => {
     expect(paused).toMatchObject({ id: 'paused:4', badge: 'Paused', date: null });
   });
 
+  it('ignores responses that lack the expected fields', () => {
+    expect(
+      deriveNotifications({
+        history: {} as GeoRunHistory,
+        allowance: {} as GeoAllowance,
+        settings: {} as GeoSettings,
+      }),
+    ).toEqual([]);
+  });
+
   it('puts current conditions before events', () => {
     const items = deriveNotifications({
       history: { runs: [run('a', 'completed', '2026-12-15T09:00:00Z')], dailyOutcomes: [] },

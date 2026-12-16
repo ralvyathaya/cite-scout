@@ -88,7 +88,7 @@ function quotaNotification(
   limit: number,
   now: Date,
 ): WorkspaceNotification | null {
-  if (limit <= 0 || used < limit * QUOTA_WARNING_SHARE) return null;
+  if (!Number.isFinite(used) || !(limit > 0) || used < limit * QUOTA_WARNING_SHARE) return null;
   const full = used >= limit;
   const when = period === 'day' ? 'today' : 'this month';
   const stamp = now.toISOString().slice(0, period === 'day' ? 10 : 7);
@@ -122,16 +122,19 @@ export function deriveNotifications({
       tone: 'neutral',
       badge: 'Paused',
     });
-  if (allowance && allowance.reason !== 'PAID_ACCESS_REQUIRED') {
+  // Older or partial responses can lack fields; a missing one means "no notice", never a crash.
+  if (allowance?.limits && allowance.reason !== 'PAID_ACCESS_REQUIRED') {
     const day = quotaNotification('day', allowance.today, allowance.limits.projectDaily, now);
     const month = quotaNotification('month', allowance.month, allowance.limits.projectMonthly, now);
     // The monthly notice wins when both apply: it is the one that lasts.
     const quota = month ?? day;
     if (quota) conditions.push(quota);
   }
+  const runs = Array.isArray(history?.runs) ? history.runs : [];
+  const outcomes = Array.isArray(history?.dailyOutcomes) ? history.dailyOutcomes : [];
   const events = [
-    ...(history?.runs ?? []).map(runNotification),
-    ...(history?.dailyOutcomes ?? [])
+    ...runs.map(runNotification),
+    ...outcomes
       .filter((outcome) => outcome.status === 'skipped')
       .map((outcome): WorkspaceNotification => {
         const reason = scheduledCheckReason(outcome.reason);

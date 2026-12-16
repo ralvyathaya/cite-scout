@@ -59,8 +59,9 @@ export function WorkspaceNotifications({ projectId }: { projectId?: string }) {
   const [view, setView] = useState<'all' | 'unread'>('all');
   const [state, setState] = useState(() => (projectId ? readNotificationState(projectId) : empty));
   // Loaded with the shell so the bell can show unread items before it is opened.
-  const history = useResource<GeoRunHistory>(projectId ? '/geo/runs' : null, (data) =>
-    data.runs.some((run) => run.completedAt === null),
+  const history = useResource<GeoRunHistory>(
+    projectId ? '/geo/runs' : null,
+    (data) => Array.isArray(data.runs) && data.runs.some((run) => run.completedAt === null),
   );
   const allowance = useResource<GeoAllowance>(projectId ? '/geo/allowance' : null);
   const settings = useResource<GeoSettings>(projectId ? '/geo/settings' : null);
