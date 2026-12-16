@@ -78,6 +78,7 @@ import { downloadTrendReport, type TrendSample } from '../../lib/trend-report';
 import { reportActions, summarizeVisibility } from '../../lib/executive-report';
 import type { Billing, WorkspaceContext } from './Workspace';
 import {
+  geoRoundFit,
   geoSurfaces,
   type GeoAllowance,
   type GeoEngine,
@@ -545,6 +546,29 @@ export function GeoMonitor({
   );
   const promptCount = promptIds?.length ?? active.length;
   const noPrompts = !promptCount;
+  // One check = one prompt on one engine; the server admits the whole check or none of it.
+  const checksNeeded = promptCount * scopeEngines.length;
+  const dailyLimit = allowance.data?.limits.projectDaily ?? 0;
+  const leftToday = Math.max(0, dailyLimit - (allowance.data?.today ?? 0));
+  const checkFit = allowance.data
+    ? geoRoundFit(checksNeeded, checksNeeded, dailyLimit, allowance.data.today)
+    : 'fits';
+  const checkNeed = `${String(promptCount)} ${promptCount === 1 ? 'prompt' : 'prompts'} × ${engineCount} = ${String(checksNeeded)} ${checksNeeded === 1 ? 'check' : 'checks'}`;
+  const schedule = allowance.data?.schedule;
+  const scheduleWarning =
+    settings.data?.dailyEnabled && schedule && schedule.checksPerRound > 0
+      ? schedule.fit === 'over_daily_limit'
+        ? `Daily schedule needs ${String(schedule.checksPerRound)} checks per round (${String(schedule.activePrompts)} prompts × ${String(schedule.engines.length)} engines), but your plan allows ${String(dailyLimit)} per day. Scheduled checks are skipped until you pause prompts or remove engines.`
+        : schedule.fit === 'over_remaining_today'
+          ? `Today’s scheduled round still needs ${String(schedule.pendingToday)} checks and ${String(schedule.remainingToday)} are left today. It is skipped today and tries again after the UTC reset.`
+          : null
+      : null;
+  const quotaReason =
+    checkFit === 'over_daily_limit'
+      ? `This check needs ${checkNeed}. Your plan allows ${String(dailyLimit)} per day. Choose fewer prompts or engines.`
+      : checkFit === 'over_remaining_today'
+        ? `This check needs ${checkNeed}. ${String(leftToday)} of ${String(dailyLimit)} are left today. Choose fewer prompts or engines, or wait for the UTC reset.`
+        : null;
   const monitoringError = settings.error ?? allowance.error ?? capabilities.error;
   const reason =
     settings.loading || allowance.loading || capabilities.loading
@@ -567,11 +591,12 @@ export function GeoMonitor({
                       ? `${geoSurfaces[unavailable].label} is currently unavailable. Review your selected engines in Settings.`
                       : inactivePrompt
                         ? 'This scope includes an inactive or historical prompt. Choose active prompts for a fresh check.'
-                        : null;
+                        : quotaReason;
+  const quotaBlocked = quotaReason !== null && reason === quotaReason;
   const allowanceBlocked =
     settings.data?.configured && !noPrompts && !overLimit && allowance.data?.enabled === false;
   const planRequired = reason === allowanceReasons.PAID_ACCESS_REQUIRED;
-  const showMonitorStatus = reason !== null || !headerActions;
+  const showMonitorStatus = reason !== null || !headerActions || scheduleWarning !== null;
   const supportRequired = allowanceBlocked && supportReasons.has(allowance.data?.reason ?? '');
   const promptBlocked =
     settings.data?.configured &&
@@ -636,6 +661,19 @@ export function GeoMonitor({
             <span className="font-medium text-foreground">Checks used</span> ·{' '}
             {allowance.data.today} / {allowance.data.limits.projectDaily} today ·{' '}
             {allowance.data.month} / {allowance.data.limits.projectMonthly} this month
+          </p>
+        )}
+        {allowance.data && scopeEngines.length > 0 && (
+          <p className={small}>
+            <span className="font-medium text-foreground">This check</span> · {checkNeed} ·{' '}
+            {leftToday} left today
+          </p>
+        )}
+        {schedule && settings.data?.dailyEnabled && (
+          <p className={small}>
+            <span className="font-medium text-foreground">Daily round</span> ·{' '}
+            {schedule.checksPerRound} checks ({schedule.activePrompts} prompts ×{' '}
+            {schedule.engines.length} engines) · plan allows {dailyLimit} per day
           </p>
         )}
         <p className={small}>
@@ -765,6 +803,7 @@ export function GeoMonitor({
   const start = (
     <Button
       disabled={mutation.busy || Boolean(reason)}
+      title={data.plan && !reason ? `Uses ${checkNeed}` : undefined}
       aria-describedby={!activation && showMonitorStatus ? 'geo-monitor-status' : undefined}
       onClick={() =>
         void mutation.run(async () => {
@@ -788,11 +827,13 @@ export function GeoMonitor({
   );
   const recovery = planRequired
     ? { to: '/app/billing', label: 'View plans' }
-    : allowanceBlocked
-      ? { to: '/app/billing', label: 'Review monitoring usage' }
-      : promptBlocked
-        ? { to: '/app/questions', label: 'Review prompts' }
-        : { to: '/app/settings#monitoring', label: 'Review monitoring settings' };
+    : quotaBlocked
+      ? { to: '/app/questions', label: 'Pause prompts' }
+      : allowanceBlocked
+        ? { to: '/app/billing', label: 'Review monitoring usage' }
+        : promptBlocked
+          ? { to: '/app/questions', label: 'Review prompts' }
+          : { to: '/app/settings#monitoring', label: 'Review monitoring settings' };
   const recoveryLink = (primary: boolean) =>
     supportRequired ? (
       <FeedbackButton className="h-auto justify-start p-0 text-sm font-medium text-primary underline-offset-4 hover:underline">
@@ -805,6 +846,15 @@ export function GeoMonitor({
           <ArrowRight className="size-4" aria-hidden="true" />
         </Link>
       </Button>
+    ) : quotaBlocked ? (
+      <span className="flex flex-wrap gap-x-4 gap-y-1">
+        <Link to={recovery.to} className="workspace-text-action text-xs">
+          {recovery.label} <ArrowRight className="size-3.5" aria-hidden />
+        </Link>
+        <Link to="/app/settings#monitoring" className="workspace-text-action text-xs">
+          Remove engines <ArrowRight className="size-3.5" aria-hidden />
+        </Link>
+      </span>
     ) : (
       <Link to={recovery.to} className="workspace-text-action text-xs">
         {recovery.label} <ArrowRight className="size-3.5" aria-hidden />
@@ -928,14 +978,20 @@ export function GeoMonitor({
           <div className="min-w-0 flex-1 basis-72">
             <p id="geo-monitor-status" className={small}>
               {!reason &&
+                !data.plan &&
                 `${String(promptCount)} active ${promptCount === 1 ? 'prompt' : 'prompts'} · `}
               {reason ??
                 (data.plan
-                  ? `${engineCount} · one check per prompt and engine per UTC day`
+                  ? `This check uses ${checkNeed} · ${String(leftToday)} of ${String(dailyLimit)} left today`
                   : compact
                     ? `${engineCount} · 5 min cooldown per prompt and engine`
                     : `Fresh check · ${engineCount} selected · five-minute prompt/engine cooldown`)}
             </p>
+            {scheduleWarning && (
+              <p role="status" className="mt-1 text-xs text-warning">
+                {scheduleWarning}
+              </p>
+            )}
             {reason &&
               !planRequired &&
               !monitoringError &&
@@ -4199,9 +4255,7 @@ function GeoActionDetailPage({
               <section className="space-y-4">
                 <div className="space-y-1">
                   <h3 className="text-sm font-semibold">Why it matters</h3>
-                  <p className="text-sm text-muted-foreground">
-                    {actionSummary(action.reason)}
-                  </p>
+                  <p className="text-sm text-muted-foreground">{actionSummary(action.reason)}</p>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
@@ -5121,6 +5175,18 @@ export function GeoBilling() {
                 <p className={`mt-4 ${small}`}>
                   Daily and calendar-month limits reset at midnight UTC.
                 </p>
+                {allowance.data.schedule && allowance.data.schedule.checksPerRound > 0 && (
+                  <p className={`mt-2 ${small}`}>
+                    Daily round: {allowance.data.schedule.activePrompts} prompts ×{' '}
+                    {allowance.data.schedule.engines.length} engines ={' '}
+                    {allowance.data.schedule.checksPerRound} checks ·{' '}
+                    {allowance.data.schedule.fit === 'over_daily_limit'
+                      ? `larger than your ${String(allowance.data.limits.projectDaily)} daily checks, so scheduled checks are skipped`
+                      : allowance.data.schedule.fit === 'over_remaining_today'
+                        ? `${String(allowance.data.schedule.pendingToday)} still needed, ${String(allowance.data.schedule.remainingToday)} left today`
+                        : 'fits your daily checks'}
+                  </p>
+                )}
                 <WorkspaceModal
                   title="Usage details"
                   trigger={
@@ -5214,6 +5280,9 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
   const plan = workspace.plan;
   const settings = useResource<GeoSettings>('/geo/settings');
   const capabilities = useResource<GeoCapabilities>('/geo/capabilities');
+  const allowance = useResource<GeoAllowance>(
+    !summary && workspace.project && plan ? '/geo/allowance' : null,
+  );
   const mutation = useMutation();
   const [draft, setDraft] = useState<GeoSettingsInput | null>(null);
   const stored = settings.data;
@@ -5314,6 +5383,20 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
   const outsidePlan =
     !workspace.internalTestAccess &&
     value.engines.some((engine) => Boolean(plan && !plan.engines.includes(engine)));
+  // Same count the server uses for /geo/allowance schedule: active prompts × selected engines.
+  const activePrompts =
+    workspace.project?.questions.filter((q) => q.enabled && !q.archivedAt).length ?? 0;
+  const roundChecks = activePrompts * value.engines.length;
+  const dailyLimit = allowance.data?.limits.projectDaily;
+  const roundNeed =
+    plan && dailyLimit !== undefined && value.engines.length > 0
+      ? `Daily round: ${String(activePrompts)} active prompts × ${String(value.engines.length)} engines = ${String(roundChecks)} checks. Your plan allows ${String(dailyLimit)} per day; manual and scheduled checks share it.`
+      : null;
+  const roundTooLarge =
+    roundNeed !== null &&
+    value.dailyEnabled &&
+    dailyLimit !== undefined &&
+    geoRoundFit(roundChecks, roundChecks, dailyLimit, 0) === 'over_daily_limit';
   const canSave = Boolean(draft) || !stored.configured;
   const blocked =
     !capabilities.data ||
@@ -5375,6 +5458,19 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
           <fieldset className="min-w-0 space-y-2">
             <legend className="text-sm font-medium text-foreground">AI answer engines</legend>
             <p className={small}>{value.engines.length} of 4 engine slots selected.</p>
+            {roundNeed && <p className={small}>{roundNeed}</p>}
+            {roundTooLarge && (
+              <p
+                role="status"
+                className="rounded-md border border-warning-border bg-warning-bg p-3 text-sm text-warning"
+              >
+                This round is larger than your daily allowance, so daily monitoring skips it. Pause
+                prompts or remove engines to fit {dailyLimit} checks.{' '}
+                <Link className="underline" to="/app/questions">
+                  Review prompts
+                </Link>
+              </p>
+            )}
             <div className="grid border-t md:grid-cols-2 md:gap-x-6">
               {engines.map((engine) => {
                 const capability = capabilities.data?.engines[engine];
@@ -5409,11 +5505,13 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
                         {geoSurfaces[engine].label}
                       </span>
                       <span className={`block ${small}`}>
-                        {capability?.available
-                          ? outsidePlan
-                            ? 'Outside your current plan'
-                            : 'Available for monitoring'
-                          : 'Currently unavailable'}
+                        {outsidePlan
+                          ? 'Outside your current plan'
+                          : capability?.available
+                            ? 'Available for monitoring'
+                            : plan
+                              ? 'In your plan · Currently unavailable'
+                              : 'Currently unavailable'}
                       </span>
                     </span>
                   </label>
