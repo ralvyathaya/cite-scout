@@ -11,6 +11,7 @@ import {
   Menu,
   PanelLeft,
   FileText,
+  ScrollText,
   ChartNoAxesCombined,
   LogOut,
   ChevronDown,
@@ -49,6 +50,8 @@ import { highlight } from '../../lib/highlight';
 import { ApiError, api, emitEvent, useInspection, useResource } from './api';
 import { fixtureMode, leaveFixture } from './geo-fixture-mode';
 import { GeoSettingsPanel } from './GeoWorkspace';
+import { WorkspaceModal } from './WorkspaceControls';
+import { isPlaybookListState } from './playbook-navigation';
 import { PromptWorkspace } from './Prompts';
 import {
   subscriptionLabel,
@@ -58,7 +61,8 @@ import {
 import { SourceIcon } from '../../components/SourceIdentity';
 import { WorkspaceBreadcrumb } from './WorkspaceBreadcrumb';
 import { WorkspaceSearch, WorkspaceNotifications } from './WorkspaceTools';
-import { WorkspaceGuide, WorkspaceGuideSlot } from './WorkspaceGuide';
+import { WorkspaceGuide, WorkspaceGuideTrigger } from './WorkspaceGuide';
+import { answerQuery } from '../../lib/answer-navigation';
 import { usesLegacyMonitoring } from '../../lib/monitoring-activity';
 import { notify } from '../../lib/notify';
 import { usePublicConfig } from '../../lib/public-config';
@@ -121,7 +125,14 @@ function useAction(reload?: () => Promise<void>) {
       setBusy(false);
     }
   }
-  return { busy, error, run };
+  return {
+    busy,
+    error,
+    run,
+    clearError: () => {
+      setError(null);
+    },
+  };
 }
 export function V2Shell() {
   const fixture = fixtureMode();
@@ -155,7 +166,9 @@ export function V2Shell() {
       // The sidebar remains configurable for this session.
     }
   }
-  const { pathname, search, hash } = useLocation();
+  const location = useLocation();
+  const { pathname, search, hash } = location;
+  const fromPlaybookList = isPlaybookListState(location.state);
   const navigationType = useNavigationType();
   const main = useRef<HTMLElement>(null);
   const previousPath = useRef(pathname);
@@ -170,6 +183,7 @@ export function V2Shell() {
     { label: 'Diagnoses', path: '/app/diagnoses', Icon: ScanSearch },
     { label: 'Action Playbook', path: '/app/playbook', Icon: ListChecks },
   ];
+  const reportsLink = { label: 'Reports', path: '/app/report', Icon: ScrollText };
   const accountLinks = [
     { label: 'Settings', path: '/app/settings', Icon: Settings },
     { label: 'Billing & usage', path: '/app/billing', Icon: CreditCard },
@@ -177,6 +191,7 @@ export function V2Shell() {
   const email = account.data?.user?.email;
   const project = resource.data?.project;
   const plan = resource.data?.plan;
+  const canOpenReports = Boolean(project && plan?.id !== 'legacy_perplexity');
   const usage = resource.data?.usage;
   const monthlyPercent =
     usage && usage.monthlyLimit > 0 ? Math.round((100 * usage.month) / usage.monthlyLimit) : null;
@@ -201,6 +216,7 @@ export function V2Shell() {
   useEffect(() => {
     if (previousPath.current === pathname) return;
     previousPath.current = pathname;
+    if (pathname.startsWith('/app/playbook/') && fromPlaybookList) return;
     if (!hash) {
       if (navigationType !== NavigationType.Pop) {
         window.scrollTo({ top: 0, behavior: 'instant' });
@@ -208,7 +224,7 @@ export function V2Shell() {
       }
       main.current?.focus({ preventScroll: true });
     }
-  }, [pathname, hash, navigationType]);
+  }, [pathname, hash, navigationType, fromPlaybookList]);
   const signOut = (inline = false) =>
     action.run(
       async () => {
@@ -304,7 +320,11 @@ export function V2Shell() {
     return (
       <Link
         key={path}
-        to={path}
+        to={
+          path === reportsLink.path && pathname === '/app/overview'
+            ? { pathname: path, search: answerQuery(params) }
+            : path
+        }
         onClick={() => {
           setMobileOpen(false);
         }}
@@ -357,7 +377,7 @@ export function V2Shell() {
         className="workspace-sidebar-project flex min-h-12 shrink-0 items-center gap-2.5 rounded-md border border-transparent px-2.5 py-1.5 transition-colors hover:border-border hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <BrandAvatar
-          neutral
+          entityId={project?.id}
           name={project?.brandName ?? 'CiteScout'}
           domain={project?.canonicalDomain ?? 'cite-scout.com'}
         />
@@ -377,6 +397,7 @@ export function V2Shell() {
       >
         <div className="grid gap-1">
           {workspaceLinks.slice(0, 6).map((item) => renderNavLink(item, 'lg:min-h-9'))}
+          {canOpenReports && renderNavLink(reportsLink, 'lg:min-h-9')}
           <p className="workspace-nav-group-label text-meta mt-4 px-2.5 pb-1 text-muted-foreground">
             Opportunities
           </p>
@@ -485,8 +506,13 @@ export function V2Shell() {
             <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-2">
               <WorkspaceSearch
                 project={project}
-                destinations={[...workspaceLinks, ...accountLinks]}
+                destinations={[
+                  ...workspaceLinks,
+                  ...(canOpenReports ? [reportsLink] : []),
+                  ...accountLinks,
+                ]}
               />
+              <WorkspaceGuideTrigger />
               <WorkspaceNotifications hasProject={Boolean(project)} />
               <FeedbackButton
                 support
@@ -576,8 +602,6 @@ export function V2Shell() {
                 />
               )}
             </main>
-            <WorkspaceGuideSlot slot="panel" />
-            <WorkspaceGuideSlot slot="launcher" />
           </div>
         </div>
       </div>
@@ -1482,7 +1506,7 @@ export function V2Settings() {
   return (
     <section className="space-y-4">
       <WorkspaceHeading title="Settings" />
-      <nav aria-label="Settings sections" className="workspace-tabs">
+      <nav aria-label="Settings sections" className="workspace-tabs flex-wrap">
         {tabs.map(([target, label]) => (
           <Link
             key={target}
@@ -1494,12 +1518,12 @@ export function V2Settings() {
           </Link>
         ))}
       </nav>
-      <Failure error={action.error ?? billing.error} />
+      <Failure error={(activeTab === '#account' ? action.error : null) ?? billing.error} />
       {(showBrand || showMonitoring) && (
         <div
           className={
             showBrand
-              ? 'grid items-start gap-4 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]'
+              ? 'grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'
               : undefined
           }
         >
@@ -1513,119 +1537,131 @@ export function V2Settings() {
                 <h2 id="brand-settings-title" className="text-section-title text-foreground">
                   Workspace identity
                 </h2>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={action.busy}
-                  onClick={() => {
+                <WorkspaceModal
+                  title="Edit brand and competitors"
+                  open={identity !== null}
+                  onOpenChange={(open) => {
+                    if (action.busy) return;
+                    action.clearError();
                     setIdentity(
-                      identity
-                        ? null
-                        : {
+                      open
+                        ? {
                             value: {
                               brandName: project.brandName,
                               canonicalDomain: project.canonicalDomain,
                               competitors: project.competitors,
                             },
                             version: project.contextVersion,
-                          },
+                          }
+                        : null,
                     );
                   }}
+                  trigger={
+                    <Button variant="outline" size="sm">
+                      Edit brand and competitors
+                    </Button>
+                  }
                 >
-                  {identity ? 'Cancel' : 'Edit brand and competitors'}
-                </Button>
-              </div>
-              {identity ? (
-                <form
-                  aria-label="Brand configuration"
-                  className="space-y-4"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    if (locked || action.busy) return;
-                    void action.run(async () => {
-                      await api(
-                        '/project',
-                        { ...identity.value, expectedContextVersion: identity.version },
-                        'PATCH',
-                      );
-                      setIdentity(null);
-                      notify('success', 'Workspace settings saved');
-                    });
-                  }}
-                >
-                  <IdentityFields
-                    value={identity.value}
-                    set={(value) => {
-                      setIdentity({ ...identity, value });
-                    }}
-                    disabled={locked || action.busy}
-                  />
-                  <p className="text-meta text-muted-foreground">
-                    Brand changes start a new baseline for future checks.
-                  </p>
-                  {locked ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={action.busy}
-                      onClick={() => void action.run(() => api('/trial/cancel', {}))}
+                  {identity && (
+                    <form
+                      aria-label="Brand configuration"
+                      className="space-y-4"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        if (locked || action.busy) return;
+                        void action.run(async () => {
+                          await api(
+                            '/project',
+                            { ...identity.value, expectedContextVersion: identity.version },
+                            'PATCH',
+                          );
+                          setIdentity(null);
+                          notify('success', 'Workspace settings saved');
+                        });
+                      }}
                     >
-                      Stop trial to change configuration
-                    </Button>
-                  ) : (
-                    <Button type="submit" disabled={action.busy}>
-                      Save configuration
-                    </Button>
-                  )}
-                </form>
-              ) : (
-                <>
-                  <dl className="grid gap-3 sm:grid-cols-2">
-                    {[
-                      ['Company name', project.brandName],
-                      ['Company domain', project.canonicalDomain],
-                    ].map(([label, value]) => (
-                      <div className="min-w-0" key={label}>
-                        <dt className="text-meta text-muted-foreground">{label}</dt>
-                        <dd className="mt-1 break-words text-body font-medium text-foreground">
-                          {value}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                  <div className="space-y-2 border-t pt-3">
-                    <h3 className="text-meta text-muted-foreground">Competitors</h3>
-                    {project.competitors.length > 0 ? (
-                      <ul className="divide-y">
-                        {project.competitors.map((competitor) => (
-                          <li
-                            key={competitor.id}
-                            className="flex min-w-0 items-center gap-2.5 py-2"
+                      <IdentityFields
+                        value={identity.value}
+                        set={(value) => {
+                          setIdentity({ ...identity, value });
+                        }}
+                        disabled={locked || action.busy}
+                      />
+                      <p className="text-sm text-muted-foreground">
+                        Brand changes start a new baseline for future checks.
+                      </p>
+                      <Failure error={action.error} />
+                      <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={action.busy}
+                          onClick={() => {
+                            setIdentity(null);
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                        {locked ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={action.busy}
+                            onClick={() => void action.run(() => api('/trial/cancel', {}))}
                           >
-                            <BrandAvatar
-                              name={competitor.name}
-                              domain={competitor.canonicalDomain}
-                            />
-                            <div className="min-w-0">
-                              <p className="break-words text-sm font-medium">{competitor.name}</p>
-                              {competitor.canonicalDomain && (
-                                <p className="break-words text-meta text-muted-foreground">
-                                  {competitor.canonicalDomain}
-                                </p>
-                              )}
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="text-body text-text-secondary">No competitors added</p>
-                    )}
-                  </div>
-                </>
-              )}
+                            Stop trial to change configuration
+                          </Button>
+                        ) : (
+                          <Button type="submit" disabled={action.busy}>
+                            {action.busy ? 'Saving…' : 'Save configuration'}
+                          </Button>
+                        )}
+                      </div>
+                    </form>
+                  )}
+                </WorkspaceModal>
+              </div>
+              <div className="flex min-w-0 items-center gap-3">
+                <BrandAvatar
+                  name={project.brandName}
+                  domain={project.canonicalDomain}
+                  entityId={project.id}
+                />
+                <div className="min-w-0">
+                  <p className="break-words text-sm font-semibold">{project.brandName}</p>
+                  <p className="break-words text-sm text-muted-foreground">
+                    {project.canonicalDomain}
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-1 border-t pt-3">
+                <h3 className="text-sm font-semibold">Competitors</h3>
+                {project.competitors.length > 0 ? (
+                  <ul className="divide-y">
+                    {project.competitors.map((competitor) => (
+                      <li key={competitor.id} className="flex min-w-0 items-center gap-3 py-2">
+                        <BrandAvatar
+                          name={competitor.name}
+                          domain={competitor.canonicalDomain}
+                          entityId={competitor.id}
+                        />
+                        <div className="min-w-0">
+                          <p className="break-words text-sm font-medium">{competitor.name}</p>
+                          {competitor.canonicalDomain && (
+                            <p className="break-words text-xs text-muted-foreground">
+                              {competitor.canonicalDomain}
+                            </p>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted-foreground">No competitors added</p>
+                )}
+              </div>
               {locked && (
-                <p className="text-meta text-muted-foreground">
+                <p className="text-sm text-muted-foreground">
                   Brand changes are locked during the trial.
                 </p>
               )}

@@ -10,9 +10,13 @@ test('supporting answers return to the originating action', async ({ page }) => 
   await page.getByText('Supporting answers', { exact: true }).click();
   await page.getByRole('link', { name: 'View original answer and sources' }).first().click();
   const back = page.getByRole('link', { name: 'Back to Action brief' });
-  await expect(back).toHaveAttribute('href', '/app/playbook/fixture-action-1');
+  await expect(back).toHaveAttribute('href', '/app/playbook/fixture-action-1?tab=evidence');
   await back.click();
   await expect(page.getByRole('heading', { name: 'Action brief' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Supporting answers' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
 });
 
 test('daily samples export the selected visibility evidence', async ({ page }) => {
@@ -147,7 +151,7 @@ test('local fixture workspace completes the evidence-action loop without any API
     page.getByText('Fixture workspace — synthetic data · no provider calls'),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Monitor Prompts' })).toBeEnabled();
-  await expect(page.getByText('Prompt sent to provider').first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Review the evidence', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('geo-overview.png'), fullPage: true });
   await page.goto('/app/playbook');
   await expect(page.getByRole('heading', { name: 'Action Playbook', exact: true })).toBeVisible();
@@ -173,12 +177,17 @@ test('local fixture workspace completes the evidence-action loop without any API
       .filter({ visible: true })
       .first(),
   ).toBeVisible();
+  const actionBrief = page.getByRole('dialog', { name: 'Action brief', exact: true });
+  await actionBrief.getByRole('button', { name: 'Close action brief', exact: true }).click();
+  await expect(actionBrief).toBeHidden();
   if ((page.viewportSize()?.width ?? 1440) < 1024) {
-    await page.getByRole('button', { name: 'Open navigation', exact: true }).focus();
-    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).press('Enter');
+    const navigation = page.getByRole('dialog', { name: 'Workspace navigation', exact: true });
+    await expect(navigation).toBeVisible();
+    await navigation.getByRole('link', { name: 'Overview', exact: true }).press('Enter');
+  } else {
+    await page.getByRole('link', { name: 'Overview', exact: true }).press('Enter');
   }
-  await page.getByRole('link', { name: 'Overview', exact: true }).focus();
-  await page.keyboard.press('Enter');
   await expect(page.locator('.recharts-reference-line-line')).toHaveCount(1);
   const comparisons = page.getByRole('button', { name: 'View comparisons', exact: true });
   await comparisons.click();
@@ -194,6 +203,7 @@ test('local fixture workspace completes the evidence-action loop without any API
   await expect(comparisons).toBeFocused();
   await comparisons.click();
   await comparisonDialog.locator('a[href="/app/playbook/fixture-action-1"]').first().click();
+  await page.getByRole('tab', { name: 'Follow-up', exact: true }).click();
   await page.getByRole('button', { name: 'Monitor Prompts', exact: true }).click();
   await expect(page.getByText(/observations saved/).first()).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('geo-action-pin.png'), fullPage: true });
@@ -313,7 +323,15 @@ test('GEO quota and partial run retain original evidence when classification fai
   await expect(page.getByText('6 of 8 observations saved · running')).toBeVisible();
   await page.getByText('Check details', { exact: true }).click();
   await expect(page.getByText('provider_unavailable', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'View full answer & provenance' }).first().click();
+  await page
+    .getByRole('region', { name: 'Inspect a saved answer' })
+    .getByRole('button')
+    .first()
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Answer evidence' })
+    .getByRole('link', { name: 'Open full answer' })
+    .click();
   await expect(page.getByRole('heading', { name: 'Answer details', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Answer analysis', exact: true })).toBeVisible();
   await expect(page.getByText('Analysis unavailable', { exact: true })).toBeVisible();

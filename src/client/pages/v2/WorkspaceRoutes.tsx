@@ -17,7 +17,6 @@ import {
   GeoObservationDetail,
   GeoDiagnoses,
   GeoPlaybook,
-  GeoActionPage,
   GeoCompetitors,
   GeoBilling,
 } from './GeoWorkspace';
@@ -36,8 +35,7 @@ export default function WorkspaceRoutes({ notFound }: { notFound: ReactNode }) {
         <Route path="trends" element={<GeoTrendsPage />} />
         <Route path="observations/:observationId" element={<GeoObservationDetail />} />
         <Route path="diagnoses" element={<GeoDiagnoses />} />
-        <Route path="playbook" element={<GeoPlaybook />} />
-        <Route path="playbook/:actionId" element={<GeoActionPage />} />
+        <Route path="playbook/:actionId?" element={<GeoPlaybook />} />
         <Route path="sources" element={<GeoSources />} />
         <Route path="competitors" element={<GeoCompetitors />} />
         <Route path="prompts" element={<Navigate to="/app/questions" replace />} />

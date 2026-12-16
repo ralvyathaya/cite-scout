@@ -28,3 +28,5 @@ The fox mark comes from the supplied `logo blue.svg`, `logo dark.svg`, and `logo
 - The social preview uses the canonical domain already configured in `index.html`: `https://cite-scout.com`. Update those absolute image URLs if the production domain changes.
 
 The manifest supplies home screen identity. Offline support and a service worker are outside this brand package.
+
+The dashboard uses the symbol from the [official Peec AI wordmark](https://peec.ai/logos/peec-header.svg) and the [official OtterlyAI site icon](https://otterly.ai/) to identify the respective tracked brands. Trademarks remain with their owners.

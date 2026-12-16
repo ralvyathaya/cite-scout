@@ -49,15 +49,21 @@ export class PublicPageError extends Error {
     super(message);
   }
 }
-export async function readPublicPage(
+export async function readPublicResponse(
   target: string,
   domain: string,
-  fetcher: typeof fetch = fetch,
-  resolver: typeof publicDns = publicDns,
+  {
+    accept,
+    signal,
+    fetcher = fetch,
+    resolver = publicDns,
+  }: {
+    accept: string;
+    signal: AbortSignal;
+    fetcher?: typeof fetch;
+    resolver?: typeof publicDns;
+  },
 ) {
-  const signal = AbortSignal.timeout(10_000);
-  let responseUrl: string | null = null;
-  let responseStatus: number | null = null;
   try {
     let url = new URL(target);
     for (let hop = 0; hop <= 3; hop++) {
@@ -92,7 +98,8 @@ export async function readPublicPage(
       const response = await fetcher(url.href, {
         redirect: 'manual',
         signal,
-        headers: { 'User-Agent': 'CiteScout-PageCheck/1.0', Accept: 'text/html' },
+        credentials: 'omit',
+        headers: { 'User-Agent': 'CiteScout-PageCheck/1.0', Accept: accept },
       });
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         await response.body?.cancel();
@@ -101,45 +108,68 @@ export async function readPublicPage(
         url = new URL(location, url);
         continue;
       }
-      const result = { url: url.href, status: response.status, headers: response.headers };
-      responseUrl = result.url;
-      responseStatus = result.status;
-      if (!response.headers.get('content-type')?.includes('text/html')) {
-        await response.body?.cancel();
-        return { ...result, html: null };
-      }
-      const reader = response.body?.getReader();
-      if (!reader) throw new Error('PAGE_EMPTY_BODY');
-      const bytes = new Uint8Array(128 * 1024);
-      let size = 0;
-      try {
-        for (;;) {
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          if (size + chunk.value.length > bytes.length) {
-            await reader.cancel();
-            throw new Error('PAGE_BYTE_LIMIT');
-          }
-          bytes.set(chunk.value, size);
-          size += chunk.value.length;
-        }
-      } finally {
-        reader.releaseLock();
-      }
-      return { ...result, html: new TextDecoder().decode(bytes.subarray(0, size)) };
+      return { url: url.href, response };
     }
     throw new Error('PAGE_REDIRECT_LIMIT');
   } catch (error) {
-    throw new PublicPageError(
-      signal.aborted
-        ? 'PAGE_TIMEOUT'
-        : error instanceof Error && /^[A-Z_]+$/u.test(error.message)
-          ? error.message
-          : 'PAGE_UNAVAILABLE',
-      responseUrl,
-      responseStatus,
-    );
+    throw new PublicPageError(pageErrorCode(signal, error), null, null);
   }
+}
+
+function pageErrorCode(signal: AbortSignal, error: unknown) {
+  return signal.aborted
+    ? 'PAGE_TIMEOUT'
+    : error instanceof Error && /^[A-Z_]+$/u.test(error.message)
+      ? error.message
+      : 'PAGE_UNAVAILABLE';
+}
+
+export async function readPublicPage(
+  target: string,
+  domain: string,
+  fetcher: typeof fetch = fetch,
+  resolver: typeof publicDns = publicDns,
+  signal = AbortSignal.timeout(10_000),
+) {
+  const { url, response } = await readPublicResponse(target, domain, {
+    accept: 'text/html',
+    signal,
+    fetcher,
+    resolver,
+  });
+  const result = { url, status: response.status, headers: response.headers };
+  try {
+    if (!response.headers.get('content-type')?.includes('text/html')) {
+      await response.body?.cancel();
+      return { ...result, html: null };
+    }
+    const bytes = await readPublicBody(response, 128 * 1024);
+    return { ...result, html: new TextDecoder().decode(bytes) };
+  } catch (error) {
+    throw new PublicPageError(pageErrorCode(signal, error), url, response.status);
+  }
+}
+
+export async function readPublicBody(response: Response, limit: number) {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('PAGE_EMPTY_BODY');
+  const bytes = new Uint8Array(limit);
+  let size = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      if (size + chunk.value.length > bytes.length) {
+        await reader.cancel();
+        throw new Error('PAGE_BYTE_LIMIT');
+      }
+      bytes.set(chunk.value, size);
+      size += chunk.value.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return bytes.subarray(0, size);
 }
 
 export function htmlAttributes(tag: string): Record<string, string> {

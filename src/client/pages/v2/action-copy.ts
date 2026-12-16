@@ -1,5 +1,10 @@
 import type { GeoAction } from '../../../shared/geo-actions';
 
+/** Keep the explanation and quoted prompt, omitting the generated checklist IDs. */
+export function actionSummary(reason: string) {
+  return reason.replace(/ Missing checks: [a-z_, ]+\.$/u, '');
+}
+
 export const actionCopy: Partial<
   Record<
     GeoAction['templateId'],

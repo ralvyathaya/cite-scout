@@ -7,6 +7,8 @@ import { normalizeDomain, normalizeText } from '../../domain/normalization';
 import { createAuth } from '../auth';
 import { readJson } from '../http';
 import { consumeRateLimit } from '../rate-limit';
+import { discoverBrandMark, markSecurityHeaders } from '../../integrations/brand-mark';
+import { getConfig } from '../config';
 import { eventStatement } from './events';
 import { cancelTrial, processDueScans, readRun, startScan } from './scans';
 import { geoRoutes } from './geo-routes';
@@ -208,6 +210,64 @@ v2Routes.post('/onboarding/prompts/regenerate', async (c) => {
 v2Routes.get('/project', async (c) =>
   c.json({ data: await projectPayload(c.env, c.get('userId')) }),
 );
+v2Routes.get('/project/marks/:entityId', async (c) => {
+  const userId = c.get('userId');
+  const entityId = c.req.param('entityId');
+  const expectedDomain = c.req.query('domain');
+  const headers = { 'Cache-Control': 'private, no-store', ...markSecurityHeaders() };
+  const missing = () => new Response(null, { status: 404, headers });
+  if (
+    entityId.length > 100 ||
+    (expectedDomain !== undefined && expectedDomain.length > 253) ||
+    getConfig(c.env).EXTERNAL_INTEGRATIONS_ENABLED !== 'true'
+  )
+    return missing();
+
+  // Authorization and the optional historical-domain check always run before cache access.
+  const match = await sql(
+    c.env,
+    `SELECT p.canonical_domain FROM projects p WHERE p.user_id=? AND p.id=?
+    UNION ALL SELECT competitor.canonical_domain FROM competitors competitor
+    JOIN projects p ON p.id=competitor.project_id
+    WHERE p.user_id=? AND competitor.id=? AND competitor.archived_at IS NULL
+    LIMIT 1`,
+    userId,
+    entityId,
+    userId,
+    entityId,
+  ).first<{ canonical_domain: string | null }>();
+  const domain = match?.canonical_domain;
+  if (!domain || (expectedDomain !== undefined && expectedDomain !== domain)) return missing();
+
+  const key = new URL('/__brand-mark-cache/v1/' + encodeURIComponent(domain), c.env.APP_URL);
+  const cache = await caches.open('citescout-brand-marks-v1').catch(() => null);
+  const hit = await cache?.match(key.href).catch(() => undefined);
+  const deliver = (mark: Response | null | undefined) =>
+    mark?.ok
+      ? new Response(mark.body, {
+          headers: { ...headers, 'Content-Type': mark.headers.get('content-type') ?? '' },
+        })
+      : missing();
+  if (hit) return deliver(hit);
+
+  if (!(await consumeRateLimit(c.env.DB, 'brand-mark:' + userId, 12, 60))) return missing();
+  const mark = await discoverBrandMark(domain);
+  if (!cache) return deliver(mark);
+  const cached = new Response(mark?.clone().body ?? null, {
+    status: mark ? 200 : 404,
+    headers: {
+      ...(mark ? { 'Content-Type': mark.headers.get('content-type') ?? '' } : {}),
+      'Cache-Control': mark ? 'public, max-age=604800' : 'public, max-age=21600',
+    },
+  });
+  const save = cache.put(key.href, cached).catch(() => undefined);
+  try {
+    c.executionCtx.waitUntil(save);
+  } catch {
+    await save;
+  }
+  return deliver(mark);
+});
 v2Routes.post('/project', async (c) => {
   const userId = c.get('userId');
   const input = parsed(

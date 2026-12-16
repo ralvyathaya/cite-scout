@@ -38,6 +38,7 @@ export function FeedbackButton({
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
+  const openGuideAfterClose = useRef(false);
   const attempt = useRef<{ payload: string; requestId: string } | null>(null);
   const synthetic = fixtureMode().requested;
 
@@ -73,6 +74,12 @@ export function FeedbackButton({
         if (pending.current) return;
         if (value && submitted) setSubmitted(false);
         setOpen(value);
+      }}
+      onCloseAutoFocus={(event) => {
+        if (!openGuideAfterClose.current || !guide) return;
+        event.preventDefault();
+        openGuideAfterClose.current = false;
+        guide.open();
       }}
       footer={
         submitted ? (
@@ -172,8 +179,8 @@ export function FeedbackButton({
               variant="outline"
               disabled={busy}
               onClick={() => {
+                openGuideAfterClose.current = true;
                 setOpen(false);
-                guide.open();
               }}
             >
               Open getting started guide

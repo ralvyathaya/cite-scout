@@ -43,6 +43,9 @@ test('workspace settings shows MCP tools only when enabled', async ({ page }) =>
   await expect(page.getByRole('link', { name: 'AI tools', exact: true })).toBeVisible();
   await expect(page.getByText('Connected AI tools', { exact: true })).toBeVisible();
   await expect(page.getByText('No tokens yet.', { exact: true })).toBeVisible();
+  const sections = page.getByRole('navigation', { name: 'Settings sections' });
+  await page.setViewportSize({ width: 320, height: 720 });
+  expect(await sections.evaluate((nav) => nav.scrollWidth <= nav.clientWidth)).toBe(true);
 });
 
 test('workspace logo returns to Overview and closes mobile navigation', async ({ page }) => {
@@ -62,7 +65,7 @@ test('workspace logo returns to Overview and closes mobile navigation', async ({
 });
 
 for (const owner of [false, true]) {
-  test(`${owner ? 'owner' : 'customer'} reads playbook tasks and opens technical details without starting monitoring`, async ({
+  test(`${owner ? 'owner' : 'customer'} reviews a scoped task without exposing technical metadata or starting monitoring`, async ({
     page,
   }, testInfo) => {
     const mutations = await customerWorkspace(page, owner);
@@ -74,6 +77,7 @@ for (const owner of [false, true]) {
     await page.route(`**/api/v2/geo/actions/${action.id}`, async (route) => {
       const detail = (await fixture.request(`/geo/actions/${action.id}`)) as GeoActionDetail;
       detail.action.status = 'in_progress';
+      detail.action.notes = 'Customer note: verify current product facts.';
       detail.events = [
         {
           id: 'history-event',
@@ -92,15 +96,16 @@ for (const owner of [false, true]) {
     });
     await page.goto('/app/playbook');
     await expect(page.getByRole('heading', { name: 'Action Playbook', exact: true })).toBeVisible();
-    await expect(page.getByText('Your website', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('External sources', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(/^Your website · /).first()).toBeVisible();
+    await expect(page.getByText(/^External sources · /).first()).toBeVisible();
     await expect(
       page.getByText(/frozen scopes|supporting records|Missing checks:|Priority \d/),
     ).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('customer-playbook.png') });
     await page.locator(`a[href="/app/playbook/${action.id}"]`).first().click();
     await expect(page.getByRole('heading', { name: 'What to produce' })).toBeVisible();
-    await expect(page.getByText('In progress', { exact: true })).toBeVisible();
+    const task = page.getByRole('dialog', { name: 'Action brief' });
+    await expect(task.getByText('In progress', { exact: true })).toBeVisible();
     await expect(
       page.getByText('Check public access and applicable robots/noindex/canonical signals.', {
         exact: true,
@@ -112,32 +117,15 @@ for (const owner of [false, true]) {
         { exact: true },
       ),
     ).toBeVisible();
-    const template = page.getByText(/^Template /);
-    await expect(template).toBeHidden();
-    const taskDetails = page.locator('summary').filter({ hasText: /^Task details$/ });
-    await taskDetails.focus();
-    await page.keyboard.press('Enter');
-    await expect(template).toBeVisible();
+    await expect(task.getByText(/^Template |Missing checks:/)).toHaveCount(0);
+    await task.getByRole('tab', { name: 'Notes' }).click();
+    await expect(task.getByRole('heading', { name: 'Work notes' })).toBeVisible();
     await expect(
-      page.getByText('Check public access and applicable robots/noindex/canonical signals.', {
-        exact: true,
-      }),
+      task.getByText('Customer note: verify current product facts.', { exact: true }),
     ).toBeVisible();
-    await expect(page.getByText(/Missing checks:/)).toBeVisible();
-    await page.keyboard.press('Space');
-    await expect(template).toBeHidden();
-    const history = page.getByRole('heading', { name: 'Work history', exact: true }).locator('..');
-    await expect(
-      history.getByText('Customer note: verify current product facts.', { exact: true }),
-    ).toBeVisible();
-    const rawEvent = history.locator('pre');
-    await expect(rawEvent).toBeHidden();
-    await history.locator('summary').focus();
-    await page.keyboard.press('Enter');
-    await expect(rawEvent).toBeVisible();
-    await expect(rawEvent).toContainText('internal-history-request');
-    await page.keyboard.press('Space');
-    await expect(rawEvent).toBeHidden();
+    await expect(task.locator('pre')).toHaveCount(0);
+    await expect(task.getByText('internal-history-request')).toHaveCount(0);
+    await task.getByRole('tab', { name: 'Summary' }).click();
     await page.screenshot({ path: testInfo.outputPath('customer-task.png') });
     const trigger = page.getByRole('button', { name: 'Plan follow-up work', exact: true });
     await trigger.click();
@@ -235,14 +223,14 @@ test('playbook distinguishes an empty task list from unavailable tasks', async (
     );
   });
   await page.goto('/app/playbook');
-  await expect(page.getByText(/No tasks in this view\./)).toBeVisible();
+  await expect(page.getByText(/^No open tasks\./)).toBeVisible();
   unavailable = true;
   await page.reload();
-  await expect(page.getByRole('alert').filter({ hasText: 'Saved tasks unavailable.' })).toHaveCount(
-    1,
-  );
-  await expect(page.getByText(/Tasks are unavailable right now/)).toBeVisible();
-  await expect(page.getByText(/No tasks in this view\.|0 tasks in this view/)).toHaveCount(0);
+  await expect(page.getByRole('status')).toHaveText('Tasks could not be loaded.');
+  await expect(page.getByText(/^No open tasks\./)).toHaveCount(0);
+  unavailable = false;
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(page.getByText(/^No open tasks\./)).toBeVisible();
   expect(mutations).toEqual([]);
 });
 
@@ -370,7 +358,7 @@ test('workspace and public pages keep consistent local fonts, including portals'
   await expect(form).toHaveCSS('font-family', /Switzer/);
   await form.getByLabel('Company name', { exact: true }).fill('Unsaved company');
   await page
-    .getByRole('region', { name: 'Workspace identity' })
+    .getByRole('dialog', { name: 'Edit brand and competitors' })
     .getByRole('button', { name: 'Cancel' })
     .click();
   await expect(form).toBeHidden();

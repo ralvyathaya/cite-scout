@@ -404,7 +404,7 @@ export function V2Onboarding() {
         projectBody(draft, creation.current.id),
       );
       if (!baseline && created.projectId)
-        saveGuide(created.projectId, { completed: 1, display: 'open' });
+        saveGuide(created.projectId, { completed: 1, display: 'minimized' });
       let next = selectedPlan ? `/app/billing${billingSelectionQuery(params)}` : '/app/overview';
       if (baseline) {
         next = '/app/questions';

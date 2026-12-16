@@ -8,31 +8,36 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import {
-  ArrowRight,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Circle,
-  ListChecks,
-  Maximize2,
-  X,
-} from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Circle, ListChecks, Maximize2, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
 import { Button } from '../../components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '../../components/ui/dialog';
-import { GuideContext, readGuide, saveGuide, type Milestone } from './workspace-guide';
+import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover';
+import {
+  advanceGuide,
+  GuideContext,
+  readGuide,
+  saveGuide,
+  type GuideState,
+  type Milestone,
+} from './workspace-guide';
+import './setup-checklist.css';
 
-const GuideLayout = createContext<{ launcher: ReactNode; panel: ReactNode }>({
-  launcher: null,
-  panel: null,
-});
+const GuideTrigger = createContext<ReactNode>(null);
+const desktopQuery = '(min-width: 768px)';
 
 const steps = [
   'Create your workspace',
   'Set up monitoring',
   'Get your first result',
   'Inspect a saved answer',
+  'Open your first report',
+];
+const nextSteps = [
+  { label: 'Review monitoring options', to: '/app/overview' },
+  { label: 'See first check status', to: '/app/overview' },
+  { label: 'Inspect a saved answer', to: '/app/observations' },
+  { label: 'Open your first report', to: '/app/report' },
 ];
 const tips = [
   {
@@ -52,8 +57,8 @@ const tips = [
   },
 ];
 
-export function WorkspaceGuideSlot({ slot }: { slot: 'launcher' | 'panel' }) {
-  return useContext(GuideLayout)[slot];
+export function WorkspaceGuideTrigger() {
+  return useContext(GuideTrigger);
 }
 
 export function WorkspaceGuide({
@@ -64,50 +69,46 @@ export function WorkspaceGuide({
   children: ReactNode;
 }) {
   const [guide, setGuide] = useState(() => readGuide(projectId));
-  const [mode, setMode] = useState<'closed' | 'panel' | 'full'>('closed');
-  const [wide, setWide] = useState(() => matchMedia('(min-width: 1120px)').matches);
+  const [view, setView] = useState<'closed' | 'checklist' | 'full'>('closed');
+  const [desktop, setDesktop] = useState(() => matchMedia(desktopQuery).matches);
   const [tipIndex, setTipIndex] = useState<number | null>(null);
-  const [activeOn, setActiveOn] = useState('');
-  const latest = useRef<Milestone>(guide?.completed ?? 1);
   const { pathname, key } = useLocation();
   const [lastLocation, setLastLocation] = useState(key);
-  if (lastLocation !== key) {
-    setLastLocation(key);
-    setMode('closed');
-    setTipIndex(null);
-  }
+  const latest = useRef<GuideState>(guide ?? { completed: 1, display: 'minimized' });
   const launcher = useRef<HTMLButtonElement>(null);
-  const minimize = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const tour = useRef<HTMLButtonElement>(null);
   const tipLink = useRef<HTMLAnchorElement>(null);
-  const panelId = useId();
-  const activeMode = activeOn === pathname && guide?.display !== 'dismissed' ? mode : 'closed';
-  const pinned = activeMode === 'panel' && wide;
-  const modal = activeMode === 'full' || (activeMode === 'panel' && !wide);
-  const completed = guide?.completed ?? 1;
+  const id = useId();
   const tip = tipIndex === null ? undefined : tips[tipIndex];
-  const next =
-    completed === 1
-      ? 'Review your monitoring options'
-      : completed === 2
-        ? 'See first check status'
-        : 'Inspect a saved answer';
-  const nextPath = completed === 3 ? '/app/observations' : '/app/overview';
+
+  if (lastLocation !== key) {
+    setLastLocation(key);
+    setView('closed');
+    setTipIndex(null);
+  }
+
+  const showLauncher = guide && guide.display !== 'dismissed';
+  const popoverOpen = Boolean(showLauncher && view === 'checklist' && desktop);
+  const modalOpen = Boolean(
+    showLauncher && (view === 'full' || (view === 'checklist' && !desktop)),
+  );
+  const evidenceCompleted = guide?.completed ?? 1;
+  const reportOpened = guide?.reportOpened ?? false;
+  const completed = evidenceCompleted + Number(reportOpened);
+  const next = completed === steps.length ? undefined : nextSteps[evidenceCompleted - 1];
 
   const advance = useCallback((step: Milestone, offer: boolean) => {
-    latest.current = Math.max(step, latest.current) as Milestone;
+    latest.current = advanceGuide(latest.current, step);
     setGuide((previous) => {
-      if ((!previous && !offer) || (previous && previous.completed >= step)) return previous;
-      return {
-        completed: step,
-        display: step === 4 || previous?.display === 'dismissed' ? 'dismissed' : 'minimized',
-      };
+      if (previous) return advanceGuide(previous, step);
+      return offer ? { ...latest.current, display: 'minimized' } : null;
     });
   }, []);
   useEffect(() => {
-    const breakpoint = matchMedia('(min-width: 1120px)');
+    const breakpoint = matchMedia(desktopQuery);
     const update = () => {
-      setWide(breakpoint.matches);
+      setDesktop(breakpoint.matches);
     };
     breakpoint.addEventListener('change', update);
     return () => {
@@ -119,25 +120,38 @@ export function WorkspaceGuide({
   }, [guide, projectId]);
 
   function open() {
-    setGuide({ completed: latest.current, display: 'minimized' });
-    setActiveOn(pathname);
-    setMode('panel');
+    setGuide({ ...latest.current, display: 'minimized' });
+    setView('checklist');
     setTipIndex(null);
-    if (wide) requestAnimationFrame(() => minimize.current?.focus());
   }
-  function close(dismiss = false, destination?: string) {
-    setMode('closed');
+  function close() {
+    setView('closed');
     setTipIndex(null);
-    if (dismiss) setGuide((state) => state && { ...state, display: 'dismissed' });
+  }
+  function returnFocus() {
+    requestAnimationFrame(() => launcher.current?.focus({ preventScroll: true }));
+  }
+  function minimizeGuide() {
+    close();
+    returnFocus();
+  }
+  function dismissGuide() {
+    close();
+    setGuide((previous) => previous && { ...previous, display: 'dismissed' });
     requestAnimationFrame(() => {
-      if (destination && destination !== pathname) return;
+      document
+        .querySelector<HTMLElement>('.workspace-topbar [aria-label="Help & feedback"]')
+        ?.focus({ preventScroll: true });
+    });
+  }
+  function followLink(destination: string) {
+    close();
+    if (destination !== pathname) return;
+    requestAnimationFrame(() => {
       const main = document.getElementById('main');
-      const target = destination
-        ? (main?.querySelector<HTMLElement>('.workspace-start, [data-trial-status]') ?? main)
-        : dismiss
-          ? main
-          : launcher.current;
-      if (destination) target?.scrollIntoView({ block: 'start' });
+      const target =
+        main?.querySelector<HTMLElement>('.workspace-start, [data-trial-status]') ?? main;
+      target?.scrollIntoView({ block: 'start' });
       target?.focus({ preventScroll: true });
     });
   }
@@ -145,217 +159,239 @@ export function WorkspaceGuide({
     setTipIndex(index);
     requestAnimationFrame(() => tipLink.current?.focus({ preventScroll: true }));
   }
-
   function closeTips() {
     setTipIndex(null);
-    requestAnimationFrame(() => tour.current?.focus());
+    requestAnimationFrame(() => tour.current?.focus({ preventScroll: true }));
+  }
+  function focusHeading(event: Event) {
+    event.preventDefault();
+    requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
   }
 
-  const content = (
-    <>
-      <div className="workspace-guide-header">
-        {modal ? (
-          <DialogTitle>Getting started</DialogTitle>
-        ) : (
-          <h2 className="text-body font-semibold text-foreground">Getting started</h2>
-        )}
-        <div className="ml-auto flex items-center gap-1">
-          <Button
-            ref={minimize}
-            size="icon"
-            variant="ghost"
-            aria-label="Minimize guide"
-            title="Minimize"
-            onClick={() => {
-              close();
-            }}
-          >
-            <ChevronDown aria-hidden />
-          </Button>
-          {pinned && (
+  function renderChecklist(modal: boolean) {
+    return (
+      <>
+        <div className="setup-checklist-header">
+          {modal ? (
+            <DialogTitle ref={heading} tabIndex={-1}>
+              Setup progress
+            </DialogTitle>
+          ) : (
+            <h2 id={id} ref={heading} tabIndex={-1}>
+              Setup progress
+            </h2>
+          )}
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
             <Button
+              type="button"
               size="icon"
               variant="ghost"
-              aria-label="Maximize guide"
-              title="Maximize"
-              onClick={() => {
-                setMode('full');
-              }}
+              aria-label="Minimize guide"
+              title="Minimize guide"
+              onClick={minimizeGuide}
             >
-              <Maximize2 aria-hidden />
+              <ChevronDown aria-hidden />
             </Button>
-          )}
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label="Dismiss guide"
-            title="Hide guide"
-            onClick={() => {
-              close(true);
-            }}
-          >
-            <X aria-hidden />
-          </Button>
-        </div>
-      </div>
-      <div className="min-h-0 overflow-y-auto overscroll-contain p-4">
-        {tip && tipIndex !== null ? (
-          <div className="space-y-3">
-            <p className="text-meta text-muted-foreground" role="status">
-              Tip {tipIndex + 1} of {tips.length}
-            </p>
-            <Link
-              ref={tipLink}
-              to={tip.to}
-              onClick={() => {
-                close(false, tip.to);
-              }}
-              className="font-medium text-primary underline-offset-4 hover:underline"
-            >
-              {tip.title}
-            </Link>
-            <p className="text-body text-text-secondary">{tip.body}</p>
-            <div className="flex flex-wrap items-center justify-end gap-1">
-              <Button variant="ghost" className="mr-auto" onClick={closeTips}>
-                Skip tips
-              </Button>
-              {tipIndex > 0 && (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    showTip(tipIndex - 1);
-                  }}
-                >
-                  Back
-                </Button>
-              )}
+            {!modal && (
               <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label="Maximize guide"
+                title="Maximize guide"
                 onClick={() => {
-                  if (tipIndex < tips.length - 1) showTip(tipIndex + 1);
-                  else closeTips();
+                  setView('full');
                 }}
               >
-                {tipIndex === tips.length - 1 ? 'Done' : 'Next'}
+                <Maximize2 aria-hidden />
               </Button>
-            </div>
+            )}
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              aria-label="Dismiss guide"
+              title="Hide guide"
+              onClick={dismissGuide}
+            >
+              <X aria-hidden />
+            </Button>
           </div>
-        ) : (
-          <>
-            <p className="text-meta text-muted-foreground">{completed} of 4 complete</p>
-            <progress
-              className="workspace-guide-progress my-3 h-1.5 w-full"
-              max={4}
-              value={completed}
-              aria-label="Setup progress"
-            />
-            <ol className="divide-y text-sm">
-              {steps.map((label, index) => {
-                const Icon = index < completed ? Check : Circle;
-                return (
-                  <li
-                    key={label}
-                    className="flex min-h-10 items-center gap-2.5"
-                    aria-current={index === completed ? 'step' : undefined}
-                  >
-                    <Icon
-                      className={
-                        index < completed ? 'size-4 text-primary' : 'size-4 text-muted-foreground'
-                      }
-                      aria-hidden
-                    />
-                    <span>
-                      {label}
-                      {index < completed && <span className="sr-only"> (completed)</span>}
-                    </span>
-                  </li>
-                );
-              })}
-            </ol>
-            <div className="mt-4 flex flex-col items-stretch gap-2">
-              {completed < 4 && (
-                <Button asChild>
-                  <Link
-                    to={nextPath}
+        </div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-4 sm:px-5">
+          {tip && tipIndex !== null ? (
+            <div className="space-y-3">
+              <p className="text-xs text-muted-foreground" role="status">
+                Tip {tipIndex + 1} of {tips.length}
+              </p>
+              <Link
+                ref={tipLink}
+                to={tip.to}
+                onClick={() => {
+                  followLink(tip.to);
+                }}
+                className="font-semibold text-primary underline-offset-4 hover:underline"
+              >
+                {tip.title}
+              </Link>
+              <p className="text-sm leading-relaxed">{tip.body}</p>
+              <div className="flex flex-wrap items-center justify-end gap-1">
+                <Button variant="ghost" className="mr-auto" onClick={closeTips}>
+                  Skip tips
+                </Button>
+                {tipIndex > 0 && (
+                  <Button
+                    variant="outline"
                     onClick={() => {
-                      close(false, nextPath);
+                      showTip(tipIndex - 1);
                     }}
                   >
-                    {next}
-                    <ArrowRight aria-hidden />
-                  </Link>
-                </Button>
-              )}
-              <Button
-                ref={tour}
-                variant="outline"
-                onClick={() => {
-                  showTip(0);
-                }}
-              >
-                Show me around
-              </Button>
-            </div>
-          </>
-        )}
-      </div>
-    </>
-  );
-  return (
-    <GuideContext.Provider value={{ advance, open }}>
-      <GuideLayout.Provider
-        value={{
-          launcher:
-            guide && guide.display !== 'dismissed' && !pinned ? (
-              <div className="workspace-guide-dock">
+                    Back
+                  </Button>
+                )}
                 <Button
-                  ref={launcher}
-                  variant="outline"
-                  aria-expanded={modal}
-                  aria-controls={modal ? panelId : undefined}
-                  onClick={open}
+                  onClick={() => {
+                    if (tipIndex < tips.length - 1) showTip(tipIndex + 1);
+                    else closeTips();
+                  }}
                 >
-                  <ListChecks className="text-primary" aria-hidden /> Getting started
-                  <span className="text-muted-foreground tabular-nums">{completed}/4</span>
-                  <ChevronUp aria-hidden />
+                  {tipIndex === tips.length - 1 ? 'Done' : 'Next'}
                 </Button>
               </div>
-            ) : null,
-          panel: pinned ? (
-            <aside
-              id={panelId}
-              aria-label="Getting started"
-              className="workspace-guide-panel"
-              data-guide-target={tip?.to}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.stopPropagation();
-                  close();
-                }
-              }}
-            >
-              {content}
-            </aside>
-          ) : null,
+            </div>
+          ) : (
+            <>
+              <p className="text-xs text-muted-foreground">
+                {completed} of {steps.length} complete
+              </p>
+              <progress
+                className="setup-checklist-progress"
+                max={steps.length}
+                value={completed}
+                aria-label="Setup steps completed"
+              />
+              <ol className="divide-y text-sm">
+                {steps.map((label, index) => {
+                  const done = index < evidenceCompleted || (index === 4 && reportOpened);
+                  const Icon = done ? Check : Circle;
+                  return (
+                    <li
+                      key={label}
+                      className="flex min-h-10 items-center gap-2.5"
+                      aria-current={next && index === evidenceCompleted ? 'step' : undefined}
+                    >
+                      <Icon
+                        className={done ? 'size-4 text-primary' : 'size-4 text-muted-foreground'}
+                        aria-hidden
+                      />
+                      <span>
+                        {label}
+                        {done && <span className="sr-only"> (completed)</span>}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+              <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                {next && (
+                  <Button asChild>
+                    <Link
+                      to={next.to}
+                      onClick={() => {
+                        followLink(next.to);
+                      }}
+                    >
+                      {next.label}
+                      <ArrowRight aria-hidden />
+                    </Link>
+                  </Button>
+                )}
+                <Button
+                  ref={tour}
+                  variant="ghost"
+                  onClick={() => {
+                    showTip(0);
+                  }}
+                >
+                  Take a quick tour
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      </>
+    );
+  }
+
+  const button = showLauncher ? (
+    <Button
+      ref={launcher}
+      type="button"
+      variant="outline"
+      className="setup-checklist-launcher"
+      aria-label={`Setup progress ${String(completed)}/${String(steps.length)}`}
+      aria-haspopup="dialog"
+      aria-expanded={popoverOpen || modalOpen}
+      onClick={desktop ? undefined : open}
+    >
+      <ListChecks aria-hidden />
+      <span className="hidden md:inline">Setup</span>
+      <span className="tabular-nums">
+        {completed}/{steps.length}
+      </span>
+    </Button>
+  ) : null;
+  const trigger = desktop ? (
+    <Popover
+      open={popoverOpen}
+      onOpenChange={(opened) => {
+        if (opened) open();
+        else close();
+      }}
+    >
+      {button && <PopoverTrigger asChild>{button}</PopoverTrigger>}
+      <PopoverContent
+        className="workspace-theme setup-checklist-popover"
+        align="end"
+        sideOffset={10}
+        collisionPadding={12}
+        aria-labelledby={id}
+        onOpenAutoFocus={focusHeading}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+        }}
+        onEscapeKeyDown={(event) => {
+          event.preventDefault();
+          minimizeGuide();
         }}
       >
-        {children}
-      </GuideLayout.Provider>
+        {renderChecklist(false)}
+      </PopoverContent>
+    </Popover>
+  ) : (
+    button
+  );
+
+  return (
+    <GuideContext.Provider value={{ advance, open }}>
+      <GuideTrigger.Provider value={trigger}>{children}</GuideTrigger.Provider>
       <Dialog
-        open={modal}
-        onOpenChange={(value) => {
-          if (!value) close();
+        open={modalOpen}
+        onOpenChange={(opened) => {
+          if (!opened) minimizeGuide();
         }}
       >
         <DialogContent
-          id={panelId}
           aria-describedby={undefined}
           showCloseButton={false}
-          className="workspace-theme workspace-guide-dialog"
+          className={`workspace-theme setup-checklist-dialog ${desktop ? '' : 'setup-checklist-sheet'}`}
+          overlayClassName="setup-checklist-overlay"
+          onOpenAutoFocus={focusHeading}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
           }}
         >
-          {content}
+          {renderChecklist(true)}
         </DialogContent>
       </Dialog>
     </GuideContext.Provider>

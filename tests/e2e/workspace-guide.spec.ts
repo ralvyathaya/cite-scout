@@ -50,16 +50,14 @@ test('the first check guide follows saved milestones without starting a check', 
 }) => {
   const project = await newProject(page);
   await page.goto('/app/overview');
-  const launcher = page.getByRole('button', { name: /Getting started/ });
+  const launcher = page.getByRole('button', { name: /Setup progress/ });
   await expect(launcher).toBeInViewport();
   await expect(page.getByRole('region', { name: 'Visibility over time' })).toHaveCount(0);
   await expect(page.getByRole('table', { name: 'Priority work' })).toHaveCount(0);
   await launcher.click();
-  const guide = page
-    .locator('.workspace-guide-panel, .workspace-guide-dialog')
-    .filter({ visible: true });
-  await expect(guide.getByText('1 of 4 complete')).toBeVisible();
-  await guide.getByRole('link', { name: 'Review your monitoring options' }).click();
+  const guide = page.getByRole('dialog', { name: 'Setup progress' });
+  await expect(guide.getByText('1 of 5 complete')).toBeVisible();
+  await guide.getByRole('link', { name: 'Review monitoring options' }).click();
   await page.getByRole('link', { name: 'Review monitoring settings' }).click();
   await expect(page).toHaveURL(/\/app\/settings#monitoring$/);
   await page.getByRole('button', { name: 'Save monitoring settings' }).click();
@@ -68,16 +66,21 @@ test('the first check guide follows saved milestones without starting a check', 
   await expect(page.getByRole('link', { name: 'Explore demo' })).toHaveAttribute('href', '/demo');
   await expect(page.getByRole('button', { name: 'Monitor Prompts' })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole('button', { name: /Getting started.*2\/4/ })).toBeInViewport();
+  await expect(page.getByRole('button', { name: /Setup progress.*2\/5/ })).toBeInViewport();
   project.addResult();
   await page.reload();
-  await expect(page.getByRole('button', { name: /Getting started.*3\/4/ })).toBeInViewport();
+  await expect(page.getByRole('button', { name: /Setup progress.*3\/5/ })).toBeInViewport();
   await page.locator('.workspace-answer-link').click();
   await expect(page.getByRole('heading', { name: 'Answer details' })).toBeVisible();
   await expect(guide).toHaveCount(0);
   await page.goto('/app/overview');
   await expect(page.getByRole('region', { name: 'Visibility over time' })).toBeVisible();
-  await expect(launcher).toHaveCount(0);
+  await expect(launcher).toHaveAccessibleName('Setup progress 4/5');
+  await launcher.click();
+  await guide.getByRole('link', { name: 'Open your first report' }).click();
+  await expect(page).toHaveURL(/\/app\/report$/u);
+  await expect(page.getByRole('heading', { name: 'AI visibility report' })).toBeVisible();
+  await expect(launcher).toHaveAccessibleName('Setup progress 5/5');
   expect(project.writes).toEqual(['/geo/settings']);
 });
 
@@ -85,22 +88,20 @@ test('an empty filter leaves analytics accessible without restarting setup', asy
   const project = await newProject(page);
   await page.goto('/app/overview?engine=perplexity');
   await expect(page.getByRole('region', { name: 'Visibility over time' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Getting started/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Setup progress/ })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Get started with monitoring' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Remove Perplexity filter' }).click();
-  await expect(page.getByRole('button', { name: /Getting started/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Setup progress/ })).toBeVisible();
   expect(project.writes).toEqual([]);
 });
 
 test('the optional tips support keyboard, dismissal and replay from help', async ({ page }) => {
   const project = await newProject(page);
   await page.goto('/app/overview');
-  const guide = page
-    .locator('.workspace-guide-panel, .workspace-guide-dialog')
-    .filter({ visible: true });
-  const launcher = page.getByRole('button', { name: /Getting started/ });
+  const guide = page.getByRole('dialog', { name: 'Setup progress' });
+  const launcher = page.getByRole('button', { name: /Setup progress/ });
   await launcher.click();
-  await guide.getByRole('button', { name: /Show me around/ }).click();
+  await guide.getByRole('button', { name: 'Take a quick tour' }).click();
   await expect(guide.getByText('Tip 1 of 3')).toBeVisible();
   await guide.getByRole('button', { name: 'Next' }).click();
   await expect(guide.getByRole('link', { name: 'Sources' })).toHaveAttribute(
@@ -119,7 +120,7 @@ test('the optional tips support keyboard, dismissal and replay from help', async
   await expect(guide).toHaveCount(0);
   await page.getByRole('button', { name: 'Help & feedback' }).click();
   await page.getByRole('button', { name: 'Open getting started guide' }).click();
-  await guide.getByRole('button', { name: /Show me around/ }).click();
+  await guide.getByRole('button', { name: 'Take a quick tour' }).click();
   await guide.getByRole('button', { name: 'Next' }).click();
   await guide.getByRole('button', { name: 'Next' }).click();
   await expect(guide.getByRole('link', { name: 'Action Playbook' })).toHaveAttribute(
@@ -127,11 +128,36 @@ test('the optional tips support keyboard, dismissal and replay from help', async
     '/app/playbook',
   );
   await guide.getByRole('button', { name: 'Done' }).click();
-  await expect(guide.getByText('1 of 4 complete')).toBeVisible();
+  await expect(guide.getByText('1 of 5 complete')).toBeVisible();
   expect(project.writes).toEqual([]);
 });
 
-test('the desktop guide has its own column and can be maximized without hiding the workspace', async ({
+test('a migrated checklist stays incomplete when its report has no saved answers', async ({
+  page,
+}) => {
+  await newProject(page);
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'citescout:guide:v1:fixture-project',
+      JSON.stringify({ completed: 4, display: 'minimized' }),
+    );
+  });
+  await page.goto('/app/report');
+  await expect(page.getByText(/No saved answers match this period/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Setup progress 4/5' })).toBeVisible();
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        () =>
+          JSON.parse(
+            localStorage.getItem('citescout:guide:v2:fixture-project') ?? 'null',
+          ) as unknown,
+      ),
+    )
+    .toEqual({ completed: 4, display: 'minimized', reportOpened: false });
+});
+
+test('the desktop guide anchors below its trigger and can be maximized without reflow', async ({
   page,
   isMobile,
 }) => {
@@ -139,18 +165,20 @@ test('the desktop guide has its own column and can be maximized without hiding t
   await page.setViewportSize({ width: 1280, height: 720 });
   await newProject(page);
   await page.goto('/app/overview');
-  const launcher = page.getByRole('button', { name: /Getting started/ });
+  const launcher = page.getByRole('button', { name: /Setup progress/ });
+  const start = await launcher.boundingBox();
+  const main = page.getByRole('main');
+  const before = await main.boundingBox();
   await launcher.click();
-  const guide = page.getByRole('complementary', { name: 'Getting started' });
+  const guide = page.getByRole('dialog', { name: 'Setup progress' });
   await expect(guide).toBeVisible();
   const panel = await guide.boundingBox();
-  const main = await page.getByRole('main').boundingBox();
-  expect(panel).not.toBeNull();
-  expect(main).not.toBeNull();
-  if (!panel || !main) throw new Error('Expected guide and content bounds');
-  expect(panel.x).toBeGreaterThanOrEqual(main.x + main.width - 1);
+  expect(await main.boundingBox()).toEqual(before);
+  if (!panel || !start) throw new Error('Expected guide and trigger bounds');
+  expect(panel.y).toBeGreaterThanOrEqual(start.y + start.height);
+  expect(Math.abs(panel.x + panel.width - start.x - start.width)).toBeLessThan(16);
   await guide.getByRole('button', { name: 'Maximize guide' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Getting started' });
+  const dialog = page.getByRole('dialog', { name: 'Setup progress' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Minimize guide' }).click();
   await expect(dialog).toHaveCount(0);

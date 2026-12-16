@@ -18,9 +18,11 @@ export function WorkspaceModal({
   children,
   footer,
   wide = false,
+  side = false,
   contentClassName,
   open,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   title: string;
   description?: string;
@@ -28,17 +30,21 @@ export function WorkspaceModal({
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  side?: boolean;
   contentClassName?: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
         className={cn(
           'workspace-theme workspace-modal flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden bg-card p-0',
           wide ? 'sm:max-w-[960px]' : 'sm:max-w-[560px]',
+          side && 'workspace-side-panel',
           contentClassName,
         )}
         {...(description ? {} : { 'aria-describedby': undefined })}

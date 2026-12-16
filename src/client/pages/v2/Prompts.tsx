@@ -30,6 +30,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/pop
 import { api, useResource } from './api';
 import { marketTag, promptMarketId, type ProjectMarketsPayload } from './project-markets';
 import { GeoMonitor } from './GeoWorkspace';
+import { PromptEvidence } from './PromptEvidence';
 import { WorkspaceHeading } from './WorkspaceHeading';
 import { ActiveFilters, ChoiceButtons, ChoiceList, WorkspaceModal } from './WorkspaceControls';
 import type { WorkspaceContext } from './Workspace';
@@ -822,12 +823,23 @@ export function PromptWorkspace({
                 section.rows.map((prompt) => (
                   <tr className="border-t align-top hover:bg-surface-subtle" key={prompt.id}>
                     <th scope="row" className="break-words px-3 py-2 font-medium">
-                      <Link
-                        className="leading-relaxed hover:text-primary"
-                        to={`/app/observations?promptId=${encodeURIComponent(prompt.id)}&days=30`}
+                      <WorkspaceModal
+                        title={prompt.text}
+                        side
+                        trigger={
+                          <button
+                            type="button"
+                            className="max-w-full rounded-md py-1 text-left leading-relaxed hover:bg-muted"
+                          >
+                            {prompt.text}
+                          </button>
+                        }
                       >
-                        {prompt.text}
-                      </Link>
+                        <PromptEvidence
+                          promptId={prompt.id}
+                          returnTo={'/app/questions' + (params.size ? '?' + params.toString() : '')}
+                        />
+                      </WorkspaceModal>
                       {/* One market: no tag, so the row header name stays the prompt text. */}
                       {marketList.length > 1 && (
                         <span className="mt-1 block text-meta font-normal text-muted-foreground">

@@ -207,11 +207,18 @@ for (const state of ['new owner', 'quota reached', 'inactive prompts'] as const)
           : 'Add an active prompt',
     );
     await page.getByRole('button', { name: 'Refresh saved evidence' }).click();
-    await expect(
-      state === 'new owner'
-        ? page.getByRole('heading', { name: 'Get started with monitoring' })
-        : page.getByText('Prompt sent to provider').first(),
-    ).toBeVisible();
+    if (state === 'new owner') {
+      await expect(
+        page.getByRole('heading', { name: 'Get started with monitoring' }),
+      ).toBeVisible();
+    } else {
+      const list = page.getByRole('region', { name: 'Inspect a saved answer' });
+      await list.getByRole('button').first().click();
+      await expect(
+        page.getByRole('dialog', { name: 'Answer evidence' }).getByText('Prompt sent to provider'),
+      ).toBeVisible();
+      await page.keyboard.press('Escape');
+    }
     expect(paidCalls).toBe(0);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -292,4 +299,50 @@ test('the outer workspace header aligns with the brand and sidebar selection sta
   await expect(expand).toBeVisible();
   await expand.click();
   await expect(collapse).toBeFocused();
+});
+
+test('saving a recognized .ai competitor displays its official mark', async ({ page }) => {
+  const fixture = new GeoFixtureWorkspace();
+  const project = (await fixture.request('/project')) as V2ProjectPayload;
+  const competitor = project.project?.competitors[0];
+  if (!competitor) throw new Error('Expected a saved competitor');
+  await page.route('**/api/v2/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace('/api/v2', '');
+    if (path === '/project') {
+      if (request.method() === 'PATCH') {
+        const draft = request.postDataJSON() as {
+          competitors: { name: string; canonicalDomain: string }[];
+        };
+        const edited = draft.competitors[0];
+        if (!edited) throw new Error('Expected a competitor edit');
+        Object.assign(competitor, edited);
+        await route.fulfill({ json: { data: { saved: true } } });
+      } else await route.fulfill({ json: { data: project } });
+      return;
+    }
+    const url = new URL(request.url());
+    await route.fulfill({ json: { data: await fixture.request(path + url.search) } });
+  });
+  await page.goto('/app/settings');
+  const identity = page.getByRole('region', { name: 'Workspace identity' });
+  const open = identity.getByRole('button', { name: 'Edit brand and competitors' });
+  for (const [name, domain, asset] of [
+    ['Peec AI', 'peec.ai', 'peec.svg'],
+    ['OtterlyAI', 'otterly.ai', 'otterly.png'],
+  ] as const) {
+    await open.click();
+    const editor = page.getByRole('dialog', { name: 'Edit brand and competitors' });
+    await editor.getByRole('textbox', { name: 'Competitor 1 name' }).fill(name);
+    await editor.getByRole('textbox', { name: 'Competitor 1 domain' }).fill(domain);
+    await editor.getByRole('button', { name: 'Save configuration' }).click();
+    await expect(editor).toBeHidden();
+    const row = identity.getByRole('listitem').filter({ hasText: name });
+    const mark = row.locator('img[src="/brand/marks/' + asset + '"]');
+    await expect(mark).toBeVisible();
+    await expect
+      .poll(() => mark.evaluate((img) => (img as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0);
+    await expect(open).toBeFocused();
+  }
 });

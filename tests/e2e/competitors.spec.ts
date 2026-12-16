@@ -237,7 +237,14 @@ test('competitor tables, long names and filter popovers fit desktop and mobile',
     await page.setViewportSize({ width, height: 720 });
     await page.goto('/app/competitors');
     await expect(page.getByRole('table')).toBeVisible();
-    if (width >= 1280) expect((await page.getByRole('table').boundingBox())?.y).toBeLessThan(300);
+    if (width >= 1280) {
+      const table = page.getByRole('table');
+      expect((await table.boundingBox())?.y).toBeLessThan(300);
+      const hasClippedCell = await table
+        .locator('tbody tr > :is(th, td)')
+        .evaluateAll((cells) => cells.some((cell) => cell.scrollWidth > cell.clientWidth + 1));
+      expect(hasClippedCell).toBe(false);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
