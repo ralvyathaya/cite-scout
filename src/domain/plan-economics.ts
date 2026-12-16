@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { planPrice, publicPlans } from '../shared/plans';
-import type { GeoEngine } from '../shared/geo';
+import { defaultGeoEngines, type GeoEngine } from '../shared/geo';
+
+/** default: the selection new projects get (no Claude). with_claude: every plan engine. */
+const engineMixes = ['default', 'with_claude'] as const;
+type EngineMix = (typeof engineMixes)[number];
 
 const dollars = z.number().nonnegative();
 const ratio = z.number().min(0).max(1);
@@ -94,11 +98,22 @@ export function evaluatePlanEconomics(value: unknown) {
       .map(([name]) => name),
     ...(input.retryFraction === null ? ['retryFraction'] : []),
   ];
-  const plans = publicPlans.flatMap((plan) => {
+  // Two scenarios per plan: the default selection (Claude off) and a customer who opts into Claude.
+  const mixes = publicPlans.flatMap((plan) =>
+    engineMixes.map((engineMix) => ({
+      plan,
+      engineMix,
+      engines: engineMix === 'default' ? defaultGeoEngines(plan.engines) : [...plan.engines],
+    })),
+  );
+  const plans = mixes.flatMap(({ plan, engineMix, engines }) => {
+    const mixUnvalidated = unvalidated.filter(
+      (name) => engineMix === 'with_claude' || name !== 'claudePerCheckUsd',
+    );
     const searchAllocationUsd = (input.searchPlan.monthlyUsd * plan.promptLimit) / totalPrompts;
-    const checksPerRound = plan.promptLimit * plan.engines.length;
+    const checksPerRound = plan.promptLimit * engines.length;
     const dailyChecksUsed = Math.min(checksPerRound, plan.dailyChecks);
-    const costs = plan.engines.map((engine) => engineCost(input, engine));
+    const costs = engines.map((engine) => engineCost(input, engine));
     const { classificationPerCheckUsd, infrastructurePerAccountUsd } = input.costs;
     let serviceCostUsd: number | null = null;
     if (
@@ -138,7 +153,7 @@ export function evaluatePlanEconomics(value: unknown) {
           ? null
           : (monthlyRevenueUsd - monthlyPaymentFeeUsd - serviceCostUsd) / monthlyRevenueUsd;
       const reasons: string[] = [];
-      if (contribution === null) reasons.push(`Cost not validated: ${unvalidated.join(', ')}.`);
+      if (contribution === null) reasons.push(`Cost not validated: ${mixUnvalidated.join(', ')}.`);
       else if (contribution < targetContribution)
         reasons.push(
           `Scenario contribution ${(contribution * 100).toFixed(1)}% is below ${String(targetContribution * 100)}%; service cost must fall by $${(costReductionRequiredUsd ?? 0).toFixed(2)} a month.`,
@@ -146,6 +161,8 @@ export function evaluatePlanEconomics(value: unknown) {
       return {
         planId: plan.id,
         interval,
+        engineMix,
+        engines,
         checksPerRound,
         dailyChecks: plan.dailyChecks,
         fullRoundFitsDaily: checksPerRound <= plan.dailyChecks,
@@ -172,9 +189,19 @@ export function evaluatePlanEconomics(value: unknown) {
     );
   if (plans.some((plan) => plan.contribution === null || plan.contribution < targetContribution))
     blockers.push('At least one package/cadence misses the 60% contribution target.');
-  const oversized = [
-    ...new Set(plans.filter((plan) => !plan.fullRoundFitsDaily).map((plan) => plan.planId)),
+  const oversized = (mix: EngineMix) => [
+    ...new Set(
+      plans
+        .filter((plan) => plan.engineMix === mix && !plan.fullRoundFitsDaily)
+        .map((plan) => plan.planId),
+    ),
   ];
+  const claudeOversized = oversized('with_claude');
+  // The default selection must always fit one round a day; prices and allowances stay fixed.
+  if (oversized('default').length)
+    blockers.push(
+      `The default engines do not fit one round a day for: ${oversized('default').join(', ')}.`,
+    );
   return {
     ready: blockers.length === 0,
     /** Every figure is a scenario estimate from the input file, not a measured margin. */
@@ -186,11 +213,17 @@ export function evaluatePlanEconomics(value: unknown) {
     plans,
     notViable: plans
       .filter((plan) => plan.viable !== true)
-      .map(({ planId, interval, reasons }) => ({ planId, interval, reasons })),
+      .map(({ planId, interval, engineMix, reasons }) => ({
+        planId,
+        interval,
+        engineMix,
+        reasons,
+      })),
     blockers,
-    ownerDecisions: oversized.length
+    /** Owner decision 2026-12-16: Claude is opt-in; prices and daily checks stay fixed. */
+    claudeOptIn: claudeOversized.length
       ? [
-          `A full round on every plan engine exceeds the daily checks for: ${oversized.join(', ')}. Prices and allowances are unchanged here.`,
+          `With Claude opted in, one full round exceeds the daily checks for: ${claudeOversized.join(', ')}. The customer is told before saving and can pause prompts or remove engines; the schedule skips a round that does not fit.`,
         ]
       : [],
   };
