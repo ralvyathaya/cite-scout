@@ -46,11 +46,13 @@ import { geoCapabilities, geoUsage } from './geo-readiness';
 import { readGeoTrial, startGeoTrial, stopGeoTrial } from './geo-trial';
 import { geoTrialRequestSchema } from '../../shared/geo-trial';
 import { redactProviderData } from '../../integrations/provider-redaction';
-const evidenceFilterSchema = z.object({
-  days: z.coerce.number().int().min(1).max(30).default(30),
+const evidenceDays = z.coerce.number().int().min(1).max(30);
+const observationFilterSchema = z.object({
+  days: evidenceDays.optional(),
   engine: geoEngineSchema.optional(),
   promptId: z.string().min(1).max(100).optional(),
 });
+const evidenceFilterSchema = observationFilterSchema.extend({ days: evidenceDays.default(30) });
 
 export const geoRoutes = new Hono<{
   Bindings: CloudflareBindings;
@@ -290,7 +292,7 @@ geoRoutes.get('/observations', async (c) =>
       c.env,
       c.get('userId'),
       c.req.query('cursor'),
-      evidenceFilterSchema.partial().parse(c.req.query()),
+      observationFilterSchema.parse(c.req.query()),
     ),
   }),
 );
