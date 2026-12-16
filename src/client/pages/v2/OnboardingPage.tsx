@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type SubmitEvent } from 'reac
 import { Navigate, useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { Check } from 'lucide-react';
 import { AuthShell } from '../../components/AuthShell';
+import { MarketName } from '../../components/CountryFlag';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { billingSelection, billingSelectionQuery } from '../../lib/billing-selection';
@@ -621,7 +622,15 @@ export function V2Onboarding() {
                 </div>
                 <div>
                   <dt>Markets</dt>
-                  <dd>{draft.chosen.map(label).join(', ')}</dd>
+                  <dd>
+                    <ul className="onb-summary-markets">
+                      {draft.chosen.map((id, i) => (
+                        <li key={id}>
+                          <MarketName id={id} primary={i === 0} />
+                        </li>
+                      ))}
+                    </ul>
+                  </dd>
                 </div>
                 <div>
                   <dt>Prompts</dt>

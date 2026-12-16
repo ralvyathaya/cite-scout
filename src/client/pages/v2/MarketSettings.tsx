@@ -1,16 +1,11 @@
 import { useState } from 'react';
+import { MarketName } from '../../components/CountryFlag';
 import { Button } from '../../components/ui/button';
 import { notify } from '../../lib/notify';
 import { api, useResource } from './api';
 import { OnboardingMarkets } from './OnboardingMarkets';
 import { marketProblem } from './onboarding-model';
-import {
-  marketIds,
-  marketTag,
-  patchBody,
-  withPrimary,
-  type ProjectMarketsPayload,
-} from './project-markets';
+import { marketIds, patchBody, withPrimary, type ProjectMarketsPayload } from './project-markets';
 import './onboarding.css';
 
 /** View, add, remove and set the main market after onboarding. Reuses the onboarding picker. */
@@ -84,13 +79,13 @@ export function MarketSettings({ onChanged }: { onChanged?: () => void }) {
                 type="button"
                 size="sm"
                 variant="outline"
-                className="aria-pressed:bg-surface-selected aria-pressed:text-accent-foreground"
+                className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left aria-pressed:bg-surface-selected aria-pressed:text-accent-foreground"
                 aria-pressed={i === 0}
                 onClick={() => {
                   setChosen(withPrimary(chosen, id));
                 }}
               >
-                {marketTag(id)}
+                <MarketName id={id} />
               </Button>
             ))}
           </div>
