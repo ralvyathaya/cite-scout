@@ -7,6 +7,7 @@ import { mcpEntitlement } from '../../src/server/mcp/entitlement';
 import { billingRoutes } from '../../src/server/routes/billing';
 import { handleDodoWebhook } from '../../src/server/routes/dodo-webhook';
 import { paidProjectSql, planLimitSql } from '../../src/server/scan-policy';
+import { publicPlans } from '../../src/shared/plans';
 import { cookie, db, seed, withBindings } from './fixtures';
 
 const api = 'https://test.dodopayments.com';
@@ -47,6 +48,11 @@ async function webhook(
     businessId = business,
     messageId = crypto.randomUUID(),
     tamper = false,
+    env = dodoEnv,
+    signingKey = webhookKey,
+    signedAt = Date.now(),
+    scheme = 'v1',
+    signedId = '',
   } = {},
 ) {
   const body = JSON.stringify({
@@ -55,17 +61,21 @@ async function webhook(
     timestamp: occurredAt.toISOString(),
     data,
   });
-  const timestamp = String(Math.floor(Date.now() / 1000));
+  const timestamp = String(Math.floor(signedAt / 1000));
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
     'raw',
-    encoder.encode(webhookKey),
+    encoder.encode(signingKey),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign'],
   );
   const signature = new Uint8Array(
-    await crypto.subtle.sign('HMAC', key, encoder.encode(`${messageId}.${timestamp}.${body}`)),
+    await crypto.subtle.sign(
+      'HMAC',
+      key,
+      encoder.encode(`${signedId || messageId}.${timestamp}.${body}`),
+    ),
   );
   return handleDodoWebhook(
     new Request('https://citescout.test/api/webhooks/dodo', {
@@ -73,12 +83,24 @@ async function webhook(
       headers: {
         'webhook-id': messageId,
         'webhook-timestamp': timestamp,
-        'webhook-signature': `v1,${btoa(String.fromCharCode(...signature))}`,
+        'webhook-signature': `${scheme},${btoa(String.fromCharCode(...signature))}`,
       },
       body: tamper ? `${body} ` : body,
     }),
-    dodoEnv,
+    env,
   );
+}
+
+async function storedSubscription(userId: string) {
+  return db.select().from(subscriptions).where(eq(subscriptions.userId, userId)).get();
+}
+
+async function paidAt(env: CloudflareBindings, projectId: string, at: number) {
+  return env.DB.prepare(
+    `SELECT ${paidProjectSql(env, 'geo')} AS allowed FROM projects p WHERE p.id = ?`,
+  )
+    .bind(at, projectId)
+    .first<{ allowed: number }>();
 }
 
 const product = {
@@ -374,5 +396,237 @@ describe('Dodo billing', () => {
       .where(eq(billingWebhookReceipts.fingerprint, `retired:dodo:${remote.subscription_id}`))
       .get();
     expect(receipt).toMatchObject({ provider: 'dodo', eventName: 'subscription_retired' });
+  });
+
+  it('rejects every invalid signature before any Dodo call or write', async () => {
+    const { userId } = await seed(0);
+    const data = subscriptionEvent(await canonical(userId));
+    const invalid = [
+      { signingKey: 'another-webhook-key' },
+      { signedAt: Date.now() - 301_000 },
+      { signedAt: Date.now() + 301_000 },
+      { scheme: 'v2' },
+      { signedId: crypto.randomUUID() },
+    ];
+    for (const options of invalid) {
+      const response = await webhook(data, options);
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({ error: { code: 'INVALID_SIGNATURE' } });
+    }
+    const unsigned = await handleDodoWebhook(
+      new Request('https://citescout.test/api/webhooks/dodo', {
+        method: 'POST',
+        body: JSON.stringify({ business_id: business, type: 'subscription.active', data }),
+      }),
+      dodoEnv,
+    );
+    expect(unsigned.status).toBe(401);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(await storedSubscription(userId)).toBeUndefined();
+    expect(await db.select().from(billingWebhookReceipts)).not.toContainEqual(
+      expect.objectContaining({ resourceId: data.subscription_id }),
+    );
+  });
+
+  it('renews with the plan allowance and records each paid period once', async () => {
+    const { userId, projectId } = await seed(0);
+    const session = await cookie(userId);
+    const remote = await canonical(userId);
+    const fetcher = vi.mocked(globalThis.fetch);
+    const activatedAt = new Date(Date.now() - 60_000);
+    fetcher.mockResolvedValueOnce(Response.json(remote));
+    expect((await webhook(subscriptionEvent(remote), { occurredAt: activatedAt })).status).toBe(
+      200,
+    );
+
+    const nextPeriod = new Date(Date.parse(remote.next_billing_date) + 30 * 86_400_000);
+    const renewed = { ...remote, next_billing_date: nextPeriod.toISOString() };
+    const payment = {
+      payment_id: `pay_${crypto.randomUUID()}`,
+      subscription_id: remote.subscription_id,
+      customer: remote.customer,
+      brand_id: brand,
+      business_id: business,
+      status: 'succeeded',
+      charge_type: 'renewal',
+      total_amount: 2900,
+      tax: 0,
+      currency: 'USD',
+      created_at: new Date().toISOString(),
+    };
+    fetcher.mockResolvedValueOnce(Response.json(renewed));
+    expect(
+      (
+        await webhook(subscriptionEvent(remote), {
+          type: 'subscription.renewed',
+          occurredAt: new Date(activatedAt.getTime() + 1000),
+        })
+      ).status,
+    ).toBe(200);
+    // The same delivery twice (same webhook-id) leaves one receipt and one payment record.
+    const messageId = crypto.randomUUID();
+    const paidAtStamp = new Date(activatedAt.getTime() + 2000);
+    for (let delivery = 0; delivery < 2; delivery += 1) {
+      fetcher
+        .mockResolvedValueOnce(Response.json(payment))
+        .mockResolvedValueOnce(Response.json(renewed));
+      expect(
+        (
+          await webhook(
+            { payload_type: 'Payment', payment_id: payment.payment_id },
+            { type: 'payment.succeeded', messageId, occurredAt: paidAtStamp },
+          )
+        ).status,
+      ).toBe(200);
+    }
+
+    expect((await storedSubscription(userId))?.renewsAt?.getTime()).toBe(nextPeriod.getTime());
+    const starter = publicPlans.find((plan) => plan.id === 'starter');
+    expect(await (await billing('/status', session)).json()).toMatchObject({
+      data: {
+        plan: { id: 'starter', interval: 'month' },
+        entitlement: { canScan: true, warning: null },
+        allowance: { promptLimit: starter?.promptLimit, dailyChecks: starter?.dailyChecks },
+      },
+    });
+    const limits = await dodoEnv.DB.prepare(
+      `SELECT ${planLimitSql(dodoEnv, 'promptLimit')} AS prompts, ${planLimitSql(dodoEnv, 'dailyChecks')} AS daily FROM projects p WHERE p.id=?`,
+    )
+      .bind(projectId)
+      .first();
+    expect(limits).toEqual({ prompts: starter?.promptLimit, daily: starter?.dailyChecks });
+    expect(
+      await db
+        .select()
+        .from(billingWebhookReceipts)
+        .where(eq(billingWebhookReceipts.fingerprint, `dodo:${messageId}`)),
+    ).toHaveLength(1);
+    const events = await db
+      .select()
+      .from(productEvents)
+      .where(eq(productEvents.dedupeKey, `invoice:dodo:${payment.payment_id}`));
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ name: 'renewal_verified', userId });
+    expect(events[0]?.propertiesJson).toContain('"billingReason":"renewal"');
+  });
+
+  it('keeps access until the period ends after cancelling at the next billing date', async () => {
+    const { userId, projectId } = await seed(0);
+    const session = await cookie(userId);
+    const remote = await canonical(userId);
+    const fetcher = vi.mocked(globalThis.fetch);
+    fetcher
+      .mockResolvedValueOnce(Response.json(remote))
+      .mockResolvedValueOnce(Response.json({ ...remote, cancel_at_next_billing_date: true }));
+    const activatedAt = new Date(Date.now() - 60_000);
+    expect((await webhook(subscriptionEvent(remote), { occurredAt: activatedAt })).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await webhook(subscriptionEvent(remote), {
+          type: 'subscription.updated',
+          occurredAt: new Date(activatedAt.getTime() + 1000),
+        })
+      ).status,
+    ).toBe(200);
+
+    const periodEnd = Date.parse(remote.next_billing_date);
+    expect(await storedSubscription(userId)).toMatchObject({
+      status: 'cancelled',
+      cancelled: true,
+    });
+    expect((await storedSubscription(userId))?.endsAt?.getTime()).toBe(periodEnd);
+    expect(await (await billing('/status', session)).json()).toMatchObject({
+      data: { entitlement: { canScan: true }, checkoutAvailable: false },
+    });
+    await expect(mcpEntitlement(dodoEnv, userId)).resolves.toMatchObject({ paid: true });
+    expect(await paidAt(dodoEnv, projectId, Date.now())).toEqual({ allowed: 1 });
+    expect(await paidAt(dodoEnv, projectId, periodEnd)).toEqual({ allowed: 0 });
+    expect(await paidAt(dodoEnv, projectId, periodEnd + 1)).toEqual({ allowed: 0 });
+  });
+
+  it('ends access on expiry and ignores a late older renewal', async () => {
+    const { userId, projectId } = await seed(0);
+    const session = await cookie(userId);
+    const remote = await canonical(userId);
+    const fetcher = vi.mocked(globalThis.fetch);
+    const activatedAt = new Date(Date.now() - 60_000);
+    fetcher
+      .mockResolvedValueOnce(Response.json(remote))
+      .mockResolvedValueOnce(
+        Response.json({
+          ...remote,
+          status: 'expired',
+          expires_at: new Date(Date.now() - 1000).toISOString(),
+        }),
+      )
+      .mockResolvedValueOnce(Response.json(remote));
+    expect((await webhook(subscriptionEvent(remote), { occurredAt: activatedAt })).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await webhook(subscriptionEvent(remote), {
+          type: 'subscription.expired',
+          occurredAt: new Date(activatedAt.getTime() + 2000),
+        })
+      ).status,
+    ).toBe(200);
+    // Delivered last but stamped before the expiry: the newer provider state wins.
+    expect(
+      (
+        await webhook(subscriptionEvent(remote), {
+          type: 'subscription.renewed',
+          occurredAt: new Date(activatedAt.getTime() + 1000),
+        })
+      ).status,
+    ).toBe(200);
+
+    expect(await storedSubscription(userId)).toMatchObject({ status: 'expired' });
+    expect(await (await billing('/status', session)).json()).toMatchObject({
+      data: { entitlement: { canScan: false, warning: 'expired' }, checkoutAvailable: true },
+    });
+    expect(await paidAt(dodoEnv, projectId, Date.now())).toEqual({ allowed: 0 });
+    await expect(mcpEntitlement(dodoEnv, userId)).resolves.toMatchObject({
+      paid: false,
+      reasons: ['SUBSCRIPTION_NOT_ACTIVE'],
+    });
+  });
+
+  it('never turns a test-mode subscription into live access', async () => {
+    const liveEnv = {
+      ...dodoEnv,
+      DODO_PAYMENTS_TEST_MODE: 'false',
+      DODO_PAYMENTS_API_KEY: 'dodo_live_example',
+    } as CloudflareBindings;
+    const { userId, projectId } = await seed(0);
+    const session = await cookie(userId);
+    const remote = await canonical(userId);
+    const fetcher = vi.mocked(globalThis.fetch);
+    fetcher.mockResolvedValueOnce(Response.json(remote));
+    expect((await webhook(subscriptionEvent(remote))).status).toBe(200);
+    expect(await storedSubscription(userId)).toMatchObject({ status: 'active', testMode: true });
+
+    // The same stored row read by a live deployment grants nothing.
+    expect(await (await billing('/status', session, undefined, liveEnv)).json()).toMatchObject({
+      data: { plan: null, allowance: null, entitlement: { canScan: false } },
+    });
+    expect(await paidAt(liveEnv, projectId, Date.now())).toEqual({ allowed: 0 });
+    await expect(mcpEntitlement(liveEnv, userId)).resolves.toMatchObject({
+      plan: null,
+      paid: false,
+    });
+
+    // A test-mode product delivered to the live webhook is rejected and stores nothing.
+    const other = await seed(0);
+    const testRemote = await canonical(other.userId);
+    fetcher.mockResolvedValueOnce(Response.json(testRemote));
+    const response = await webhook(subscriptionEvent(testRemote), { env: liveEnv });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      error: { code: 'BILLING_CONFIGURATION_MISMATCH' },
+    });
+    expect(await storedSubscription(other.userId)).toBeUndefined();
   });
 });
