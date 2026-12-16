@@ -12,7 +12,8 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { AnimatePresence, m } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { Link } from 'react-router';
 import type { GeoAllowance, GeoRunHistory, GeoSettings } from '../../../shared/geo';
 import { Badge } from '../../components/ui/badge';
@@ -245,7 +246,7 @@ export function WorkspaceNotifications({ projectId }: { projectId?: string }) {
                       {fresh && (
                         <span
                           aria-hidden="true"
-                          className="mt-1.5 size-2 shrink-0 rounded-full bg-primary group-focus-within:hidden group-hover:hidden"
+                          className="mt-1.5 size-2 shrink-0 rounded-full bg-primary group-focus-within:hidden group-hover:hidden [@media(hover:none)]:hidden"
                         />
                       )}
                       <div className="relative z-10 -my-1 flex shrink-0 items-center gap-0.5 [@media(hover:hover)]:hidden [@media(hover:hover)]:group-focus-within:flex [@media(hover:hover)]:group-hover:flex">

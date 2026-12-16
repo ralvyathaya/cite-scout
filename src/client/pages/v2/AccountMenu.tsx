@@ -69,6 +69,14 @@ export function AccountMenu({
           type="button"
           aria-label="Account"
           variant="ghost"
+          // The sheet slides up under the finger. Opening on click (after the pointer is up)
+          // keeps a press on the trigger from releasing on a sheet item such as Sign out.
+          onPointerDown={(event) => {
+            if (sheet) event.preventDefault();
+          }}
+          onClick={() => {
+            if (sheet) setOpen(!open);
+          }}
           className="workspace-sidebar-account h-11 w-full justify-start gap-2.5 px-1.5 text-left hover:bg-background data-[state=open]:bg-background"
         >
           <Initials email={email} size="sm" />
