@@ -5575,8 +5575,13 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
                               ? 'In your plan · Currently unavailable'
                               : 'Currently unavailable'}
                       </span>
-                      {!outsidePlan && capability && !capability.available && capability.reason && (
-                        <span className={`block ${small}`}>{capability.reason}</span>
+                      {/* Server reasons can name setup details, so the customer sees a plain one. */}
+                      {!outsidePlan && capability && !capability.available && (
+                        <span className={`block ${small}`}>
+                          {capability.enabled === false
+                            ? 'Not switched on yet, so it cannot be selected.'
+                            : 'Not ready right now, so it cannot be selected.'}
+                        </span>
                       )}
                     </span>
                   </label>
