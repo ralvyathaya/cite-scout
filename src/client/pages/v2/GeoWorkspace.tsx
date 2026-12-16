@@ -527,6 +527,7 @@ export function GeoMonitor({
     value.runs.some((run) => run.completedAt === null),
   );
   const mutation = useMutation();
+  const runRequest = useRef<{ scope: string; id: string } | null>(null);
   const [params, setParams] = useSearchParams();
   const locationState: unknown = useLocation().state;
   function updateRunParams(next: URLSearchParams) {
@@ -808,11 +809,17 @@ export function GeoMonitor({
       aria-describedby={!activation && showMonitorStatus ? 'geo-monitor-status' : undefined}
       onClick={() =>
         void mutation.run(async () => {
+          // A retry of the same scope keeps its request id, so a lost response replays the saved
+          // run instead of starting a second paid check. A new id is made only after a success.
+          const scope = JSON.stringify({ engines: scopeEngines, promptIds: promptIds ?? null });
+          if (runRequest.current?.scope !== scope)
+            runRequest.current = { scope, id: crypto.randomUUID() };
           const run = await api<GeoRun>('/geo/runs', {
-            requestId: crypto.randomUUID(),
+            requestId: runRequest.current.id,
             engines: scopeEngines,
             ...(promptIds?.length ? { promptIds } : {}),
           });
+          runRequest.current = null;
           const next = new URLSearchParams(params);
           next.set('geoRun', run.id);
           updateRunParams(next);
