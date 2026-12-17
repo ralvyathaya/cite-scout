@@ -18,9 +18,9 @@ test.describe('public visitor', () => {
       );
       if (path === '/') {
         await expect(page.getByText('AI visibility · In preview', { exact: true })).toBeVisible();
-        await expect(
-          page.locator('.landing-hero .landing-actions').getByRole('link'),
-        ).toHaveText(['Get started']);
+        await expect(page.locator('.landing-hero .landing-actions').getByRole('link')).toHaveText([
+          'Get started',
+        ]);
         await expect(page.getByText('Sample data', { exact: true }).first()).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath('landing-copy.png') });
       }

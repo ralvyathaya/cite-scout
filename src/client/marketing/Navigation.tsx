@@ -121,7 +121,7 @@ export function Footer() {
       <div className="site-width">
         {/* Layout adapted from the Arc UI site footer, columns variant (uiarc.dev, MIT,
             (c) 2026 Elia Kuratli): brand and tagline, link columns, then copyright, legal links
-            and a status line. CSS only, no motion; no newsletter or socials (no backend). */}
+            and a status line. CSS only, no animation; no newsletter or socials (no backend). */}
         <div className="site-footer-grid">
           <div className="site-footer-intro">
             <Logo />
