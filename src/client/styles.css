@@ -505,7 +505,7 @@ body:has(.auth-page, .landing, .site-header, .site-footer) {
       .workspace-sidebar-brand span span,
       .workspace-sidebar-project > span + span,
       .workspace-sidebar-project > svg,
-      .workspace-sidebar-account > span + span,
+      .workspace-sidebar-account > .account-menu-face + span,
       .workspace-sidebar-account > svg
     ) {
     display: none;
@@ -606,8 +606,16 @@ body:has([data-guide-target='/app/playbook']) .workspace-nav-link[href='/app/pla
   text-decoration: none;
 }
 @media (max-width: 639px) {
+  /* Settings tabs wrap on phones; each tab carries its own line so a wrapped row stays a row. */
   .workspace-tabs {
-    gap: 1rem;
+    gap: 0;
+  }
+  .workspace-tabs a {
+    padding-inline: 0.5rem;
+    box-shadow: inset 0 -1px 0 var(--border);
+  }
+  .workspace-tabs a:is([aria-current='page'], [aria-current='location']) {
+    box-shadow: none;
   }
   .workspace-tabs a,
   .workspace-theme .workspace-text-action {
