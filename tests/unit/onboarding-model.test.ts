@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { defaultGeoEngines } from '../../src/shared/geo';
+import { publicPlans } from '../../src/shared/plans';
 import {
   applyPreselection,
+  chosenEngines,
   competitorReason,
   emptyDraft,
+  enginesToSave,
+  roundOverDaily,
   limitsFor,
   marketProblem,
   marketsToFetch,
@@ -151,5 +156,32 @@ describe('onboarding model', () => {
     // The reason is never sent with the project.
     const body = projectBody({ ...draft(['US-en']), profile }, 'key-12345');
     expect(body.competitors).toEqual([{ name: 'Rival', canonicalDomain: null }]);
+  });
+
+  it('saves engines only when the choice differs from the plan default', () => {
+    const plan = publicPlans[0].engines;
+    const base = draft(['US-en']);
+    expect(chosenEngines(base, plan)).toEqual(['perplexity', 'openai_web_search', 'google_aio']);
+    expect(enginesToSave(base, plan)).toBeNull();
+    // Same engines in another order is still the default.
+    expect(
+      enginesToSave({ ...base, engines: ['google_aio', 'perplexity', 'openai_web_search'] }, plan),
+    ).toBeNull();
+    expect(enginesToSave({ ...base, engines: ['perplexity'] }, plan)).toEqual(['perplexity']);
+    expect(
+      enginesToSave({ ...base, engines: [...defaultGeoEngines(plan), 'claude_web_search'] }, plan),
+    ).toContain('claude_web_search');
+    // Engines outside the plan never reach the save; an empty pick saves nothing.
+    expect(chosenEngines({ ...base, engines: ['chatgpt_search', 'perplexity'] }, plan)).toEqual([
+      'perplexity',
+    ]);
+    expect(enginesToSave({ ...base, engines: [] }, plan)).toBeNull();
+  });
+
+  it('flags a round larger than the daily checks', () => {
+    // Starter: 5 prompts x 4 engines = 20 > 15; 3 engines fit exactly.
+    expect(roundOverDaily(5, 4, 15)).toBe(20);
+    expect(roundOverDaily(5, 3, 15)).toBeNull();
+    expect(roundOverDaily(3, 4, 15)).toBeNull();
   });
 });

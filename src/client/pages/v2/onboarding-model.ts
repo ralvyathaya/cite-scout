@@ -1,5 +1,6 @@
 import { normalizeDomain, normalizeText } from '../../../domain/normalization';
 import { getMarket, listSupportedMarkets } from '../../../shared/markets';
+import { defaultGeoEngines, geoRoundFit, type GeoEngine } from '../../../shared/geo';
 import { marketLimit } from '../../../shared/plans';
 import type {
   ProjectPromptInput,
@@ -58,6 +59,8 @@ export interface Draft {
   /** First entry is the primary market. */
   chosen: string[];
   markets: Record<string, MarketDraft>;
+  /** Engines picked on the Prompts step (paid plans only). Absent means the plan default. */
+  engines?: GeoEngine[];
 }
 
 export const emptyDraft = (): Draft => ({
@@ -259,6 +262,27 @@ export function projectBody(draft: Draft, idempotencyKey: string) {
     }),
     idempotencyKey,
   };
+}
+
+/** Engines chosen in onboarding: the user's pick inside the plan, else the plan default. */
+export function chosenEngines(draft: Draft, planEngines: readonly GeoEngine[]): GeoEngine[] {
+  return draft.engines
+    ? draft.engines.filter((engine) => planEngines.includes(engine))
+    : defaultGeoEngines(planEngines);
+}
+
+/** Engines to save once the project exists, or null when nothing changed (no settings write). */
+export function enginesToSave(draft: Draft, planEngines: readonly GeoEngine[]): GeoEngine[] | null {
+  const chosen = chosenEngines(draft, planEngines);
+  const fallback = defaultGeoEngines(planEngines);
+  const same = chosen.length === fallback.length && chosen.every((e) => fallback.includes(e));
+  return same || chosen.length === 0 ? null : chosen;
+}
+
+/** Checks in one round when it is larger than the plan's daily checks, else null. */
+export function roundOverDaily(prompts: number, engines: number, dailyChecks: number) {
+  const checks = prompts * engines;
+  return geoRoundFit(checks, checks, dailyChecks, 0) === 'over_daily_limit' ? checks : null;
 }
 
 /** Supported market that best matches the language of the site, for the "matches your site" tag. */
