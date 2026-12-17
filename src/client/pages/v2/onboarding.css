@@ -214,8 +214,54 @@
     box-shadow: 0 0 0 4px #1559e422;
   }
 }
+/* Text shimmer on the active AI stage. CSS port of uiarc text-shimmer
+   (https://uiarc.dev/components/text-shimmer, MIT, (c) 2026 Elia Kuratli): a light band
+   in the text colour sweeps over a muted base. No motion library (LazyMotion strict). */
+.onb-shimmer {
+  --onb-shimmer-base: color-mix(in oklab, currentColor 45%, #ffffff);
+  background-image: linear-gradient(
+    90deg,
+    var(--onb-shimmer-base) 0%,
+    var(--onb-shimmer-base) 35%,
+    currentColor 50%,
+    var(--onb-shimmer-base) 65%,
+    var(--onb-shimmer-base) 100%
+  );
+  background-size: 250% 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: onb-shimmer 1.8s linear infinite;
+}
+@keyframes onb-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+@supports not (color: color-mix(in oklab, red, blue)) {
+  .onb-shimmer {
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .onb-shimmer {
+    background: none;
+    -webkit-text-fill-color: currentColor;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .onb-progress li[data-state='now'] > span:first-child {
+    animation: none;
+  }
+  .onb-shimmer {
+    background: none;
+    -webkit-text-fill-color: currentColor;
     animation: none;
   }
 }
@@ -301,38 +347,22 @@
 .onb-chip button:hover {
   background: #dbe5ff;
 }
-.onb-list {
-  display: grid;
-  max-height: 340px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-  border: 1px solid var(--onb-border);
-  border-radius: 10px;
+/* Country combobox trigger: compact, not the full-width auth button. */
+.auth-page .onb-root .onb-combo-trigger,
+.onb-combo-trigger {
+  justify-self: start;
+  width: auto;
+  max-width: 100%;
+  height: 40px;
+  border-radius: 8px;
+  font-size: 14px;
 }
-.onb-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 8px 12px;
-  border-bottom: 1px solid #eceff4;
-  cursor: pointer;
+.onb-combo-check {
+  visibility: hidden;
+  color: #1559e4;
 }
-.onb-row:hover {
-  background: var(--onb-soft);
-}
-.onb-row[data-checked] {
-  background: #eef3ff;
-}
-.onb-row[data-disabled] {
-  cursor: not-allowed;
-  color: #8b93a1;
-}
-.onb-row:focus-within {
-  outline: 3px solid #2d6cf0;
-  outline-offset: -3px;
+.onb-combo-check[data-on] {
+  visibility: visible;
 }
 .onb-flag {
   display: inline-flex;
@@ -353,7 +383,8 @@
 }
 .onb-row-sub {
   font-size: 12px;
-  color: var(--onb-muted);
+  /* The combobox list is portaled outside .onb-root, so give the variable a fallback. */
+  color: var(--onb-muted, #5b626e);
 }
 .onb-tag {
   display: inline-block;
@@ -368,15 +399,6 @@
 .onb-tag-soon {
   background: #eceff4;
   color: #5b626e;
-}
-.auth-page .onb-root .onb-more {
-  justify-self: start;
-  padding: 8px 4px;
-  border: 0;
-  background: none;
-  color: var(--onb-blue);
-  font-size: 14px;
-  text-decoration: underline;
 }
 
 /* prompts */
@@ -447,8 +469,7 @@
 }
 .onb-prompt textarea:focus-visible,
 .onb-prompt-actions button:focus-visible,
-.onb-tabs button:focus-visible,
-.onb-more:focus-visible {
+.onb-tabs button:focus-visible {
   outline: 3px solid #2d6cf0;
   outline-offset: 2px;
 }

@@ -15,6 +15,7 @@ import { accountRoutes } from './routes/account';
 import { operatorRoutes } from './routes/operator';
 import { processGeoCollectors } from './v2/collectors';
 import { processGeoAnalysis } from './v2/analysis';
+import { processFirstReportEmails } from './v2/first-report-email';
 import { publicGeoTrialAvailable } from './v2/geo-trial';
 import { BodyTooLargeError } from './http';
 import { feedbackRoutes } from './routes/feedback';
@@ -234,6 +235,7 @@ async function scheduled(controller: ScheduledController, env: CloudflareBinding
     new Date(),
   );
   await processGeoAnalysis(env, 5, new Date());
+  await processFirstReportEmails(env, new Date()).catch(() => undefined); // Never blocks the cron.
   await env.DB.prepare('DELETE FROM product_events WHERE received_at < ?')
     .bind(Date.now() - 90 * 86400000)
     .run();

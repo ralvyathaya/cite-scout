@@ -110,7 +110,7 @@ function AiProgress({ markets, onCancel }: { markets: string[]; onCancel: () => 
         {list.map((text, i) => (
           <li key={text} data-state={i < index ? 'done' : i === index ? 'now' : 'next'}>
             <span aria-hidden="true">{i < index ? <Check className="size-3.5" /> : i + 1}</span>
-            {text}
+            {i === index ? <span className="onb-shimmer">{text}</span> : text}
             {i === index && <span className="sr-only"> (in progress)</span>}
           </li>
         ))}
