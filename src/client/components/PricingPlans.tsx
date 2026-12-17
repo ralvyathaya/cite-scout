@@ -7,6 +7,12 @@ import { Button } from './ui/button';
 import { Badge } from './ui/badge';
 import type { PlanBillingStatus } from '@/client/lib/billing-selection';
 
+const planTaglines: Record<(typeof publicPlans)[number]['id'], string> = {
+  starter: 'Watch your key buyer questions.',
+  growth: 'Cover more questions and markets.',
+  pro: 'The widest prompt and market coverage.',
+};
+
 export function PricingPlans({
   initialInterval = 'month',
   billing,
@@ -24,20 +30,22 @@ export function PricingPlans({
 }) {
   const [interval, setInterval] = useState(initialInterval);
   return (
-    <section aria-label="Monitoring plans" className="min-w-0 space-y-5">
-      <div className="flex flex-wrap items-center justify-center gap-3">
+    <section aria-label="Monitoring plans" className="min-w-0 space-y-6">
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+        {/* Segmented control: two pressed-state buttons in one track, CSS only. */}
         <div
           role="group"
           aria-label="Billing interval"
-          className="inline-flex rounded-lg border bg-card p-1"
+          className="inline-flex rounded-full border bg-muted/60 p-1"
         >
           {(['month', 'year'] as const).map((value) => (
             <Button
               key={value}
               size="sm"
-              variant={interval === value ? 'secondary' : 'ghost'}
+              variant="ghost"
               aria-pressed={interval === value}
               disabled={busy}
+              className="h-8 rounded-full px-4 text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
               onClick={() => {
                 setInterval(value);
               }}
@@ -61,12 +69,17 @@ export function PricingPlans({
               (option) =>
                 option.planId === plan.id && option.interval === interval && option.available,
             );
+          // The highlighted card: the user's selection, else Growth when nothing is selected.
+          const featured = selected || (!selectedPlan && plan.id === 'growth');
           return (
             <article
               key={plan.id}
               aria-label={`${plan.name} plan`}
-              className={`flex min-w-0 flex-col rounded-lg border bg-card p-5 sm:p-6 ${selected ? 'border-primary' : ''}`}
+              className={`relative flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card p-5 sm:p-6 ${featured ? 'border-primary/40 shadow-[0_18px_40px_-24px_rgb(22_98_249/0.45)] ring-1 ring-primary/20' : ''}`}
             >
+              {featured && (
+                <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-primary" />
+              )}
               <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
                 <h2 className="text-section-title text-foreground">{plan.name}</h2>
                 {selected ? (
@@ -76,8 +89,9 @@ export function PricingPlans({
                   plan.id === 'growth' && <Badge variant="secondary">Recommended</Badge>
                 )}
               </div>
-              <p className="mt-5 flex flex-wrap items-baseline gap-1.5">
-                <strong className="text-kpi text-foreground tabular-nums">
+              <p className="mt-1 text-sm text-muted-foreground">{planTaglines[plan.id]}</p>
+              <p className="mt-6 flex flex-wrap items-baseline gap-1.5">
+                <strong className="text-[2.5rem] leading-none font-semibold tracking-[-0.03em] text-foreground tabular-nums">
                   $
                   {interval === 'year'
                     ? plan.annualPriceUsd.toLocaleString('en-US')
@@ -87,23 +101,25 @@ export function PricingPlans({
                   USD / {interval === 'year' ? 'year' : 'month'}
                 </span>
               </p>
-              <p className="mt-2 min-h-10 text-sm text-muted-foreground">
+              <p className="mt-3 min-h-10 text-sm text-muted-foreground">
                 {interval === 'year'
                   ? `Billed $${plan.annualPriceUsd.toLocaleString('en-US')} annually · equivalent to $${(plan.annualPriceUsd / 12).toFixed(2)}/month`
                   : 'Billed monthly. Cancel renewal anytime.'}
               </p>
-              <ul className="my-5 space-y-3 border-t pt-5 text-sm">
+              <ul className="my-5 space-y-3 border-t border-dashed pt-5 text-sm">
                 {[
                   `${String(plan.promptLimit)} active buyer prompts`,
                   `${String(plan.dailyChecks)} checks per day`,
                   `${String(defaultGeoEngines(plan.engines).length)} AI search engines daily, Claude optional`,
                   'One brand workspace',
                 ].map((item) => (
-                  <li key={item} className="flex items-start gap-2">
-                    <Check
+                  <li key={item} className="flex items-start gap-2.5">
+                    <span
                       aria-hidden="true"
-                      className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                    />
+                      className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"
+                    >
+                      <Check className="size-3" strokeWidth={2.5} />
+                    </span>
                     {item}
                   </li>
                 ))}
@@ -114,9 +130,7 @@ export function PricingPlans({
                   variant={
                     // An unavailable plan renders as a disabled outline, so the one filled
                     // button is always an action the user can take.
-                    available && (selected || (!selectedPlan && plan.id === 'growth'))
-                      ? 'default'
-                      : 'outline'
+                    available && featured ? 'default' : 'outline'
                   }
                   disabled={busy || !available}
                   aria-busy={pending || undefined}

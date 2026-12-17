@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { GeoFixtureWorkspace } from '../../src/client/pages/v2/geo-fixture';
-import { legacyPlan, publicPlans } from '../../src/shared/plans';
+import { legacyPlan, marketLimits, publicPlans } from '../../src/shared/plans';
 import type { V2ProjectPayload } from '../../src/shared/v2';
 
 async function billingWorkspace(page: Page, status: Record<string, unknown>) {
@@ -164,6 +164,56 @@ test('pricing remains readable at 320px and shows total annual charge', async ({
   ).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('pricing-320-annual.png'), fullPage: true });
+});
+
+test('public pricing compares plans from the plan data and filters shared rows', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/pricing');
+  const table = page.getByRole('table', { name: 'Plan comparison' });
+  await expect(table.getByRole('columnheader')).toHaveCount(publicPlans.length + 1);
+  const row = (name: string) =>
+    table.getByRole('row').filter({ has: page.getByRole('rowheader', { name }) });
+  for (const [index, plan] of publicPlans.entries()) {
+    await expect(row('Monthly price').getByRole('cell').nth(index)).toHaveText(
+      `${plan.name}: $${String(plan.monthlyPriceUsd)} / month`,
+    );
+    await expect(row('Annual price').getByRole('cell').nth(index)).toHaveText(
+      `${plan.name}: $${plan.annualPriceUsd.toLocaleString('en-US')} / year`,
+    );
+    await expect(row('Active buyer prompts').getByRole('cell').nth(index)).toHaveText(
+      `${plan.name}: ${String(plan.promptLimit)}`,
+    );
+    await expect(row('Checks per day').getByRole('cell').nth(index)).toHaveText(
+      `${plan.name}: ${String(plan.dailyChecks)}`,
+    );
+    await expect(row('Markets').getByRole('cell').nth(index)).toHaveText(
+      `${plan.name}: ${String(marketLimits[plan.id])}`,
+    );
+  }
+  expect(publicPlans.map((plan) => [plan.monthlyPriceUsd, plan.annualPriceUsd])).toEqual([
+    [29, 290],
+    [79, 790],
+    [149, 1490],
+  ]);
+  await expect(table.getByRole('rowheader')).toHaveCount(10);
+
+  const differences = page.getByRole('switch', { name: 'Show differences only' });
+  await expect(differences).toHaveAttribute('aria-checked', 'false');
+  await differences.focus();
+  await page.keyboard.press('Space');
+  await expect(differences).toHaveAttribute('aria-checked', 'true');
+  // Engines, workspaces, competitors and evidence tools are the same on every plan.
+  await expect(table.getByRole('rowheader')).toHaveCount(5);
+  await expect(row('AI search engines')).toHaveCount(0);
+  await expect(row('Markets')).toHaveCount(1);
+  await page.screenshot({
+    path: testInfo.outputPath('pricing-differences-only.png'),
+    fullPage: true,
+  });
+  await page.keyboard.press('Enter');
+  await expect(differences).toHaveAttribute('aria-checked', 'false');
+  await expect(table.getByRole('rowheader')).toHaveCount(10);
 });
 
 test('a downgrade keeps prompts readable and asks which remain active', async ({ page }) => {
