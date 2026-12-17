@@ -138,8 +138,7 @@ async function mockWorkspace(page: Page, initial: V2ProjectPayload, failFirstSav
   return { saves, mutations };
 }
 
-const next = (page: Page, name: string) =>
-  page.getByRole('button', { name, exact: true }).click();
+const next = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
 
 async function manualSetup(page: Page, website = 'cedarflow.example') {
   await page.getByLabel('Website address', { exact: true }).fill(website);
@@ -193,6 +192,27 @@ test('a new account sets up by hand, retries a failed save with the same request
   );
 });
 
+test('the AI stage shimmer is static under reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockWorkspace(page, newAccount);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/v2/onboarding/suggestions', async (route) => {
+    await pending;
+    await route.fulfill({ json: { data: suggestion } });
+  });
+  await page.goto('/app/onboarding');
+  await page.getByLabel('Website address', { exact: true }).fill('cedarflow.example');
+  await next(page, 'Read my website');
+  const shimmer = page.locator('.onb-progress .onb-shimmer');
+  await expect(shimmer).toHaveText('Opening your homepage');
+  expect(await shimmer.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
+  release();
+  await expect(page.getByRole('heading', { name: 'Is this your business?' })).toBeVisible();
+});
+
 test('AI setup shows progress, fills an editable draft, and saves the edited prompts with their market', async ({
   page,
 }, testInfo) => {
@@ -211,7 +231,11 @@ test('AI setup shows progress, fills an editable draft, and saves the edited pro
   await page.goto('/app/onboarding');
   await page.getByLabel('Website address', { exact: true }).fill('cedarflow.example');
   await next(page, 'Read my website');
-  await expect(page.getByRole('status').filter({ hasText: 'Opening your homepage' })).toBeVisible();
+  const progress = page.getByRole('status').filter({ hasText: 'Opening your homepage' });
+  await expect(progress).toBeVisible();
+  // Only the active stage shimmers.
+  await expect(progress.locator('.onb-shimmer')).toHaveCount(1);
+  await expect(progress.locator('.onb-shimmer')).toHaveText('Opening your homepage');
   await expect(page.getByLabel('Website address', { exact: true })).toBeDisabled();
   expect(saves).toEqual([]);
   release();
@@ -287,7 +311,11 @@ test('unavailable AI setup keeps the website and offers setup by hand', async ({
 test('an existing Perplexity subscription runs the first check only after the final confirmation', async ({
   page,
 }) => {
-  const initial = { ...project, project: null, plan: { ...legacyPlan, interval: 'month' as const } };
+  const initial = {
+    ...project,
+    project: null,
+    plan: { ...legacyPlan, interval: 'month' as const },
+  };
   await mockWorkspace(page, initial);
   const scans: unknown[] = [];
   await page.route('**/api/v2/scans', async (route) => {
@@ -314,7 +342,9 @@ test('staging owner reviews onboarding without saving or starting checks', async
     await route.fulfill({ json: { data: suggestion } });
   });
   await page.goto('/app/onboarding?review=1');
-  await expect(page.getByText('Staging review. Your existing project stays unchanged.')).toBeVisible();
+  await expect(
+    page.getByText('Staging review. Your existing project stays unchanged.'),
+  ).toBeVisible();
   await page.getByLabel('Website address', { exact: true }).fill('cedarflow.example');
   await next(page, 'Read my website');
   await expect(page.getByLabel('Brand name', { exact: true })).toHaveValue('CedarFlow');

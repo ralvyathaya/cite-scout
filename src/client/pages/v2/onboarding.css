@@ -214,8 +214,54 @@
     box-shadow: 0 0 0 4px #1559e422;
   }
 }
+/* Text shimmer on the active AI stage. CSS port of uiarc text-shimmer
+   (https://uiarc.dev/components/text-shimmer, MIT, (c) 2026 Elia Kuratli): a light band
+   in the text colour sweeps over a muted base. No motion library (LazyMotion strict). */
+.onb-shimmer {
+  --onb-shimmer-base: color-mix(in oklab, currentColor 45%, #ffffff);
+  background-image: linear-gradient(
+    90deg,
+    var(--onb-shimmer-base) 0%,
+    var(--onb-shimmer-base) 35%,
+    currentColor 50%,
+    var(--onb-shimmer-base) 65%,
+    var(--onb-shimmer-base) 100%
+  );
+  background-size: 250% 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: onb-shimmer 1.8s linear infinite;
+}
+@keyframes onb-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+@supports not (color: color-mix(in oklab, red, blue)) {
+  .onb-shimmer {
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .onb-shimmer {
+    background: none;
+    -webkit-text-fill-color: currentColor;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .onb-progress li[data-state='now'] > span:first-child {
+    animation: none;
+  }
+  .onb-shimmer {
+    background: none;
+    -webkit-text-fill-color: currentColor;
     animation: none;
   }
 }
