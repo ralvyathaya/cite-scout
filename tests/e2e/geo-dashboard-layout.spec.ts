@@ -115,6 +115,34 @@ test('search opens on tips and recent items and lists pages with icons only once
   await expect(dialog).toBeHidden();
 });
 
+test('sources and settings tabs are underline tabs with the blue active state', async ({
+  page,
+}) => {
+  const blue = 'rgb(22, 98, 249)';
+  for (const [path, name] of [
+    ['/app/sources?fixture=1', 'Sources views'],
+    ['/app/settings?fixture=1', 'Settings sections'],
+  ] as const) {
+    await page.goto(path);
+    const tabs = page.getByRole('navigation', { name });
+    const active = tabs.locator('a[aria-current]').first();
+    await expect(active).toHaveCSS('color', blue);
+    await expect(active).toHaveCSS('border-bottom-color', blue);
+    await expect(active).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    const other = tabs.locator('a:not([aria-current])').first();
+    await expect(other).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
+    // Keyboard: the next tab is reachable and Enter makes it the active one.
+    const label = await other.innerText();
+    await other.focus();
+    await page.keyboard.press('Enter');
+    await expect(tabs.getByRole('link', { name: label, exact: true })).toHaveAttribute(
+      'aria-current',
+      /page|location/u,
+    );
+    await expect(tabs.getByRole('link', { name: label, exact: true })).toHaveCSS('color', blue);
+  }
+});
+
 test('a workspace without a paid plan shows one billing action and keeps usage in details', async ({
   page,
 }) => {
