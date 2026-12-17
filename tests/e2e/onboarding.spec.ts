@@ -243,6 +243,18 @@ test('AI setup shows progress, fills an editable draft, and saves the edited pro
   await expect(page.getByText('Example result. No website or AI request was made.')).toBeVisible();
   await expect(page.getByLabel('Brand name', { exact: true })).toHaveValue('CedarFlow');
   await expect(page.getByLabel('Competitor 1', { exact: true })).toHaveValue('Rival');
+  // Each competitor has a logo slot: a globe for unknown names, a bundled mark when one matches.
+  const firstRow = page
+    .locator('.onb-add-row')
+    .filter({ has: page.getByLabel('Competitor 1', { exact: true }) });
+  await expect(firstRow.locator('[data-brand-slot] svg')).toBeVisible();
+  await expect(firstRow.locator('[data-brand-slot] img')).toHaveCount(0);
+  await page.getByLabel('Competitor 1', { exact: true }).fill('Otterly AI');
+  await expect(firstRow.locator('[data-brand-slot] img')).toHaveAttribute(
+    'src',
+    '/brand/marks/otterly.png',
+  );
+  await page.getByLabel('Competitor 1', { exact: true }).fill('Rival');
   await page.getByLabel('Brand name', { exact: true }).fill('Edited CedarFlow');
   await next(page, 'Looks right');
   await next(page, 'Write my prompts');
