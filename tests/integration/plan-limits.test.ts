@@ -360,6 +360,26 @@ describe('public plan monitoring limits', () => {
       'google_aio',
     ]);
   });
+  it('rejects saving an engine outside the plan through the settings route', async () => {
+    const { env, owner } = await subscriber(3);
+    const app = new Hono<{ Bindings: CloudflareBindings }>().route('/api/v2', v2Routes);
+    const response = await app.request(
+      '/api/v2/geo/settings',
+      {
+        method: 'PUT',
+        headers: { Cookie: await cookie(owner.userId), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...settings,
+          dailyEnabled: false,
+          engines: ['perplexity', 'chatgpt_search'],
+        }),
+      },
+      env,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: 'ENGINE_NOT_IN_PLAN' } });
+    expect((await readGeoSettings(env, owner.userId)).configured).toBe(false);
+  });
   it('refuses to opt into Claude while its flag, key or budget ceiling is missing', async () => {
     const { env, owner } = await subscriber(3);
     const withClaude = {
