@@ -85,11 +85,7 @@ const label = (id: string) => {
 /** Stage text for a long AI call. The server does not stream, so stages follow elapsed time. */
 function stageFor(seconds: number, markets: string[]) {
   const names = markets.map(label).join(', ');
-  const list = [
-    'Opening your homepage',
-    'Understanding your business',
-    `Writing prompts for ${names}`,
-  ];
+  const list = ['Reading your homepage', 'Finding competitors', `Writing prompts for ${names}`];
   return { list, index: seconds < 6 ? 0 : seconds < 14 ? 1 : 2 };
 }
 

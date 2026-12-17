@@ -207,7 +207,7 @@ test('the AI stage shimmer is static under reduced motion', async ({ page }) => 
   await page.getByLabel('Website address', { exact: true }).fill('cedarflow.example');
   await next(page, 'Read my website');
   const shimmer = page.locator('.onb-progress .onb-shimmer');
-  await expect(shimmer).toHaveText('Opening your homepage');
+  await expect(shimmer).toHaveText('Reading your homepage');
   expect(await shimmer.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
   release();
   await expect(page.getByRole('heading', { name: 'Is this your business?' })).toBeVisible();
@@ -231,11 +231,13 @@ test('AI setup shows progress, fills an editable draft, and saves the edited pro
   await page.goto('/app/onboarding');
   await page.getByLabel('Website address', { exact: true }).fill('cedarflow.example');
   await next(page, 'Read my website');
-  const progress = page.getByRole('status').filter({ hasText: 'Opening your homepage' });
+  const progress = page.getByRole('status').filter({ hasText: 'Reading your homepage' });
   await expect(progress).toBeVisible();
+  await expect(progress).toContainText('Finding competitors');
+  await expect(progress).toContainText('Writing prompts for United States (English)');
   // Only the active stage shimmers.
   await expect(progress.locator('.onb-shimmer')).toHaveCount(1);
-  await expect(progress.locator('.onb-shimmer')).toHaveText('Opening your homepage');
+  await expect(progress.locator('.onb-shimmer')).toHaveText('Reading your homepage');
   await expect(page.getByLabel('Website address', { exact: true })).toBeDisabled();
   expect(saves).toEqual([]);
   release();
