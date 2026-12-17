@@ -66,6 +66,7 @@ import { useGuideMilestone } from './workspace-guide';
 import { isPlaybookListState } from './playbook-navigation';
 import { WorkspaceModal, ChoiceButtons, ChoiceList, ActiveFilters } from './WorkspaceControls';
 import { GeoFollowUpDialog } from './GeoFollowUpDialog';
+import { CancelFlow } from './CancelFlow';
 import { MarketSettings } from './MarketSettings';
 import { PeriodEmpty } from './PeriodEmpty';
 import { actionCopy, actionSummary, contentBriefFor } from './action-copy';
@@ -5054,6 +5055,8 @@ export function GeoBilling() {
     billing.data?.plansEnabled === true &&
     billing.data.checkoutOptions?.some((option) => option.available) === true;
   const canManage = billing.data?.portalAvailable === true && !fixtureMode().requested;
+  const cancellable =
+    canManage && ['active', 'on_trial'].includes(billing.data?.subscription?.status ?? '');
   const checkoutReturned = params.get('checkout') === 'complete';
   async function openBilling(action: 'portal' | BillingSelection) {
     if (pending.current) return;
@@ -5181,7 +5184,17 @@ export function GeoBilling() {
             <p className="text-body text-text-secondary">
               Manage payment details and download invoices from your billing portal.
             </p>
-            {canChoosePlan && manage}
+            {(canChoosePlan || cancellable) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {canChoosePlan && manage}
+                {cancellable && (
+                  <CancelFlow
+                    disabled={operation !== null}
+                    onContinue={() => openBilling('portal')}
+                  />
+                )}
+              </div>
+            )}
           </section>
         )}
         {data.project && (

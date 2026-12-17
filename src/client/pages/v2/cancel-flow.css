@@ -1,0 +1,73 @@
+/* Cancel flow: our own layout. Inspired by the public uiarc cancel-flow preview; no Arc Pro code. */
+.cancel-flow-reasons {
+  display: grid;
+  gap: 0.5rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+@media (min-width: 640px) {
+  .cancel-flow-reasons {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.cancel-flow-reason {
+  display: flex;
+  min-height: 2.75rem;
+  cursor: pointer;
+  align-items: center;
+  gap: 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--card);
+  padding: 0.625rem 0.75rem;
+  font-size: 0.875rem;
+  color: var(--foreground);
+}
+
+.cancel-flow-reason:hover {
+  background: var(--surface-subtle);
+}
+
+.cancel-flow-reason:has(input:checked) {
+  border-color: var(--primary);
+  background: var(--surface-selected);
+}
+
+.cancel-flow-reason:has(input:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.cancel-flow-reason input {
+  accent-color: var(--primary);
+}
+
+.cancel-flow-keep {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding-left: 1.125rem;
+  list-style: disc;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cancel-flow-step {
+    animation: cancel-flow-in 180ms ease-out;
+  }
+
+  @keyframes cancel-flow-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
