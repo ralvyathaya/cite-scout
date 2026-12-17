@@ -132,6 +132,7 @@ export function Footer() {
               <Link to="/#product">Overview</Link>
               <Link to="/#how-it-works">How it works</Link>
               <Link to="/pricing">Pricing</Link>
+              <Link to="/changelog">Changelog</Link>
             </nav>
             <nav aria-label="Account">
               <h2>Account</h2>
@@ -151,11 +152,11 @@ export function Footer() {
               <Link to="/terms">Terms</Link>
             </nav>
           </div>
-          {/* Plain text on purpose: there is no public status page to link to yet. */}
-          <p className="site-footer-status">
+          {/* Links to /status, which shows each row /api/status reports, paused ones included. */}
+          <Link to="/status" className="site-footer-status">
             <span aria-hidden="true" />
             All systems online
-          </p>
+          </Link>
         </div>
       </div>
     </footer>

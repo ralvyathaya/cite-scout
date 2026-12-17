@@ -54,7 +54,7 @@ test.describe('public visitor', () => {
       if (/plus-jakarta|newsreader|fonts\.(googleapis|gstatic)\.com/i.test(request.url()))
         unwantedFonts.push(request.url());
     });
-    for (const path of ['/', '/demo', '/pricing', '/login', '/privacy', '/terms']) {
+    for (const path of ['/', '/demo', '/pricing', '/login', '/privacy', '/terms', '/changelog']) {
       await page.goto(path);
       await expect(page.locator('body')).toHaveCSS('font-family', /Switzer/);
       for (const heading of await page.locator('.font-display').all()) {
@@ -263,6 +263,25 @@ test.describe('public visitor', () => {
     await question.press('Enter');
     await expect(question).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByText(/from the self-serve billing portal/)).toBeHidden();
+
+    // Arrow keys, Home and End move focus between questions without opening them.
+    const questions = page.locator('.pricing-faq-item button');
+    await questions.first().focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(questions.nth(1)).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(questions.last()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(questions.first()).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(questions.last()).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(questions.first()).toBeFocused();
+    await expect(questions.nth(1)).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('link', { name: 'support@cite-scout.com' })).toHaveAttribute(
+      'href',
+      'mailto:support@cite-scout.com',
+    );
   });
 
   test('plan setup preserves a bounded selection through sign-in', async ({ page }) => {
@@ -297,12 +316,79 @@ test.describe('public visitor', () => {
       'href',
       '/terms',
     );
-    // Plain status text, not a link, and no newsletter form or social row.
-    await expect(footer.getByText('All systems online', { exact: true })).toBeVisible();
-    await expect(footer.getByRole('link', { name: /systems online/ })).toHaveCount(0);
+    // The status line links to /status, and there is no newsletter form or social row.
+    await expect(footer.getByRole('link', { name: 'All systems online' })).toHaveAttribute(
+      'href',
+      '/status',
+    );
     await expect(footer.getByRole('textbox')).toHaveCount(0);
     await expect(footer.getByRole('link', { name: /Get started|Start free trial/ })).toHaveCount(0);
     expect(await footer.getByText('Built for The Build Games').count()).toBe(0);
+  });
+
+  test('changelog lists entries newest first and is linked from the footer', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('contentinfo').getByRole('link', { name: 'Changelog' }).click();
+    await expect(page).toHaveURL(/\/changelog$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Changelog');
+    await expect(page).toHaveTitle('Changelog — CiteScout');
+    const dates = await page
+      .locator('main time')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('datetime') ?? ''));
+    expect(dates.length).toBeGreaterThan(0);
+    expect([...dates].sort().reverse()).toEqual(dates);
+    await expect(page.getByText(/New plan sales are still closed/)).toBeVisible();
+  });
+
+  test('status page shows exactly the words /api/status reports', async ({ page, request }) => {
+    const live = (await (await request.get('/api/status')).json()) as {
+      data: Record<string, string>;
+    };
+    const label = { ok: 'Operational', delayed: 'Delayed', paused: 'Paused', down: 'Down' };
+    const rows = [
+      ['Website and API', 'api'],
+      ['Database', 'database'],
+      ['Scheduled jobs', 'scheduledJobs'],
+      ['Monitoring checks', 'monitoring'],
+    ] as const;
+    await page.goto('/status');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Status');
+    for (const [name, key] of rows) {
+      const word = label[live.data[key] as keyof typeof label];
+      await expect(page.locator('.status-list li', { hasText: name })).toContainText(word);
+    }
+
+    // A degraded answer is shown as it is, never as "Operational".
+    await page.route('**/api/status', (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            api: 'ok',
+            database: 'down',
+            scheduledJobs: 'delayed',
+            monitoring: 'paused',
+            checkedAt: '2026-12-17T12:00:00.000Z',
+          },
+        },
+      }),
+    );
+    await page.reload();
+    await expect(page.locator('.status-list li', { hasText: 'Database' })).toContainText('Down');
+    await expect(page.locator('.status-list li', { hasText: 'Scheduled jobs' })).toContainText(
+      'Delayed',
+    );
+    await expect(page.locator('.status-list li', { hasText: 'Monitoring checks' })).toContainText(
+      'Paused',
+    );
+    await expect(page.getByText('Operational')).toHaveCount(1);
+    await expect(page.locator('main time')).toHaveAttribute('datetime', '2026-12-17T12:00:00.000Z');
+
+    await page.route('**/api/status', (route) => route.fulfill({ status: 500, body: 'boom' }));
+    await page.reload();
+    await expect(
+      page.getByText('Status could not be loaded. Try again in a minute.'),
+    ).toBeVisible();
+    await expect(page.getByText('Operational')).toHaveCount(0);
   });
 
   test('unknown routes show a marketing 404 with way home', async ({ page }) => {
@@ -325,6 +411,8 @@ for (const width of [320, 768, 1280, 1440]) {
       '/login',
       '/privacy',
       '/terms',
+      '/changelog',
+      '/status',
       '/missing-page',
     ]) {
       await page.goto(path);
@@ -410,6 +498,54 @@ test.describe('document metadata', () => {
 
     const sitemap = await request.get('/sitemap.xml');
     expect(sitemap.status()).toBe(200);
+    const urls = await sitemap.text();
+    for (const path of ['/changelog', '/status', '/pricing'])
+      expect(urls).toContain(`<loc>https://cite-scout.com${path}</loc>`);
+    expect(urls).not.toContain('/login');
+  });
+
+  test('each public route declares its own canonical URL', async ({ page }) => {
+    const canonical = page.locator('link[rel="canonical"]');
+    const ogUrl = page.locator('meta[property="og:url"]');
+    const robots = page.locator('meta[name="robots"]');
+    for (const [path, url] of [
+      ['/', 'https://cite-scout.com/'],
+      ['/pricing', 'https://cite-scout.com/pricing'],
+      ['/pricing/', 'https://cite-scout.com/pricing'],
+      ['/pricing?interval=year#faq-heading', 'https://cite-scout.com/pricing'],
+      ['/changelog', 'https://cite-scout.com/changelog'],
+      ['/status', 'https://cite-scout.com/status'],
+      ['/status/', 'https://cite-scout.com/status'],
+    ] as const) {
+      await page.goto(path);
+      await expect(canonical, path).toHaveAttribute('href', url);
+      await expect(ogUrl, path).toHaveAttribute('content', url);
+      await expect(robots, path).toHaveCount(0);
+    }
+    // Client navigation back home restores the root values, never a stale /pricing canonical.
+    await page.getByRole('link', { name: 'CiteScout home' }).first().click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(canonical).toHaveAttribute('href', 'https://cite-scout.com/');
+    await expect(ogUrl).toHaveAttribute('content', 'https://cite-scout.com/');
+  });
+
+  test('sign-in, the workspace and the 404 are not indexed', async ({ page }) => {
+    const robots = page.locator('meta[name="robots"]');
+    for (const path of ['/login', '/login?mode=signup', '/app', '/app/settings']) {
+      await page.goto(path);
+      await expect(robots, path).toHaveAttribute('content', 'noindex');
+    }
+    await page.goto('/nope');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
+    await expect(robots).toHaveAttribute('content', 'noindex');
+    await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
+    // Leaving the 404 puts the canonical back and drops noindex.
+    await page.getByRole('link', { name: 'See pricing' }).click();
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://cite-scout.com/pricing',
+    );
+    await expect(robots).toHaveCount(0);
   });
 });
 
@@ -570,12 +706,23 @@ test.describe('authenticated workspace', () => {
     expect(await response.json()).toMatchObject({ error: { code: 'TURNSTILE_REQUIRED' } });
   });
 
-  test('health endpoint stays clean and public', async ({ request }) => {
-    const response = await request.get('/api/health');
-    const text = await response.text();
-    expect(response.status(), text).toBe(200);
-    for (const leaked of ['DB', 'database_id', 'PERPLEXITY', 'BETTER_AUTH', 'OPERATOR']) {
-      expect(text).not.toContain(leaked);
+  test('health and status endpoints stay clean and public', async ({ request }) => {
+    for (const path of ['/api/health', '/api/status', '/api/status?debug=1']) {
+      const response = await request.get(path);
+      const text = await response.text();
+      expect(response.status(), text).toBe(200);
+      for (const leaked of [
+        'DB',
+        'database_id',
+        'PERPLEXITY',
+        'BETTER_AUTH',
+        'OPERATOR',
+        'GEO_SCANS',
+        'rate_limits',
+        'error',
+      ]) {
+        expect(text, path).not.toContain(leaked);
+      }
     }
   });
 });
