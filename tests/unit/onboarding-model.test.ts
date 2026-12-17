@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { defaultGeoEngines } from '../../src/shared/geo';
+import { publicPlans } from '../../src/shared/plans';
 import {
   applyPreselection,
+  chosenEngines,
+  competitorReason,
   emptyDraft,
+  enginesToSave,
+  roundOverDaily,
   limitsFor,
   marketProblem,
   marketsToFetch,
@@ -10,6 +16,7 @@ import {
   projectBody,
   promptProblem,
   suggestedMarket,
+  toProfile,
   type Draft,
 } from '../../src/client/pages/v2/onboarding-model';
 
@@ -125,5 +132,56 @@ describe('onboarding model', () => {
     expect(body.prompts[0]).toMatchObject({ country: 'DE', language: 'de', source: 'ai' });
     expect(body.prompts.filter((p) => p.country === 'US')).toHaveLength(5);
     expect(body.canonicalDomain).toBe('example.com');
+  });
+
+  it('keeps the AI reason per competitor name and drops it once the name is edited', () => {
+    const profile = toProfile({
+      brandName: 'Acme',
+      brandEvidence: '',
+      category: 'x',
+      audience: 'y',
+      offers: [],
+      siteLanguage: 'en',
+      tone: 'plain',
+      competitors: [{ name: ' Rival ', reason: 'Sells the same tool.' }],
+    });
+    expect(profile.competitors).toEqual([' Rival ']);
+    expect(competitorReason(profile, profile.competitors[0] ?? '')).toBe('Sells the same tool.');
+    expect(competitorReason(profile, 'Rival Inc')).toBeNull();
+    expect(competitorReason(profile, '')).toBeNull();
+    expect(competitorReason(profile, 'constructor')).toBeNull();
+    // A draft saved before reasons existed has no field and shows no hint.
+    const old = draft(['US-en']).profile;
+    expect(old && competitorReason(old, 'Rival')).toBeNull();
+    // The reason is never sent with the project.
+    const body = projectBody({ ...draft(['US-en']), profile }, 'key-12345');
+    expect(body.competitors).toEqual([{ name: 'Rival', canonicalDomain: null }]);
+  });
+
+  it('saves engines only when the choice differs from the plan default', () => {
+    const plan = publicPlans[0].engines;
+    const base = draft(['US-en']);
+    expect(chosenEngines(base, plan)).toEqual(['perplexity', 'openai_web_search', 'google_aio']);
+    expect(enginesToSave(base, plan)).toBeNull();
+    // Same engines in another order is still the default.
+    expect(
+      enginesToSave({ ...base, engines: ['google_aio', 'perplexity', 'openai_web_search'] }, plan),
+    ).toBeNull();
+    expect(enginesToSave({ ...base, engines: ['perplexity'] }, plan)).toEqual(['perplexity']);
+    expect(
+      enginesToSave({ ...base, engines: [...defaultGeoEngines(plan), 'claude_web_search'] }, plan),
+    ).toContain('claude_web_search');
+    // Engines outside the plan never reach the save; an empty pick saves nothing.
+    expect(chosenEngines({ ...base, engines: ['chatgpt_search', 'perplexity'] }, plan)).toEqual([
+      'perplexity',
+    ]);
+    expect(enginesToSave({ ...base, engines: [] }, plan)).toBeNull();
+  });
+
+  it('flags a round larger than the daily checks', () => {
+    // Starter: 5 prompts x 4 engines = 20 > 15; 3 engines fit exactly.
+    expect(roundOverDaily(5, 4, 15)).toBe(20);
+    expect(roundOverDaily(5, 3, 15)).toBeNull();
+    expect(roundOverDaily(3, 4, 15)).toBeNull();
   });
 });

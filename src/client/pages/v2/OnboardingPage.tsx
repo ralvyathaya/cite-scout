@@ -11,7 +11,9 @@ import { usePageTitle } from '../../use-page-title';
 import { countryName, languageName, parseMarketId } from '../../../shared/markets';
 import type { OnboardingPromptsSuggestion, RegeneratedPrompt } from '../../../shared/onboarding';
 import type { V2ProjectPayload } from '../../../shared/v2';
-import type { GeoTrial } from '../../../shared/geo-trial';
+import { geoTrialEngine, type GeoTrial } from '../../../shared/geo-trial';
+import { defaultGeoEngines, geoSurfaces, type GeoSettings } from '../../../shared/geo';
+import { publicPlans } from '../../../shared/plans';
 import { ApiError, api } from './api';
 import { fixtureMode } from './geo-fixture-mode';
 import { trialRunPath, trialSummary, useTrialStatus } from './geo-trial';
@@ -19,12 +21,15 @@ import { saveGuide } from './workspace-guide';
 import { OnboardingBrand } from './OnboardingBrand';
 import { OnboardingMarkets } from './OnboardingMarkets';
 import { OnboardingPrompts } from './OnboardingPrompts';
+import { OnboardingEngines, type EngineChoice } from './OnboardingEngines';
 import {
   READ_MARKET_ID,
   STEPS,
   applyPreselection,
+  chosenEngines,
   clearDraft,
   emptyProfile,
+  enginesToSave,
   limitsFor,
   loadDraft,
   marketProblem,
@@ -85,11 +90,7 @@ const label = (id: string) => {
 /** Stage text for a long AI call. The server does not stream, so stages follow elapsed time. */
 function stageFor(seconds: number, markets: string[]) {
   const names = markets.map(label).join(', ');
-  const list = [
-    'Opening your homepage',
-    'Understanding your business',
-    `Writing prompts for ${names}`,
-  ];
+  const list = ['Reading your homepage', 'Finding competitors', `Writing prompts for ${names}`];
   return { list, index: seconds < 6 ? 0 : seconds < 14 ? 1 : 2 };
 }
 
@@ -150,6 +151,38 @@ export function V2Onboarding() {
   const canStartTrial = trial.data?.state === 'eligible';
   const limits = limitsFor(data.plan);
   const planName = data.plan?.name ?? (baseline || canStartTrial ? 'Your trial' : null);
+  // Only the paid branch of create() saves engines; every other case shows a locked list.
+  const paidSetup =
+    !selectedPlan && !baseline && data.canScan && data.plan && data.plan.id !== 'legacy_perplexity'
+      ? data.plan
+      : null;
+  const pickedPlan =
+    selectedPlan && !data.plan
+      ? publicPlans.find((plan) => plan.id === selectedPlan.planId)
+      : undefined;
+  const engineChoice: EngineChoice | null = paidSetup
+    ? { mode: 'edit', planEngines: paidSetup.engines, dailyChecks: paidSetup.dailyChecks }
+    : baseline
+      ? {
+          mode: 'locked',
+          engines: ['perplexity'],
+          note: data.plan
+            ? 'Your plan checks your prompts on Perplexity.'
+            : 'Your first check uses Perplexity.',
+        }
+      : canStartTrial
+        ? {
+            mode: 'locked',
+            engines: [geoTrialEngine],
+            note: `Your trial uses ${geoSurfaces[geoTrialEngine].label}. Pick more engines after you choose a plan.`,
+          }
+        : pickedPlan
+          ? {
+              mode: 'locked',
+              engines: defaultGeoEngines(pickedPlan.engines),
+              note: `${pickedPlan.name} checks these engines once you subscribe. Change them later in Settings.`,
+            }
+          : null;
 
   const [draft, setDraftState] = useState<Draft>(() => loadDraft());
   const [error, setError] = useState<string | null>(null);
@@ -435,6 +468,30 @@ export function V2Onboarding() {
         }
       } else if (!selectedPlan && data.canScan && data.plan?.id !== 'legacy_perplexity') {
         next = '/app/settings#monitoring';
+        // The default choice sends nothing, so first-run Settings behaves as before.
+        const engines = paidSetup ? enginesToSave(draft, paidSetup.engines) : null;
+        if (engines) {
+          try {
+            const current = await api<GeoSettings>('/geo/settings');
+            await api(
+              '/geo/settings',
+              {
+                engines,
+                dailyEnabled: false,
+                languageCode: current.languageCode,
+                locationCode: current.locationCode,
+                device: current.device,
+              },
+              'PUT',
+            );
+          } catch (reason) {
+            notify(
+              'error',
+              'Project saved. Your engine choice was not saved.',
+              reason instanceof Error ? reason.message : 'Pick your engines in Settings.',
+            );
+          }
+        }
       }
       setDestination(next);
       clearDraft();
@@ -459,7 +516,11 @@ export function V2Onboarding() {
       else goTo(2);
     } else if (step === 2) void toPrompts();
     else if (step === 3) {
-      const problem = promptProblem(draft, limits);
+      const problem =
+        promptProblem(draft, limits) ??
+        (paidSetup && chosenEngines(draft, paidSetup.engines).length === 0
+          ? 'Pick at least one AI engine.'
+          : null);
       if (problem) setError(problem);
       else goTo(4);
     } else void create();
@@ -603,6 +664,9 @@ export function V2Onboarding() {
               regenerating={regenerating}
               retrying={retrying}
             />
+          )}
+          {step === 3 && engineChoice && (
+            <OnboardingEngines choice={engineChoice} draft={draft} update={update} />
           )}
 
           {step === 4 && draft.profile && (
