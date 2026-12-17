@@ -84,8 +84,12 @@ test('header search and notifications open saved workspace items', async ({ page
 
 test('search opens on tips and recent items and lists pages with icons only once typed', async ({
   page,
+  isMobile,
 }) => {
   await page.goto('/app/overview?fixture=1');
+  const chip = page.getByRole('button', { name: 'Search workspace' }).locator('kbd');
+  if (isMobile) await expect(chip).toBeHidden();
+  else await expect(chip).toHaveText(/^(Ctrl K|⌘ K)$/u);
   await page.keyboard.press('Control+k');
   const dialog = page.getByRole('dialog', { name: 'Search workspace' });
   const query = dialog.getByRole('searchbox');

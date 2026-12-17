@@ -81,7 +81,7 @@ function SearchShortcut({ className = '' }: { className?: string }) {
   return (
     <kbd
       aria-hidden="true"
-      className={`ml-auto rounded border bg-surface-subtle px-1.5 font-sans text-[11px] leading-5 font-medium text-muted-foreground ${className}`}
+      className={`rounded border bg-surface-subtle px-1.5 font-sans text-[11px] leading-5 font-medium text-muted-foreground ${className}`}
     >
       {apple ? '⌘ K' : 'Ctrl K'}
     </kbd>
@@ -227,13 +227,14 @@ export function WorkspaceSearch({
       trigger={
         <Button
           variant="outline"
-          className="w-11 justify-center px-0 text-muted-foreground sm:w-48 sm:justify-start sm:pl-3 xl:w-[270px]"
+          className="w-11 justify-center px-0 text-muted-foreground sm:w-48 sm:justify-start sm:pr-2 sm:pl-3 xl:w-[270px]"
           aria-label="Search workspace"
           aria-keyshortcuts="Control+k Meta+k"
           type="button"
         >
           <Search className="size-4" aria-hidden="true" />
           <span className="text-body hidden sm:inline">Search workspace…</span>
+          <SearchShortcut className="ml-auto hidden sm:inline" />
         </Button>
       }
     >
@@ -277,7 +278,7 @@ export function WorkspaceSearch({
                   Press Enter to open the first result
                 </li>
                 <li className="flex min-h-9 items-center gap-2.5 px-2">
-                  <SearchShortcut className="ml-0" />
+                  <SearchShortcut />
                   <span className="sr-only">Control or Command K</span>
                   Opens search from any page
                 </li>
