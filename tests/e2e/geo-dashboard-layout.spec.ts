@@ -87,7 +87,9 @@ test('search opens on tips and recent items and lists pages with icons only once
   isMobile,
 }) => {
   await page.goto('/app/overview?fixture=1');
-  const chip = page.getByRole('button', { name: 'Search workspace' }).locator('kbd');
+  const trigger = page.getByRole('button', { name: 'Search workspace' });
+  await expect(trigger).toBeVisible();
+  const chip = trigger.locator('kbd');
   if (isMobile) await expect(chip).toBeHidden();
   else await expect(chip).toHaveText(/^(Ctrl K|⌘ K)$/u);
   await page.keyboard.press('Control+k');
