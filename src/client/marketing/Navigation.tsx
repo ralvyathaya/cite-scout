@@ -132,6 +132,7 @@ export function Footer() {
               <Link to="/#product">Overview</Link>
               <Link to="/#how-it-works">How it works</Link>
               <Link to="/pricing">Pricing</Link>
+              <Link to="/changelog">Changelog</Link>
             </nav>
             <nav aria-label="Account">
               <h2>Account</h2>

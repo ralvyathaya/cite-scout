@@ -9,6 +9,7 @@ import { PricingPlans } from '@/client/components/PricingPlans';
 import { PlanComparisonTable } from '@/client/components/PlanComparisonTable';
 import { Header, Footer } from '@/client/marketing/Navigation';
 import { PricingFaq } from '@/client/marketing/PricingFaq';
+import { Changelog } from '@/client/marketing/Changelog';
 import { ErrorBoundary } from '@/client/ErrorBoundary';
 import { OfflineBanner } from '@/client/OfflineBanner';
 import { Login } from '@/client/pages/Login';
@@ -522,6 +523,7 @@ export function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />
+        <Route path="/changelog" element={<Changelog />} />
         <Route
           path="/app/*"
           element={

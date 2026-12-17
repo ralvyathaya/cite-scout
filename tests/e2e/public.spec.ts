@@ -54,7 +54,7 @@ test.describe('public visitor', () => {
       if (/plus-jakarta|newsreader|fonts\.(googleapis|gstatic)\.com/i.test(request.url()))
         unwantedFonts.push(request.url());
     });
-    for (const path of ['/', '/demo', '/pricing', '/login', '/privacy', '/terms']) {
+    for (const path of ['/', '/demo', '/pricing', '/login', '/privacy', '/terms', '/changelog']) {
       await page.goto(path);
       await expect(page.locator('body')).toHaveCSS('font-family', /Switzer/);
       for (const heading of await page.locator('.font-display').all()) {
@@ -324,6 +324,20 @@ test.describe('public visitor', () => {
     expect(await footer.getByText('Built for The Build Games').count()).toBe(0);
   });
 
+  test('changelog lists entries newest first and is linked from the footer', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('contentinfo').getByRole('link', { name: 'Changelog' }).click();
+    await expect(page).toHaveURL(/\/changelog$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Changelog');
+    await expect(page).toHaveTitle('Changelog — CiteScout');
+    const dates = await page
+      .locator('main time')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('datetime') ?? ''));
+    expect(dates.length).toBeGreaterThan(0);
+    expect([...dates].sort().reverse()).toEqual(dates);
+    await expect(page.getByText(/New plan sales are still closed/)).toBeVisible();
+  });
+
   test('unknown routes show a marketing 404 with way home', async ({ page }) => {
     await page.goto('/this-route-does-not-exist');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
@@ -344,6 +358,7 @@ for (const width of [320, 768, 1280, 1440]) {
       '/login',
       '/privacy',
       '/terms',
+      '/changelog',
       '/missing-page',
     ]) {
       await page.goto(path);
@@ -444,6 +459,7 @@ test.describe('document metadata', () => {
       ['/pricing', 'https://cite-scout.com/pricing'],
       ['/pricing/', 'https://cite-scout.com/pricing'],
       ['/pricing?interval=year#faq-heading', 'https://cite-scout.com/pricing'],
+      ['/changelog', 'https://cite-scout.com/changelog'],
     ] as const) {
       await page.goto(path);
       await expect(canonical, path).toHaveAttribute('href', url);
