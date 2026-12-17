@@ -19,6 +19,7 @@ import { processFirstReportEmails } from './v2/first-report-email';
 import { publicGeoTrialAvailable } from './v2/geo-trial';
 import { BodyTooLargeError } from './http';
 import { feedbackRoutes } from './routes/feedback';
+import { recordCronHeartbeat, statusRoutes } from './routes/status';
 import { mcpTokenRoutes } from './routes/mcp-tokens';
 import { purgeMcpOldRows } from './mcp/cleanup';
 import { handleMcpRequest } from './mcp/handler';
@@ -117,6 +118,7 @@ function logRequest(
 }
 
 app.get('/api/health', (c) => c.json({ data: { status: 'ok', service: 'citescout' } }));
+app.route('/api/status', statusRoutes);
 app.get('/api/public-config', (c) =>
   c.json({
     data: {
@@ -240,6 +242,8 @@ async function scheduled(controller: ScheduledController, env: CloudflareBinding
     .bind(Date.now() - 90 * 86400000)
     .run();
   await purgeMcpOldRows(env.DB).catch(() => undefined); // Retention for MCP audit rows and dead tokens.
+  // Last, so a tick that crashed earlier leaves the heartbeat stale and /api/status says delayed.
+  await recordCronHeartbeat(env.DB).catch(() => undefined);
 }
 
 export default {

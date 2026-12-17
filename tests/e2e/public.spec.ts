@@ -316,9 +316,11 @@ test.describe('public visitor', () => {
       'href',
       '/terms',
     );
-    // Plain status text, not a link, and no newsletter form or social row.
-    await expect(footer.getByText('All systems online', { exact: true })).toBeVisible();
-    await expect(footer.getByRole('link', { name: /systems online/ })).toHaveCount(0);
+    // The status line links to /status, and there is no newsletter form or social row.
+    await expect(footer.getByRole('link', { name: 'All systems online' })).toHaveAttribute(
+      'href',
+      '/status',
+    );
     await expect(footer.getByRole('textbox')).toHaveCount(0);
     await expect(footer.getByRole('link', { name: /Get started|Start free trial/ })).toHaveCount(0);
     expect(await footer.getByText('Built for The Build Games').count()).toBe(0);
@@ -336,6 +338,57 @@ test.describe('public visitor', () => {
     expect(dates.length).toBeGreaterThan(0);
     expect([...dates].sort().reverse()).toEqual(dates);
     await expect(page.getByText(/New plan sales are still closed/)).toBeVisible();
+  });
+
+  test('status page shows exactly the words /api/status reports', async ({ page, request }) => {
+    const live = (await (await request.get('/api/status')).json()) as {
+      data: Record<string, string>;
+    };
+    const label = { ok: 'Operational', delayed: 'Delayed', paused: 'Paused', down: 'Down' };
+    const rows = [
+      ['Website and API', 'api'],
+      ['Database', 'database'],
+      ['Scheduled jobs', 'scheduledJobs'],
+      ['Monitoring checks', 'monitoring'],
+    ] as const;
+    await page.goto('/status');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Status');
+    for (const [name, key] of rows) {
+      const word = label[live.data[key] as keyof typeof label];
+      await expect(page.locator('.status-list li', { hasText: name })).toContainText(word);
+    }
+
+    // A degraded answer is shown as it is, never as "Operational".
+    await page.route('**/api/status', (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            api: 'ok',
+            database: 'down',
+            scheduledJobs: 'delayed',
+            monitoring: 'paused',
+            checkedAt: '2026-12-17T12:00:00.000Z',
+          },
+        },
+      }),
+    );
+    await page.reload();
+    await expect(page.locator('.status-list li', { hasText: 'Database' })).toContainText('Down');
+    await expect(page.locator('.status-list li', { hasText: 'Scheduled jobs' })).toContainText(
+      'Delayed',
+    );
+    await expect(page.locator('.status-list li', { hasText: 'Monitoring checks' })).toContainText(
+      'Paused',
+    );
+    await expect(page.getByText('Operational')).toHaveCount(1);
+    await expect(page.locator('main time')).toHaveAttribute('datetime', '2026-12-17T12:00:00.000Z');
+
+    await page.route('**/api/status', (route) => route.fulfill({ status: 500, body: 'boom' }));
+    await page.reload();
+    await expect(
+      page.getByText('Status could not be loaded. Try again in a minute.'),
+    ).toBeVisible();
+    await expect(page.getByText('Operational')).toHaveCount(0);
   });
 
   test('unknown routes show a marketing 404 with way home', async ({ page }) => {
@@ -359,6 +412,7 @@ for (const width of [320, 768, 1280, 1440]) {
       '/privacy',
       '/terms',
       '/changelog',
+      '/status',
       '/missing-page',
     ]) {
       await page.goto(path);
@@ -460,6 +514,8 @@ test.describe('document metadata', () => {
       ['/pricing/', 'https://cite-scout.com/pricing'],
       ['/pricing?interval=year#faq-heading', 'https://cite-scout.com/pricing'],
       ['/changelog', 'https://cite-scout.com/changelog'],
+      ['/status', 'https://cite-scout.com/status'],
+      ['/status/', 'https://cite-scout.com/status'],
     ] as const) {
       await page.goto(path);
       await expect(canonical, path).toHaveAttribute('href', url);
@@ -650,12 +706,23 @@ test.describe('authenticated workspace', () => {
     expect(await response.json()).toMatchObject({ error: { code: 'TURNSTILE_REQUIRED' } });
   });
 
-  test('health endpoint stays clean and public', async ({ request }) => {
-    const response = await request.get('/api/health');
-    const text = await response.text();
-    expect(response.status(), text).toBe(200);
-    for (const leaked of ['DB', 'database_id', 'PERPLEXITY', 'BETTER_AUTH', 'OPERATOR']) {
-      expect(text).not.toContain(leaked);
+  test('health and status endpoints stay clean and public', async ({ request }) => {
+    for (const path of ['/api/health', '/api/status', '/api/status?debug=1']) {
+      const response = await request.get(path);
+      const text = await response.text();
+      expect(response.status(), text).toBe(200);
+      for (const leaked of [
+        'DB',
+        'database_id',
+        'PERPLEXITY',
+        'BETTER_AUTH',
+        'OPERATOR',
+        'GEO_SCANS',
+        'rate_limits',
+        'error',
+      ]) {
+        expect(text, path).not.toContain(leaked);
+      }
     }
   });
 });

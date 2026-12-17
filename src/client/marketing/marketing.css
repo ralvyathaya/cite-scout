@@ -520,6 +520,42 @@ ol.landing-columns li::before {
     padding-bottom: 64px;
   }
 }
+/* Status page: one row per /api/status field. The dot repeats the word; the word carries it. */
+.status-list {
+  border-top: 1px solid var(--border);
+}
+.status-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-block: 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 15px;
+}
+.status-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--muted-foreground);
+}
+.status-word span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+.status-word[data-tone='ok'] span {
+  background: #12a150;
+}
+.status-word[data-tone='warn'] span {
+  background: #d97706;
+}
+.status-word[data-tone='down'] span {
+  background: #dc2626;
+}
 @media (prefers-reduced-motion: reduce) {
   .pricing-faq-icon,
   .pricing-faq-item button {
