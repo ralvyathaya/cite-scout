@@ -119,8 +119,9 @@ export function Footer() {
   return (
     <footer className="site-footer">
       <div className="site-width">
-        {/* Layout adapted from the Arc UI site footer (uiarc.dev, MIT, (c) 2026 Elia Kuratli):
-            intro, link columns, a quiet legal row and a large fading mark. CSS only, no motion. */}
+        {/* Layout adapted from the Arc UI site footer, columns variant (uiarc.dev, MIT,
+            (c) 2026 Elia Kuratli): brand and tagline, link columns, then copyright, legal links
+            and a status line. CSS only, no motion; no newsletter or socials (no backend). */}
         <div className="site-footer-grid">
           <div className="site-footer-intro">
             <Logo />
@@ -133,30 +134,37 @@ export function Footer() {
               <ArrowUpRight size={15} aria-hidden />
             </Link>
           </div>
-          <nav aria-label="Product">
-            <h2>Product</h2>
-            <Link to="/#product">Overview</Link>
-            <Link to="/demo">Demo</Link>
-            <Link to="/pricing">Pricing</Link>
-          </nav>
-          <nav aria-label="Account">
-            <h2>Account</h2>
-            <Link to="/login">Sign in</Link>
-            <a href="mailto:support@cite-scout.com">Support</a>
-          </nav>
+          <div className="site-footer-columns">
+            <nav aria-label="Product">
+              <h2>Product</h2>
+              <Link to="/#product">Overview</Link>
+              <Link to="/#how-it-works">How it works</Link>
+              <Link to="/pricing">Pricing</Link>
+            </nav>
+            <nav aria-label="Account">
+              <h2>Account</h2>
+              <Link to="/login">Sign in</Link>
+              <Link to="/login?mode=signup">Create account</Link>
+              <a href="mailto:support@cite-scout.com">Support</a>
+            </nav>
+          </div>
         </div>
         <div className="site-footer-bottom">
-          <p className="site-copyright">
-            © {String(new Date().getUTCFullYear())} CiteScout. All rights reserved.
+          <div className="site-footer-bottom-start">
+            <p className="site-copyright">
+              © {String(new Date().getUTCFullYear())} CiteScout. All rights reserved.
+            </p>
+            <nav aria-label="Legal" className="site-footer-legal">
+              <Link to="/privacy">Privacy</Link>
+              <Link to="/terms">Terms</Link>
+            </nav>
+          </div>
+          {/* Plain text on purpose: there is no public status page to link to yet. */}
+          <p className="site-footer-status">
+            <span aria-hidden="true" />
+            All systems online
           </p>
-          <nav aria-label="Legal" className="site-footer-legal">
-            <Link to="/privacy">Privacy Policy</Link>
-            <Link to="/terms">Terms</Link>
-          </nav>
         </div>
-      </div>
-      <div className="site-footer-mark" aria-hidden="true">
-        CiteScout
       </div>
     </footer>
   );

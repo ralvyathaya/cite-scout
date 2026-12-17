@@ -266,6 +266,18 @@ test.describe('public visitor', () => {
     const footer = page.getByRole('contentinfo');
     await expect(footer.getByText(/© \d{4} CiteScout/)).toBeVisible();
     await expect(footer.getByRole('link', { name: 'Support' })).toBeVisible();
+    await expect(footer.getByRole('link', { name: 'Privacy', exact: true })).toHaveAttribute(
+      'href',
+      '/privacy',
+    );
+    await expect(footer.getByRole('link', { name: 'Terms', exact: true })).toHaveAttribute(
+      'href',
+      '/terms',
+    );
+    // Plain status text, not a link, and no newsletter form or social row.
+    await expect(footer.getByText('All systems online', { exact: true })).toBeVisible();
+    await expect(footer.getByRole('link', { name: /systems online/ })).toHaveCount(0);
+    await expect(footer.getByRole('textbox')).toHaveCount(0);
     expect(await footer.getByText('Built for The Build Games').count()).toBe(0);
   });
 
