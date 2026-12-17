@@ -38,6 +38,7 @@ for (const name of [
   '0014_dodo_billing',
   '0015_mcp_tokens',
   '0016_remove_lemonsqueezy',
+  '0017_email_preferences',
 ]) {
   if (name === '0002_citescout_v2')
     db.exec(`

@@ -857,6 +857,18 @@ export const mcpAudit = sqliteTable(
   (table) => [index('mcp_audit_user_created_idx').on(table.userId, table.createdAt)],
 );
 
+// Retention email choices. A missing row means both emails are on. The token is random and only
+// lets its holder turn both emails off (one-click unsubscribe); it grants nothing else.
+export const emailPreferences = sqliteTable('email_preferences', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  weeklyDigest: integer('weekly_digest', { mode: 'boolean' }).notNull().default(true),
+  competitorAlerts: integer('competitor_alerts', { mode: 'boolean' }).notNull().default(true),
+  unsubscribeToken: text('unsubscribe_token').notNull().unique(),
+  updatedAt: timestamp('updated_at').notNull(),
+});
+
 export const projectRelations = relations(projects, ({ one, many }) => ({
   user: one(users, { fields: [projects.userId], references: [users.id] }),
   competitors: many(competitors),
@@ -902,6 +914,7 @@ export const schema = {
   geoMeasurementSamples,
   mcpTokens,
   mcpAudit,
+  emailPreferences,
 };
 
 export const sqliteForeignKeys = sql`PRAGMA foreign_keys = ON`;
