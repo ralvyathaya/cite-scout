@@ -410,6 +410,51 @@ test.describe('document metadata', () => {
 
     const sitemap = await request.get('/sitemap.xml');
     expect(sitemap.status()).toBe(200);
+    const urls = await sitemap.text();
+    for (const path of ['/changelog', '/status', '/pricing'])
+      expect(urls).toContain(`<loc>https://cite-scout.com${path}</loc>`);
+    expect(urls).not.toContain('/login');
+  });
+
+  test('each public route declares its own canonical URL', async ({ page }) => {
+    const canonical = page.locator('link[rel="canonical"]');
+    const ogUrl = page.locator('meta[property="og:url"]');
+    const robots = page.locator('meta[name="robots"]');
+    for (const [path, url] of [
+      ['/', 'https://cite-scout.com/'],
+      ['/pricing', 'https://cite-scout.com/pricing'],
+      ['/pricing/', 'https://cite-scout.com/pricing'],
+      ['/pricing?interval=year#faq-heading', 'https://cite-scout.com/pricing'],
+    ] as const) {
+      await page.goto(path);
+      await expect(canonical, path).toHaveAttribute('href', url);
+      await expect(ogUrl, path).toHaveAttribute('content', url);
+      await expect(robots, path).toHaveCount(0);
+    }
+    // Client navigation back home restores the root values, never a stale /pricing canonical.
+    await page.getByRole('link', { name: 'CiteScout home' }).first().click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(canonical).toHaveAttribute('href', 'https://cite-scout.com/');
+    await expect(ogUrl).toHaveAttribute('content', 'https://cite-scout.com/');
+  });
+
+  test('sign-in, the workspace and the 404 are not indexed', async ({ page }) => {
+    const robots = page.locator('meta[name="robots"]');
+    for (const path of ['/login', '/login?mode=signup', '/app', '/app/settings']) {
+      await page.goto(path);
+      await expect(robots, path).toHaveAttribute('content', 'noindex');
+    }
+    await page.goto('/nope');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
+    await expect(robots).toHaveAttribute('content', 'noindex');
+    await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
+    // Leaving the 404 puts the canonical back and drops noindex.
+    await page.getByRole('link', { name: 'See pricing' }).click();
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://cite-scout.com/pricing',
+    );
+    await expect(robots).toHaveCount(0);
   });
 });
 

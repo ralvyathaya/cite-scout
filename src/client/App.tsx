@@ -11,7 +11,7 @@ import { Header, Footer } from '@/client/marketing/Navigation';
 import { ErrorBoundary } from '@/client/ErrorBoundary';
 import { OfflineBanner } from '@/client/OfflineBanner';
 import { Login } from '@/client/pages/Login';
-import { usePageTitle } from '@/client/use-page-title';
+import { usePageMeta } from '@/client/use-page-title';
 import { trialSignupPath, usePublicConfig } from '@/client/lib/public-config';
 import { PublicConfigProvider } from '@/client/lib/PublicConfigProvider';
 
@@ -136,7 +136,11 @@ function PilotOffer({ trialAvailable }: { trialAvailable: boolean }) {
 }
 
 function Demo() {
-  usePageTitle('Example');
+  usePageMeta({
+    title: 'Example',
+    description:
+      'Follow a fictional company from an AI answer to a suggested task and a follow-up check. Sample data only.',
+  });
   return (
     <>
       <Header />
@@ -411,7 +415,11 @@ function Faq({ trialAvailable }: { trialAvailable: boolean }) {
 }
 
 function Pricing() {
-  usePageTitle('Pricing');
+  usePageMeta({
+    title: 'Pricing',
+    description:
+      'CiteScout plans for one brand: buyer prompts checked in AI search engines, with the same evidence tools in every plan.',
+  });
   const trialAvailable = usePublicConfig()?.geoTrialAvailable === true;
   return (
     <>
@@ -484,7 +492,10 @@ function Legal({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function Privacy() {
-  usePageTitle('Privacy policy');
+  usePageMeta({
+    title: 'Privacy policy',
+    description: 'What CiteScout stores, which providers process it, and how to ask for deletion.',
+  });
   return (
     <Legal title="Privacy policy">
       <p>
@@ -514,7 +525,10 @@ function Privacy() {
 }
 
 function Terms() {
-  usePageTitle('Terms of service');
+  usePageMeta({
+    title: 'Terms of service',
+    description: 'CiteScout terms: usage limits, billing, cancellation and refunds.',
+  });
   return (
     <Legal title="Terms of service">
       <p>
@@ -548,7 +562,7 @@ function Terms() {
 }
 
 function MarketingNotFound() {
-  usePageTitle('Page not found');
+  usePageMeta({ title: 'Page not found', notFound: true });
   return (
     <>
       <Header />
