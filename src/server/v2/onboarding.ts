@@ -352,6 +352,7 @@ export async function suggestWebsitePrompts(
   const stored = await storedResult(env, userId, input.requestId, sourceKey, true);
   if (stored) return stored as OnboardingPromptsSuggestion;
   const apiKey = openAiKey(env, config, config.ONBOARDING_SUGGESTIONS_DAILY_CAP);
+  const reused = await recentSiteProfile(env, userId, target.domain, input.review === true, timestamp);
   await expireStale(env, userId, timestamp);
   if (
     !(await reserveRun(env, config, {
@@ -359,17 +360,20 @@ export async function suggestWebsitePrompts(
       userId,
       sourceKey,
       timestamp,
-      reserved: CALL_RESERVE * (1 + markets.length),
+      reserved: CALL_RESERVE * (reused ? markets.length : 1 + markets.length),
       kind: 'run',
     }))
   )
     throw new Error('SUGGESTION_LIMIT_REACHED');
   let started = false;
   try {
-    const source = await provider.readWebsitePages(target.url);
+    const source = reused ? reused.source : await provider.readWebsitePages(target.url);
     await markDispatch(env, userId, input.requestId);
     started = true;
-    const understood = await provider.generateSiteProfile(apiKey, source);
+    // Adding a market: this user's recent site read is reused, so only the market calls are paid.
+    const understood = reused
+      ? { profile: reused.profile, model: reused.model, inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0 }
+      : await provider.generateSiteProfile(apiKey, source);
     const settled = await Promise.allSettled(
       markets.map((m) =>
         provider.generateMarketPrompts(apiKey, understood.profile, source, {
@@ -422,6 +426,36 @@ export async function suggestWebsitePrompts(
 }
 
 const likeEscape = (value: string) => value.replace(/[\\%_]/gu, (c) => `\\${c}`);
+/** A site read older than this is read again, so a site edited later is not missed. */
+const PROFILE_REUSE_MS = DAY;
+
+/**
+ * This user's latest website-setup-2 site read for the domain, finished within 24 hours, with
+ * the same review flag. Scoped by user_id: a profile is never shared across users by domain.
+ */
+async function recentSiteProfile(
+  env: CloudflareBindings,
+  userId: string,
+  domain: string,
+  review: boolean,
+  timestamp: number,
+) {
+  const row = await env.DB.prepare(
+    `SELECT model,draft_json FROM onboarding_suggestions
+    WHERE user_id=? AND state='succeeded' AND draft_json IS NOT NULL AND completed_at>?
+    AND source_key LIKE ? ESCAPE '\\'
+    ORDER BY completed_at DESC LIMIT 1`,
+  )
+    .bind(
+      userId,
+      timestamp - PROFILE_REUSE_MS,
+      `${onboardingSuggestionVersion2}:${review ? 'review:' : ''}${likeEscape(domain)}:%`,
+    )
+    .first<{ model: string; draft_json: string }>();
+  if (!row) return null;
+  const saved = JSON.parse(row.draft_json) as OnboardingPromptsSuggestion;
+  return { profile: saved.profile, source: saved.source, model: row.model };
+}
 
 /**
  * Replace one prompt in one market. Needs a saved website-setup-2 result for this website

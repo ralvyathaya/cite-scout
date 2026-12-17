@@ -6,6 +6,7 @@ import {
   onboardingErrorResponse,
   onboardingRequest,
   regenerateRequest,
+  suggestWebsitePrompts,
   suggestWebsiteSetup,
 } from '../../src/server/v2/onboarding';
 import { v2Routes } from '../../src/server/v2/routes';
@@ -454,4 +455,86 @@ it('routes market prompt requests: unsupported markets and bad bodies fail befor
   expect(regenerateRequest.parse({ ...base, market: m }).avoid).toEqual([]);
   expect(onboardingErrorResponse('MARKET_UNSUPPORTED')?.status).toBe(422);
   expect(onboardingErrorResponse('SOMETHING_ELSE')).toBeNull();
+});
+
+/** Synthetic website-setup-2 provider. No network call: every step is a mock. */
+function promptsProvider() {
+  return {
+    synthetic: true,
+    readWebsitePages: vi.fn().mockResolvedValue(example.source),
+    generateSiteProfile: vi.fn().mockResolvedValue({
+      profile: { brandName: example.draft.brandName, category: example.draft.category },
+      model: 'synthetic-profile-model',
+      inputTokens: 900,
+      outputTokens: 300,
+      estimatedCostUsd: 0.0002,
+    }),
+    generateMarketPrompts: vi.fn().mockResolvedValue({
+      prompts: [{ text: 'Which onboarding tool suits a small team?', intent: 'discovery' }],
+      rejected: 0,
+      model: onboardingModel,
+      inputTokens: 100,
+      outputTokens: 50,
+      estimatedCostUsd: 0.00004,
+    }),
+    regenerateMarketPrompt: vi.fn(),
+  };
+}
+const us = { country: 'US', language: 'en' },
+  de = { country: 'DE', language: 'de' };
+async function suggestionRow(id: string) {
+  return env.DB.prepare(
+    'SELECT model,input_tokens,output_tokens,reserved_cost_microusd FROM onboarding_suggestions WHERE id=?',
+  )
+    .bind(id)
+    .first<{
+      model: string;
+      input_tokens: number;
+      output_tokens: number;
+      reserved_cost_microusd: number;
+    }>();
+}
+
+it('adding a market reuses the same user recent site read and skips generateSiteProfile', async () => {
+  const account = await owner(),
+    settings = config(),
+    adapter = promptsProvider();
+  const first = await suggestWebsitePrompts(
+    settings,
+    account.userId,
+    { ...input(), markets: [us] },
+    adapter,
+  );
+  expect(adapter.generateSiteProfile).toHaveBeenCalledTimes(1);
+  const again = { ...input(), markets: [us, de] };
+  const second = await suggestWebsitePrompts(settings, account.userId, again, adapter);
+  expect(adapter.generateSiteProfile).toHaveBeenCalledTimes(1);
+  expect(adapter.readWebsitePages).toHaveBeenCalledTimes(1);
+  expect(adapter.generateMarketPrompts).toHaveBeenCalledTimes(3);
+  expect(second.profile).toEqual(first.profile);
+  expect(second.cached).toBe(false);
+  expect(await suggestionRow(again.requestId)).toEqual({
+    model: 'synthetic-profile-model',
+    input_tokens: 200,
+    output_tokens: 100,
+    reserved_cost_microusd: 20_000,
+  });
+});
+
+it('reads the site again for another user or a site read older than 24 hours', async () => {
+  const settings = config();
+  const a = await owner(),
+    b = await owner();
+  const adapter = promptsProvider();
+  const firstRequest = { ...input(), markets: [us] };
+  await suggestWebsitePrompts(settings, a.userId, firstRequest, adapter);
+  await suggestWebsitePrompts(settings, b.userId, { ...input(), markets: [us, de] }, adapter);
+  expect(adapter.generateSiteProfile).toHaveBeenCalledTimes(2);
+  await env.DB.prepare('UPDATE onboarding_suggestions SET completed_at=? WHERE id=?')
+    .bind(Date.now() - 25 * 3_600_000, firstRequest.requestId)
+    .run();
+  const stale = { ...input(), markets: [us, de] };
+  await suggestWebsitePrompts(settings, a.userId, stale, adapter);
+  expect(adapter.generateSiteProfile).toHaveBeenCalledTimes(3);
+  expect((await suggestionRow(stale.requestId))?.reserved_cost_microusd).toBe(30_000);
 });
