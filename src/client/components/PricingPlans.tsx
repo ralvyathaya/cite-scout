@@ -31,12 +31,12 @@ export function PricingPlans({
   const [interval, setInterval] = useState(initialInterval);
   return (
     <section aria-label="Monitoring plans" className="min-w-0 space-y-6">
-      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
-        {/* Segmented control: two pressed-state buttons in one track, CSS only. */}
+      <div className="flex flex-col items-center gap-2 text-center">
+        {/* Segmented control: two equal pressed-state buttons in one track, CSS only. */}
         <div
           role="group"
           aria-label="Billing interval"
-          className="inline-flex rounded-full border bg-muted/60 p-1"
+          className="grid grid-cols-2 rounded-full border bg-muted/60 p-1"
         >
           {(['month', 'year'] as const).map((value) => (
             <Button
@@ -45,7 +45,7 @@ export function PricingPlans({
               variant="ghost"
               aria-pressed={interval === value}
               disabled={busy}
-              className="h-8 rounded-full px-4 text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+              className="h-8 min-w-24 rounded-full px-4 text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
               onClick={() => {
                 setInterval(value);
               }}

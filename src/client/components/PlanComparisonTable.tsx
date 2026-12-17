@@ -42,9 +42,8 @@ const rows: Row[] = [
   },
   {
     label: 'AI search engines',
-    values: publicPlans.map(
-      (plan) => `${String(defaultGeoEngines(plan.engines).length)} + Claude optional`,
-    ),
+    detail: 'Claude optional',
+    values: publicPlans.map((plan) => `${String(defaultGeoEngines(plan.engines).length)} + Claude`),
   },
   { label: 'Brand workspaces', values: publicPlans.map(() => '1') },
   { label: 'Tracked competitors', values: publicPlans.map(() => String(trackedCompetitors)) },
@@ -59,37 +58,59 @@ const isShared = (row: Row) => row.values.every((value) => value === row.values[
 
 // Row layout: below `sm` the feature name spans the row above its three values
 // (the uiarc plan-comparison narrow layout); from `sm` it is the first column.
-const grid = 'grid grid-cols-3 sm:grid-cols-[minmax(0,1.35fr)_repeat(3,minmax(0,1fr))]';
+// Every cell uses the same horizontal padding so the columns line up.
+const grid = 'grid grid-cols-3 sm:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]';
+const pad = 'px-3 sm:px-6';
+
+function Value({ value, shared }: { value: string; shared: boolean }) {
+  if (value === included)
+    return (
+      <span className="inline-flex items-center gap-1.5 text-foreground">
+        <Check aria-hidden="true" className="size-4 text-muted-foreground" strokeWidth={2} />
+        {value}
+      </span>
+    );
+  const [amount, unit] = value.split(' / ');
+  return (
+    <span
+      className={`tabular-nums ${shared ? 'text-muted-foreground' : 'font-medium text-foreground'}`}
+    >
+      <span className="whitespace-nowrap">{amount}</span>
+      {unit && (
+        // Phones put the unit under the amount so narrow columns never clip.
+        <span className="block text-meta font-normal whitespace-nowrap text-muted-foreground sm:inline">
+          {' '}
+          / {unit}
+        </span>
+      )}
+    </span>
+  );
+}
 
 /** Public /pricing only. Layout after the Arc UI plan-comparison block (uiarc.dev, MIT); CSS only, no animation. */
 export function PlanComparisonTable() {
   const id = useId();
   const [differencesOnly, setDifferencesOnly] = useState(false);
   const visible = differencesOnly ? rows.filter((row) => !isShared(row)) : rows;
-  const featuredColumn = publicPlans.findIndex((plan) => plan.id === 'growth');
-  const tint = (index: number) => (index === featuredColumn ? 'bg-primary/[0.035]' : '');
 
   return (
     <section
       aria-labelledby={`${id}-title`}
       className="min-w-0 overflow-hidden rounded-lg border bg-card text-sm"
     >
-      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 px-5 pt-6 pb-5 sm:px-8 sm:pt-8">
-        <div className="max-w-xl">
-          <h2 id={`${id}-title`} className="font-display text-3xl text-foreground">
+      <div
+        className={`flex flex-col gap-4 py-6 sm:flex-row sm:items-center sm:justify-between sm:gap-8 ${pad}`}
+      >
+        <div className="max-w-lg">
+          <h2 id={`${id}-title`} className="font-display text-2xl text-foreground sm:text-3xl">
             Compare plans
           </h2>
-          <p className="mt-2 text-muted-foreground">
-            Every plan has the same engines and evidence tools. The plans differ in how many
-            prompts, checks and markets you can monitor.
+          <p className="mt-1.5 text-muted-foreground">
+            Same engines and evidence tools on every plan. Plans differ in prompts, checks and
+            markets.
           </p>
         </div>
-      </div>
-      <div className="flex min-h-13 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t px-5 py-2.5 sm:px-8">
-        <p className="text-meta text-muted-foreground tabular-nums" aria-live="polite">
-          {visible.length} of {rows.length} rows
-        </p>
-        <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2.5 self-start rounded-md border bg-background px-3 py-2 sm:self-auto">
           <Switch
             id={`${id}-differences`}
             checked={differencesOnly}
@@ -100,26 +121,22 @@ export function PlanComparisonTable() {
           </label>
         </div>
       </div>
+      <p className="sr-only" aria-live="polite">
+        Showing {visible.length} of {rows.length} rows
+      </p>
       <div role="table" aria-label="Plan comparison" className="border-t">
         <div role="rowgroup">
-          <div role="row" className={`${grid} border-b`}>
+          <div role="row" className={`${grid} border-b bg-muted/40`}>
             <div
               role="columnheader"
-              className="sr-only sm:not-sr-only sm:flex sm:items-end sm:px-8 sm:pb-4 sm:text-meta sm:text-muted-foreground"
+              className={`sr-only sm:not-sr-only sm:flex sm:items-center sm:py-3 sm:text-meta sm:text-muted-foreground ${pad}`}
             >
               Feature
             </div>
-            {publicPlans.map((plan, index) => (
-              <div
-                key={plan.id}
-                role="columnheader"
-                className={`relative min-w-0 border-l px-3 pt-5 pb-4 sm:px-5 ${index === 0 ? 'border-l-0 pl-5 sm:border-l' : ''} ${tint(index)}`}
-              >
-                {index === featuredColumn && (
-                  <span aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-                )}
+            {publicPlans.map((plan) => (
+              <div key={plan.id} role="columnheader" className={`min-w-0 py-3 ${pad}`}>
                 <span className="block font-semibold text-foreground">{plan.name}</span>
-                <span className="mt-0.5 block text-meta text-muted-foreground tabular-nums">
+                <span className="block text-meta text-muted-foreground tabular-nums">
                   from ${plan.monthlyPriceUsd}/mo
                 </span>
               </div>
@@ -127,52 +144,32 @@ export function PlanComparisonTable() {
           </div>
         </div>
         <div role="rowgroup">
-          {visible.map((row) => {
-            const shared = isShared(row);
-            return (
+          {visible.map((row) => (
+            <div key={row.label} role="row" className={`${grid} border-b last:border-b-0`}>
               <div
-                key={row.label}
-                role="row"
-                className={`${grid} border-b border-border/60 last:border-b-0 hover:bg-muted/40`}
+                role="rowheader"
+                className={`col-span-3 min-w-0 pt-3 sm:col-span-1 sm:flex sm:min-h-13 sm:flex-col sm:justify-center sm:py-3 ${pad}`}
               >
-                <div
-                  role="rowheader"
-                  className="col-span-3 min-w-0 px-5 pt-3 sm:col-span-1 sm:flex sm:flex-col sm:justify-center sm:px-8 sm:py-3"
-                >
-                  <span className="font-medium text-foreground">{row.label}</span>
-                  {row.detail && (
-                    <span className="ml-2 text-meta text-muted-foreground sm:ml-0 sm:mt-0.5">
-                      {row.detail}
-                    </span>
-                  )}
-                </div>
-                {row.values.map((value, index) => (
-                  <div
-                    key={publicPlans[index]?.id}
-                    role="cell"
-                    className={`flex min-w-0 items-center border-l px-3 pt-1.5 pb-3 sm:min-h-12 sm:px-5 sm:py-3 ${index === 0 ? 'border-l-0 pl-5 sm:border-l' : ''} ${tint(index)}`}
-                  >
-                    <span className="sr-only">{publicPlans[index]?.name}: </span>
-                    {value === included ? (
-                      <span className="inline-flex items-center gap-1.5 text-foreground">
-                        <Check aria-hidden="true" className="size-4 text-primary" strokeWidth={2} />
-                        {value}
-                      </span>
-                    ) : (
-                      <span
-                        className={`tabular-nums ${shared ? 'text-muted-foreground' : 'font-medium text-foreground'}`}
-                      >
-                        {value}
-                      </span>
-                    )}
-                  </div>
-                ))}
+                <span className="block font-medium text-foreground">{row.label}</span>
+                {row.detail && (
+                  <span className="block text-meta text-muted-foreground">{row.detail}</span>
+                )}
               </div>
-            );
-          })}
+              {row.values.map((value, index) => (
+                <div
+                  key={publicPlans[index]?.id}
+                  role="cell"
+                  className={`flex min-w-0 items-center pt-1.5 pb-3 sm:py-3 ${pad}`}
+                >
+                  <span className="sr-only">{publicPlans[index]?.name}: </span>
+                  <Value value={value} shared={isShared(row)} />
+                </div>
+              ))}
+            </div>
+          ))}
         </div>
       </div>
-      <p className="border-t px-5 py-3.5 text-meta text-muted-foreground sm:px-8">
+      <p className={`border-t py-3.5 text-meta text-muted-foreground ${pad}`}>
         Prices in USD and exclude applicable taxes. Annual plans are billed once a year.
       </p>
     </section>
