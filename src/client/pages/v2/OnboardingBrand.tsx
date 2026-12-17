@@ -1,8 +1,28 @@
 import { Plus, X } from 'lucide-react';
+import { BrandAvatar } from '../../components/brand-icons';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { languageName } from '../../../shared/markets';
 import type { ProfileDraft } from './onboarding-model';
+
+// Competitor names that match a logo bundled with the app (brandMarks in brand-icons.tsx).
+// Onboarding competitors have no website and no saved id yet, so BrandAvatar cannot fetch a
+// remote logo; other names show its globe. shortcut: names only, upgrade when competitors
+// get a website field (plan O2 option b).
+const BUNDLED_MARKS: Record<string, string> = {
+  otter: 'otter.ai',
+  otterai: 'otter.ai',
+  otterly: 'otterly.ai',
+  otterlyai: 'otterly.ai',
+  peec: 'peec.ai',
+  peecai: 'peec.ai',
+  promptwatch: 'promptwatch.com',
+  promptwatchcom: 'promptwatch.com',
+  ahrefs: 'ahrefs.com',
+  ahrefscom: 'ahrefs.com',
+};
+const bundledMarkDomain = (name: string) =>
+  BUNDLED_MARKS[name.toLowerCase().replace(/[^a-z0-9]/gu, '')] ?? null;
 
 /** What the AI understood. Brand name and competitors are saved; the rest only guides the prompts. */
 export function OnboardingBrand({
@@ -76,6 +96,7 @@ export function OnboardingBrand({
         )}
         {profile.competitors.map((name, i) => (
           <div className="onb-add-row" key={i}>
+            <BrandAvatar name={name} domain={bundledMarkDomain(name)} />
             <Input
               aria-label={`Competitor ${String(i + 1)}`}
               maxLength={80}
