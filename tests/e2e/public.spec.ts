@@ -286,6 +286,7 @@ test.describe('public visitor', () => {
     await expect(footer.getByText('All systems online', { exact: true })).toBeVisible();
     await expect(footer.getByRole('link', { name: /systems online/ })).toHaveCount(0);
     await expect(footer.getByRole('textbox')).toHaveCount(0);
+    await expect(footer.getByRole('link', { name: /Get started|Start free trial/ })).toHaveCount(0);
     expect(await footer.getByText('Built for The Build Games').count()).toBe(0);
   });
 

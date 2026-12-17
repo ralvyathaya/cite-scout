@@ -115,7 +115,6 @@ export function Header({ overHero = false }: { overHero?: boolean }) {
 }
 
 export function Footer() {
-  const trialAvailable = usePublicConfig()?.geoTrialAvailable === true;
   return (
     <footer className="site-footer">
       <div className="site-width">
@@ -126,13 +125,6 @@ export function Footer() {
           <div className="site-footer-intro">
             <Logo />
             <p>Track your brand in AI answers and follow the citations back to their sources.</p>
-            <Link
-              to={trialAvailable ? trialSignupPath : '/login?mode=signup'}
-              className="site-footer-cta"
-            >
-              {trialAvailable ? 'Start free trial' : 'Get started'}
-              <ArrowUpRight size={15} aria-hidden />
-            </Link>
           </div>
           <div className="site-footer-columns">
             <nav aria-label="Product">
