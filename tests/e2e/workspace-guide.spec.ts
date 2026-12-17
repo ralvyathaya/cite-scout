@@ -63,7 +63,8 @@ test('the first check guide follows saved milestones without starting a check', 
   await page.getByRole('button', { name: 'Save monitoring settings' }).click();
   await page.getByRole('link', { name: 'Continue to Overview' }).click();
   await expect(page.getByText(/New subscriptions are paused/)).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Explore demo' })).toHaveAttribute('href', '/demo');
+  await expect(page.getByText(/support@cite-scout\.com to get early access/)).toBeVisible();
+  await expect(page.getByRole('main').locator('a[href="/demo"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Monitor Prompts' })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('button', { name: /Setup progress.*2\/5/ })).toBeInViewport();

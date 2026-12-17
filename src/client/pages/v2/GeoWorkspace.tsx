@@ -935,7 +935,7 @@ export function GeoMonitor({
               {billing.loading
                 ? 'Checking plan availability…'
                 : salesClosed
-                  ? 'Your project is saved. New subscriptions are paused. Explore a sample report while you wait.'
+                  ? 'Your project is saved. New subscriptions are paused. Contact support@cite-scout.com to get early access.'
                   : (reason ?? 'Run your first check to save AI answers for your active prompts.')}
             </p>
             {!reason && data.plan && allowance.data && (
@@ -946,30 +946,16 @@ export function GeoMonitor({
               </p>
             )}
             <div className="flex flex-wrap items-center gap-3">
-              {salesClosed ? (
-                <Button asChild>
-                  <Link to="/demo">
-                    Explore demo <ArrowRight className="size-4" aria-hidden />
-                  </Link>
-                </Button>
-              ) : reason &&
-                !billing.loading &&
-                !settings.loading &&
-                !capabilities.loading &&
-                !allowance.loading &&
-                !error ? (
-                recoveryLink(true)
-              ) : (
-                !reason && start
-              )}
-              {!salesClosed && !billing.loading && (
-                <Link
-                  className="text-sm font-medium text-muted-foreground hover:underline"
-                  to="/demo"
-                >
-                  Explore demo
-                </Link>
-              )}
+              {salesClosed
+                ? null
+                : reason &&
+                    !billing.loading &&
+                    !settings.loading &&
+                    !capabilities.loading &&
+                    !allowance.loading &&
+                    !error
+                  ? recoveryLink(true)
+                  : !reason && start}
             </div>
           </div>
           <section className="min-w-0 rounded-lg border bg-card" aria-label="Active prompts">
