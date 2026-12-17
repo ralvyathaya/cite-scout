@@ -9,7 +9,8 @@ import {
   CreditCard,
   Settings,
   Menu,
-  PanelLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
   FileText,
   ScrollText,
   ChartNoAxesCombined,
@@ -135,9 +136,9 @@ function useAction(reload?: () => Promise<void>) {
 export function V2Shell() {
   const fixture = fixtureMode();
   const resource = useResource<V2ProjectPayload>('/project', true);
-  const account = useResource<{ user?: { id?: string; email?: string } }>(
-    resource.data && !fixture.requested ? '/api/me' : null,
-  );
+  const account = useResource<{
+    user?: { id?: string; email?: string; name?: string | null; image?: string | null };
+  }>(resource.data && !fixture.requested ? '/api/me' : null);
   const navigate = useNavigate();
   const action = useAction();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -353,14 +354,16 @@ export function V2Shell() {
     <Button
       variant="ghost"
       size="icon"
-      className="workspace-sidebar-toggle"
+      // Collapsed, the toggle sits in the top bar before the breadcrumb (desktop only: below lg
+      // the sidebar is the navigation drawer).
+      className={`workspace-sidebar-toggle ${compactSidebar ? 'hidden lg:inline-flex' : ''}`}
       onClick={toggleSidebar}
       aria-label={compactSidebar ? 'Expand sidebar' : 'Collapse sidebar'}
       title={compactSidebar ? 'Expand sidebar' : 'Collapse sidebar'}
       aria-controls="workspace-sidebar"
       aria-expanded={!compactSidebar}
     >
-      <PanelLeft aria-hidden />
+      {compactSidebar ? <PanelLeftOpen aria-hidden /> : <PanelLeftClose aria-hidden />}
     </Button>
   );
   const sidebar = (
@@ -431,6 +434,8 @@ export function V2Shell() {
       <div className="shrink-0 border-t pt-3">
         <AccountMenu
           email={email}
+          name={account.data?.user?.name ?? undefined}
+          image={account.data?.user?.image ?? undefined}
           planName={plan?.name}
           links={accountLinks}
           signingOut={action.busy}
@@ -464,6 +469,7 @@ export function V2Shell() {
                 <Menu className="size-4" aria-hidden="true" />
               </Button>
             </DialogTrigger>
+            {compactSidebar && sidebarToggle}
             <WorkspaceBreadcrumb activePage={activePage} workspaceName={project?.brandName} />
             <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-2">
               <WorkspaceSearch
@@ -493,7 +499,6 @@ export function V2Shell() {
             className="workspace-sidebar hidden flex-col gap-4 self-start px-4 pb-4 lg:flex"
             aria-label="Workspace sidebar"
           >
-            {compactSidebar && sidebarToggle}
             {sidebar}
           </aside>
         )}

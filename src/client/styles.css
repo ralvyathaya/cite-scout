@@ -378,7 +378,11 @@ body:has(.auth-page, .landing, .site-header, .site-footer) {
     justify-content: space-between;
     gap: 8px;
     min-width: 0;
+    height: var(--workspace-topbar-height);
     padding-inline: 24px 12px;
+    /* The sidebar's right border continues through the brand row, and the header's one bottom
+       border runs under both cells, so the brand row and the top bar end on the same line. */
+    border-right: 1px solid var(--sidebar-border);
   }
   .workspace-topbar-tools {
     padding-inline: 20px 8px;
@@ -481,9 +485,6 @@ body:has(.auth-page, .landing, .site-header, .site-footer) {
     span {
     display: none;
   }
-  .workspace-sidebar > .workspace-sidebar-toggle {
-    align-self: center;
-  }
   .workspace-shell[data-compact-sidebar='true']
     .workspace-sidebar
     :is(
@@ -504,7 +505,7 @@ body:has(.auth-page, .landing, .site-header, .site-footer) {
       .workspace-sidebar-brand span span,
       .workspace-sidebar-project > span + span,
       .workspace-sidebar-project > svg,
-      .workspace-sidebar-account > span + span,
+      .workspace-sidebar-account > .account-menu-face + span,
       .workspace-sidebar-account > svg
     ) {
     display: none;
@@ -546,13 +547,16 @@ body:has([data-guide-target='/app/playbook']) .workspace-nav-link[href='/app/pla
 .workspace-theme tbody tr:hover {
   background: var(--surface-subtle);
 }
+/* Underline tabs: the active link's 2px accent bar sits on the list's bottom border. */
 .workspace-tabs {
   display: flex;
-  align-items: center;
-  gap: 0.25rem;
+  align-items: stretch;
+  gap: 1.25rem;
   overflow-x: auto;
-  padding: 0.125rem 0.125rem 0.5rem;
-  border-bottom: 1px solid var(--border);
+  padding: 0.125rem 0.125rem 0;
+  /* An inset line instead of a border: the list scrolls sideways, and overflow would clip a
+     bar pulled down over a real border. The active bar paints over this line. */
+  box-shadow: inset 0 -1px 0 var(--border);
   font-size: 0.875rem;
 }
 .workspace-tabs a {
@@ -560,22 +564,22 @@ body:has([data-guide-target='/app/playbook']) .workspace-nav-link[href='/app/pla
   flex: none;
   align-items: center;
   min-height: 2.5rem;
-  padding: 0.375rem 0.75rem;
-  border-radius: 0.5rem;
-  color: var(--sidebar-foreground);
+  padding: 0.375rem 0.125rem;
+  border-bottom: 2px solid transparent;
+  color: var(--muted-foreground);
   font-weight: 500;
+  transition: color 150ms;
 }
 .workspace-tabs a:hover {
-  background: var(--sidebar-accent);
+  color: var(--foreground);
 }
 .workspace-tabs a:focus-visible {
   outline: 2px solid var(--ring);
-  outline-offset: 2px;
   border-radius: calc(var(--radius) - 4px);
 }
 .workspace-tabs a:is([aria-current='page'], [aria-current='location']) {
-  background: var(--nav-active);
-  color: var(--foreground);
+  border-bottom-color: var(--primary);
+  color: var(--primary);
   font-weight: 500;
 }
 .workspace-theme :is(a, button, summary, input, select, textarea):focus-visible {
@@ -602,8 +606,16 @@ body:has([data-guide-target='/app/playbook']) .workspace-nav-link[href='/app/pla
   text-decoration: none;
 }
 @media (max-width: 639px) {
+  /* Settings tabs wrap on phones; each tab carries its own line so a wrapped row stays a row. */
+  .workspace-tabs {
+    gap: 0;
+  }
   .workspace-tabs a {
     padding-inline: 0.5rem;
+    box-shadow: inset 0 -1px 0 var(--border);
+  }
+  .workspace-tabs a:is([aria-current='page'], [aria-current='location']) {
+    box-shadow: none;
   }
   .workspace-tabs a,
   .workspace-theme .workspace-text-action {

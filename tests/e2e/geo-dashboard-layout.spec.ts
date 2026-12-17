@@ -82,6 +82,73 @@ test('header search and notifications open saved workspace items', async ({ page
   await expect(notifications).toBeHidden();
 });
 
+test('search opens on tips and recent items and lists pages with icons only once typed', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/app/overview?fixture=1');
+  const trigger = page.getByRole('button', { name: 'Search workspace' });
+  await expect(trigger).toBeVisible();
+  const chip = trigger.locator('kbd');
+  if (isMobile) await expect(chip).toBeHidden();
+  else await expect(chip).toHaveText(/^(Ctrl K|⌘ K)$/u);
+  await page.keyboard.press('Control+k');
+  const dialog = page.getByRole('dialog', { name: 'Search workspace' });
+  const query = dialog.getByRole('searchbox');
+  await expect(query).toBeFocused();
+  await expect(dialog.getByText('Search tips', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Pages' })).toHaveCount(0);
+  await expect(dialog.getByRole('link')).toHaveCount(0);
+  await expect(dialog.getByText('No results found.')).toHaveCount(0);
+
+  await query.fill('zzzz-no-match');
+  await expect(dialog.getByText('No results found.')).toBeVisible();
+
+  await query.fill('sett');
+  const settings = dialog.getByRole('link', { name: 'Settings', exact: true });
+  await expect(settings.locator('svg.lucide-settings')).toHaveCount(1);
+  await query.press('Enter');
+  await expect(page).toHaveURL(/\/app\/settings$/);
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole('button', { name: 'Search workspace' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Recent' })).toBeVisible();
+  const recent = dialog.getByRole('link', { name: 'Settings', exact: true });
+  await expect(recent.locator('svg.lucide-settings')).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  await expect(recent).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
+test('sources and settings tabs are underline tabs with the blue active state', async ({
+  page,
+}) => {
+  const blue = 'rgb(22, 98, 249)';
+  for (const [path, name] of [
+    ['/app/sources?fixture=1', 'Sources views'],
+    ['/app/settings?fixture=1', 'Settings sections'],
+  ] as const) {
+    await page.goto(path);
+    const tabs = page.getByRole('navigation', { name });
+    const active = tabs.locator('a[aria-current]').first();
+    await expect(active).toHaveCSS('color', blue);
+    await expect(active).toHaveCSS('border-bottom-color', blue);
+    await expect(active).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    const other = tabs.locator('a:not([aria-current])').first();
+    await expect(other).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
+    // Keyboard: the next tab is reachable and Enter makes it the active one.
+    const label = await other.innerText();
+    await other.focus();
+    await page.keyboard.press('Enter');
+    await expect(tabs.getByRole('link', { name: label, exact: true })).toHaveAttribute(
+      'aria-current',
+      /page|location/u,
+    );
+    await expect(tabs.getByRole('link', { name: label, exact: true })).toHaveCSS('color', blue);
+  }
+});
+
 test('a workspace without a paid plan shows one billing action and keeps usage in details', async ({
   page,
 }) => {
@@ -292,9 +359,31 @@ test('the outer workspace header aligns with the brand and sidebar selection sta
   await expect(current).toHaveCSS('background-color', 'rgb(233, 235, 239)');
   await expect(current).toHaveCSS('color', 'rgb(17, 24, 39)');
   await expect(current).toHaveCSS('box-shadow', 'none');
+  // The brand row and the top bar end on one line, and the sidebar border continues above it.
+  const brandRow = await page.locator('.workspace-topbar-brand').boundingBox();
+  const tools = await page.locator('.workspace-topbar-tools').boundingBox();
+  const aside = await sidebar.boundingBox();
+  if (!brandRow || !tools || !aside) throw new Error('Expected top bar bounds');
+  expect(brandRow.y + brandRow.height).toBeCloseTo(tools.y + tools.height, 0);
+  expect(brandRow.width).toBeCloseTo(aside.width, 0);
+  const collapseIcon = await collapse.locator('svg').getAttribute('class');
   await collapse.click();
-  const expand = sidebar.getByRole('button', { name: 'Expand sidebar' });
+  const expand = topbar.getByRole('button', { name: 'Expand sidebar' });
   await expect(expand).toBeFocused();
+  await expect(sidebar.getByRole('button', { name: 'Expand sidebar' })).toHaveCount(0);
+  // Collapsed, the toggle sits in the top bar just before the breadcrumb, with its own icon.
+  const crumb = await topbar.getByRole('navigation', { name: 'Breadcrumb' }).boundingBox();
+  const toggle = await expand.boundingBox();
+  if (!crumb || !toggle) throw new Error('Expected toggle and breadcrumb bounds');
+  expect(toggle.x + toggle.width).toBeLessThanOrEqual(crumb.x);
+  expect(toggle.x).toBeGreaterThanOrEqual(
+    (await page.locator('.workspace-topbar-tools').boundingBox())?.x ?? 0,
+  );
+  expect(await expand.locator('svg').getAttribute('class')).not.toBe(collapseIcon);
+  const compactBrand = await page.locator('.workspace-topbar-brand').boundingBox();
+  const compactTools = await page.locator('.workspace-topbar-tools').boundingBox();
+  if (!compactBrand || !compactTools) throw new Error('Expected compact top bar bounds');
+  expect(compactBrand.y + compactBrand.height).toBeCloseTo(compactTools.y + compactTools.height, 0);
   await page.reload();
   await expect(expand).toBeVisible();
   await expand.click();

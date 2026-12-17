@@ -107,6 +107,54 @@ for (const size of sizes) {
       await noHorizontalScroll(page, 'checklist');
     });
 
+    test('avatar, collapsed sidebar, search and tabs', async ({ page }) => {
+      // A Google user: the photo comes from a routed stand-in, never from Google.
+      await page.route('**/api/me', (route) =>
+        route.fulfill({
+          json: {
+            data: {
+              user: {
+                id: 'snap-owner',
+                email: 'owner@cedarflow.example',
+                name: 'Ada Lovelace',
+                image: 'https://lh3.googleusercontent.test/a/snap',
+              },
+            },
+          },
+        }),
+      );
+      await page.route('https://lh3.googleusercontent.test/**', (route) =>
+        route.fulfill({
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#0f766e"/><circle cx="20" cy="16" r="7" fill="#ccfbf1"/><rect x="8" y="26" width="24" height="14" rx="7" fill="#ccfbf1"/></svg>',
+        }),
+      );
+      await page.goto('/app/settings');
+      await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, `settings-tabs-${tag}.png`) });
+      const collapse = page.getByRole('button', { name: 'Collapse sidebar' });
+      if (await collapse.isVisible()) {
+        await collapse.click();
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: join(out, `sidebar-collapsed-${tag}.png`) });
+        await page.getByRole('button', { name: 'Expand sidebar' }).click();
+      }
+      await page.goto('/app/sources');
+      await expect(page.getByRole('navigation', { name: 'Sources views' })).toBeVisible();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, `sources-tabs-${tag}.png`) });
+      await page.getByRole('button', { name: 'Search workspace' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Search workspace' });
+      await expect(dialog.getByText('Search tips', { exact: true })).toBeVisible();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, `search-empty-${tag}.png`) });
+      await dialog.getByRole('searchbox').fill('s');
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: join(out, `search-typed-${tag}.png`) });
+      await noHorizontalScroll(page, 'search');
+    });
+
     test('landing footer', async ({ page }) => {
       await page.goto('/');
       const footer = page.locator('footer.site-footer');

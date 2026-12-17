@@ -188,6 +188,54 @@ test('shows the signed-in account and reveals sign out only inside the account m
   await expect(page).toHaveURL('/');
 });
 
+test('shows the Google photo and falls back to initials without one or when it breaks', async ({
+  page,
+}) => {
+  const pixel = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  let user: Record<string, unknown> = {};
+  await workspace(page);
+  await page.route('**/api/me', (route) => route.fulfill({ json: { data: { user } } }));
+  await page.route('https://lh3.googleusercontent.test/**', (route) =>
+    route.request().url().includes('broken')
+      ? route.fulfill({ status: 404, body: '' })
+      : route.fulfill({ contentType: 'image/png', body: pixel }),
+  );
+  const account = page.getByRole('button', { name: 'Account', exact: true });
+  const openNavigation = async () => {
+    await page.goto('/app/overview');
+    await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
+    if (await page.getByRole('button', { name: 'Open navigation' }).isVisible())
+      await page.getByRole('button', { name: 'Open navigation' }).click();
+  };
+
+  user = {
+    email: 'ada@example.test',
+    name: 'Ada Lovelace',
+    image: 'https://lh3.googleusercontent.test/a/ok',
+  };
+  await openNavigation();
+  const photo = account.locator('img');
+  await expect(photo).toHaveAttribute('referrerpolicy', 'no-referrer');
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+
+  user = {
+    email: 'ada@example.test',
+    name: 'Ada Lovelace',
+    image: 'https://lh3.googleusercontent.test/a/broken',
+  };
+  await openNavigation();
+  await expect(account.locator('img')).toHaveCount(0);
+  await expect(account.getByText('AL', { exact: true })).toBeVisible();
+
+  user = { email: 'owner@example.test', name: null, image: null };
+  await openNavigation();
+  await expect(account.locator('img')).toHaveCount(0);
+  await expect(account.getByText('OW', { exact: true })).toBeVisible();
+});
+
 test('opens exact evidence through the list and an old deep link', async ({ page }) => {
   await workspace(page);
   await page.goto('/app/overview');
