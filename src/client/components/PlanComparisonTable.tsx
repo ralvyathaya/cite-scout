@@ -136,8 +136,8 @@ export function PlanComparisonTable() {
             {publicPlans.map((plan) => (
               <div key={plan.id} role="columnheader" className={`min-w-0 py-3 ${pad}`}>
                 <span className="block font-semibold text-foreground">{plan.name}</span>
-                <span className="block text-meta text-muted-foreground tabular-nums">
-                  from ${plan.monthlyPriceUsd}/mo
+                <span className="block text-meta whitespace-nowrap text-muted-foreground tabular-nums">
+                  <span className="hidden sm:inline">from </span>${plan.monthlyPriceUsd}/mo
                 </span>
               </div>
             ))}
