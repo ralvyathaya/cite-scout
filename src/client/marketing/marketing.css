@@ -309,13 +309,6 @@
   color: var(--site-ink);
   background: white;
 }
-.landing-actions a:nth-child(2) {
-  background: #1245beab;
-  border: 1px solid #ffffff45;
-}
-.landing-actions a:nth-child(2):hover {
-  background: #103da8;
-}
 .landing :is(#product, #how-it-works) {
   scroll-margin-top: calc(var(--site-nav) + 24px);
 }

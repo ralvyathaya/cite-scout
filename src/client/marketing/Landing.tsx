@@ -1,4 +1,4 @@
-import { ArrowRight, Play } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router';
 import { usePageTitle } from '@/client/use-page-title';
 import { trialSignupPath, usePublicConfig } from '@/client/lib/public-config';
@@ -13,30 +13,14 @@ import {
   WorkTimeline,
 } from './ProductPreview';
 
+// One primary action. /demo still loads for old links but is not linked from marketing pages.
 function Actions() {
   const trialAvailable = usePublicConfig()?.geoTrialAvailable === true;
-  const demo = (
-    <Link to="/demo">
-      <Play size={15} fill="currentColor" aria-hidden /> Explore the demo
-    </Link>
-  );
   return (
     <div className="landing-actions">
-      {trialAvailable ? (
-        <>
-          <Link to={trialSignupPath}>
-            Start free trial <ArrowRight size={16} aria-hidden />
-          </Link>
-          {demo}
-        </>
-      ) : (
-        <>
-          {demo}
-          <Link to="/login?mode=signup">
-            Get started <ArrowRight size={16} aria-hidden />
-          </Link>
-        </>
-      )}
+      <Link to={trialAvailable ? trialSignupPath : '/login?mode=signup'}>
+        {trialAvailable ? 'Start free trial' : 'Get started'} <ArrowRight size={16} aria-hidden />
+      </Link>
     </div>
   );
 }

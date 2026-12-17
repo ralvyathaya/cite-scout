@@ -562,7 +562,7 @@ function MarketingNotFound() {
               </Link>
             </Button>
             <Button asChild variant="outline">
-              <Link to="/demo">Explore the demo</Link>
+              <Link to="/pricing">See pricing</Link>
             </Button>
           </div>
         </div>

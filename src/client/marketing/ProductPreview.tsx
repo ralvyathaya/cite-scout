@@ -1,8 +1,6 @@
 import { useId, useRef, useState, useSyncExternalStore } from 'react';
-import { Link } from 'react-router';
 import { Tabs } from 'radix-ui';
 import {
-  ArrowRight,
   CalendarDays,
   Check,
   ChevronRight,
@@ -414,9 +412,6 @@ export function ProductPreview() {
             </Tabs.Trigger>
           ))}
         </Tabs.List>
-        <Link to="/demo">
-          Full demo <ArrowRight size={14} />
-        </Link>
       </div>
       <div className="sample-content">
         <div className="sample-title">

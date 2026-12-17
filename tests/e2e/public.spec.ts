@@ -19,8 +19,8 @@ test.describe('public visitor', () => {
       if (path === '/') {
         await expect(page.getByText('AI visibility · In preview', { exact: true })).toBeVisible();
         await expect(
-          page.getByRole('link', { name: 'Explore the demo', exact: true }).first(),
-        ).toHaveAttribute('href', '/demo');
+          page.locator('.landing-hero .landing-actions').getByRole('link'),
+        ).toHaveText(['Get started']);
         await expect(page.getByText('Sample data', { exact: true }).first()).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath('landing-copy.png') });
       }
@@ -94,11 +94,19 @@ test.describe('public visitor', () => {
       'Claude (optional)',
     ]);
     await expect(strip.locator('img[src="/engines/claude.svg"]')).toHaveCount(1);
-    const preview = page.getByRole('main').getByRole('link', { name: 'Explore the demo' });
-    await expect(preview).toHaveCount(2);
-    for (const link of await preview.all()) await expect(link).toHaveAttribute('href', '/demo');
-    await preview.first().click();
-    await expect(page).toHaveURL(/\/demo$/);
+    // Trial off: one primary action in the hero and in the closing block, no demo link.
+    for (const block of ['.landing-hero', '.landing-closing']) {
+      const actions = page.locator(`${block} .landing-actions`).getByRole('link');
+      await expect(actions).toHaveText(['Get started']);
+      await expect(actions).toHaveAttribute('href', '/login?mode=signup');
+    }
+    for (const region of ['main', 'contentinfo'] as const) {
+      await expect(page.getByRole(region).locator('a[href^="/demo"]')).toHaveCount(0);
+    }
+    await page.goto('/this-route-does-not-exist');
+    await expect(page.locator('a[href^="/demo"]')).toHaveCount(0);
+    // The page itself still loads for old links.
+    await page.goto('/demo');
     await expect(page.getByText('Sample data', { exact: true }).first()).toBeVisible();
   });
 

@@ -28,7 +28,6 @@
 }
 .sample-project,
 .sample-sidebar button,
-.sample-sidebar a,
 .sample-title,
 .sample-title p,
 .sample-chart-head,
@@ -59,8 +58,7 @@
   color: #1555d5;
   border-radius: 6px;
 }
-.sample-sidebar button,
-.sample-sidebar a {
+.sample-sidebar button {
   width: 100%;
   padding: 10px 12px;
   border-radius: 8px;
@@ -73,12 +71,7 @@
 .sample-sidebar button + button {
   margin-top: 4px;
 }
-.sample-sidebar a {
-  margin-top: auto;
-  justify-content: space-between;
-}
-.sample-sidebar button:hover,
-.sample-sidebar a:hover {
+.sample-sidebar button:hover {
   background: #f5f6f8;
 }
 .sample-sidebar button[data-state='active'] {
@@ -416,8 +409,7 @@
     border-radius: 16px 16px 0 0;
   }
   .sample-sidebar > span,
-  .sample-project,
-  .sample-sidebar a {
+  .sample-project {
     display: none;
   }
   .sample-sidebar [role='tablist'] {
