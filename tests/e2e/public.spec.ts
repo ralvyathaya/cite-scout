@@ -46,27 +46,27 @@ test.describe('public visitor', () => {
     expect(requests).toEqual([]);
   });
 
-  test('public pages share local Switzer and Newsreader without loading the old font', async ({
+  test('public pages use local Switzer only, including display headings', async ({
     page,
   }, testInfo) => {
     const unwantedFonts: string[] = [];
     page.on('request', (request) => {
-      if (/plus-jakarta|fonts\.(googleapis|gstatic)\.com/i.test(request.url()))
+      if (/plus-jakarta|newsreader|fonts\.(googleapis|gstatic)\.com/i.test(request.url()))
         unwantedFonts.push(request.url());
     });
     for (const path of ['/', '/demo', '/pricing', '/login', '/privacy', '/terms']) {
       await page.goto(path);
       await expect(page.locator('body')).toHaveCSS('font-family', /Switzer/);
       for (const heading of await page.locator('.font-display').all()) {
-        await expect(heading).toHaveCSS('font-family', /Newsreader/);
-        await expect(heading).toHaveCSS('font-weight', '400');
+        await expect(heading).toHaveCSS('font-family', /^"?Switzer/);
+        await expect(heading).toHaveCSS('font-weight', '500');
       }
       if (path === '/') {
         expect(
           await page.evaluate(async () => {
             const faces = await Promise.all([
               document.fonts.load('400 16px Switzer'),
-              document.fonts.load('400 48px Newsreader'),
+              document.fonts.load('500 48px Switzer'),
             ]);
             return faces.every(
               (loaded) => loaded.length > 0 && loaded.every((face) => face.status === 'loaded'),
