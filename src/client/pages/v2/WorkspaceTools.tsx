@@ -81,7 +81,7 @@ function SearchShortcut({ className = '' }: { className?: string }) {
   return (
     <kbd
       aria-hidden="true"
-      className={`rounded border bg-surface-subtle px-1.5 font-sans text-[11px] leading-5 font-medium text-muted-foreground ${className}`}
+      className={`rounded border bg-surface-subtle px-1.5 text-meta font-sans font-medium text-muted-foreground ${className}`}
     >
       {apple ? '⌘ K' : 'Ctrl K'}
     </kbd>
