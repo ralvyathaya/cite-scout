@@ -135,9 +135,9 @@ function useAction(reload?: () => Promise<void>) {
 export function V2Shell() {
   const fixture = fixtureMode();
   const resource = useResource<V2ProjectPayload>('/project', true);
-  const account = useResource<{ user?: { id?: string; email?: string } }>(
-    resource.data && !fixture.requested ? '/api/me' : null,
-  );
+  const account = useResource<{
+    user?: { id?: string; email?: string; name?: string | null; image?: string | null };
+  }>(resource.data && !fixture.requested ? '/api/me' : null);
   const navigate = useNavigate();
   const action = useAction();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -431,6 +431,8 @@ export function V2Shell() {
       <div className="shrink-0 border-t pt-3">
         <AccountMenu
           email={email}
+          name={account.data?.user?.name ?? undefined}
+          image={account.data?.user?.image ?? undefined}
           planName={plan?.name}
           links={accountLinks}
           signingOut={action.busy}

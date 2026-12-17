@@ -30,13 +30,54 @@ function useSheet() {
   return sheet;
 }
 
-function Initials({ email, size }: { email?: string; size: 'sm' | 'md' }) {
+function initials(name?: string, email?: string) {
+  const words = name?.trim().split(/\s+/u).filter(Boolean) ?? [];
+  if (words.length > 0)
+    return words
+      .slice(0, 2)
+      .map((word) => Array.from(word)[0])
+      .join('')
+      .toUpperCase();
+  return email ? email.slice(0, 2).toUpperCase() : null;
+}
+
+// The Google profile photo when there is one; initials for email sign-in or when the photo fails.
+// no-referrer keeps Google's image host from rejecting the request or learning the app URL.
+function Avatar({
+  name,
+  email,
+  image,
+  size,
+}: {
+  name?: string;
+  email?: string;
+  image?: string;
+  size: 'sm' | 'md';
+}) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const box = size === 'sm' ? 'size-7' : 'size-9';
+  if (image && failed !== image)
+    return (
+      <img
+        src={image}
+        alt=""
+        aria-hidden="true"
+        referrerPolicy="no-referrer"
+        loading="lazy"
+        decoding="async"
+        onError={() => {
+          setFailed(image);
+        }}
+        className={`account-menu-face shrink-0 rounded-full bg-surface-hover object-cover ${box}`}
+      />
+    );
+  const letters = initials(name, email);
   return (
     <span
       aria-hidden="true"
-      className={`account-menu-face grid shrink-0 place-items-center rounded-full bg-surface-hover font-medium text-text-secondary ${size === 'sm' ? 'text-meta size-7' : 'size-9 text-sm'}`}
+      className={`account-menu-face grid shrink-0 place-items-center rounded-full bg-surface-hover font-medium text-text-secondary ${size === 'sm' ? 'text-meta' : 'text-sm'} ${box}`}
     >
-      {email ? email.slice(0, 2).toUpperCase() : <UserRound className="size-4" />}
+      {letters ?? <UserRound className="size-4" />}
     </span>
   );
 }
@@ -46,6 +87,8 @@ const item =
 
 export function AccountMenu({
   email,
+  name,
+  image,
   planName,
   links,
   signingOut,
@@ -53,6 +96,8 @@ export function AccountMenu({
   onSignOut,
 }: {
   email?: string;
+  name?: string;
+  image?: string;
   planName?: string;
   links: { label: string; path: string; Icon: LucideIcon }[];
   signingOut: boolean;
@@ -79,7 +124,7 @@ export function AccountMenu({
           }}
           className="workspace-sidebar-account h-11 w-full justify-start gap-2.5 px-1.5 text-left hover:bg-background data-[state=open]:bg-background"
         >
-          <Initials email={email} size="sm" />
+          <Avatar name={name} email={email} image={image} size="sm" />
           <span className="min-w-0 flex-1">
             {email && (
               <span className="text-meta block truncate text-foreground" title={email}>
@@ -107,7 +152,7 @@ export function AccountMenu({
         >
           <span className="account-menu-handle" aria-hidden="true" />
           <div className="flex items-center gap-3 px-2.5 pt-2 pb-2.5">
-            <Initials email={email} size="md" />
+            <Avatar name={name} email={email} image={image} size="md" />
             <div className="min-w-0 flex-1">
               <p className="truncate font-medium text-foreground" title={email}>
                 {email ?? 'Signed in'}

@@ -1,6 +1,8 @@
 import { env, exports } from 'cloudflare:workers';
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { cookie, seed } from './fixtures';
+import { users } from '../../src/db/schema';
+import { cookie, db, seed } from './fixtures';
 
 const ORIGIN = 'https://citescout.test';
 
@@ -134,6 +136,26 @@ describe('authentication boundary hardening', () => {
     expect(response.headers.get('set-cookie')).toContain('Max-Age=0');
     expect((await session(firstCookie)).status).toBe(401);
     expect((await session(secondCookie)).status).toBe(200);
+  });
+
+  it('returns the name and only an https avatar image from /api/me', async () => {
+    const me = async (image: string | null, name = 'Ada Lovelace') => {
+      const { userId } = await seed(0);
+      await db.update(users).set({ image, name }).where(eq(users.id, userId));
+      const response = await call('/api/me', { headers: { Cookie: await cookie(userId) } });
+      expect(response.status).toBe(200);
+      const body = await response.json<{
+        data: { user: { id: string; email: string; name: string | null; image: string | null } };
+      }>();
+      expect(body.data.user.id).toBe(userId);
+      return body.data.user;
+    };
+
+    const google = 'https://lh3.googleusercontent.com/a/photo=s96-c';
+    expect(await me(google)).toMatchObject({ name: 'Ada Lovelace', image: google });
+    expect(await me(null, '')).toMatchObject({ name: null, image: null });
+    expect((await me('http://example.test/a.png')).image).toBeNull();
+    expect((await me('javascript:alert(1)')).image).toBeNull();
   });
 
   it('keeps malformed login JSON on the generic response path', async () => {

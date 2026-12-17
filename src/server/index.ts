@@ -143,9 +143,17 @@ app.get('/api/me', async (c) => {
   const session = await createAuth(c.env).api.getSession({ headers: c.req.raw.headers });
   if (!session)
     return c.json({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' } }, 401);
+  // The avatar is drawn from users.image (set by Google sign-in). Only an https URL is passed on,
+  // so a stored value can never become a data:, javascript: or mixed-content image source.
+  const image = session.user.image;
   return c.json({
     data: {
-      user: { id: session.user.id, email: session.user.email },
+      user: {
+        id: session.user.id,
+        email: session.user.email,
+        name: session.user.name || null,
+        image: typeof image === 'string' && image.startsWith('https://') ? image : null,
+      },
       session: { expiresAt: session.session.expiresAt },
     },
   });
