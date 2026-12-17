@@ -82,6 +82,39 @@ test('header search and notifications open saved workspace items', async ({ page
   await expect(notifications).toBeHidden();
 });
 
+test('search opens on tips and recent items and lists pages with icons only once typed', async ({
+  page,
+}) => {
+  await page.goto('/app/overview?fixture=1');
+  await page.keyboard.press('Control+k');
+  const dialog = page.getByRole('dialog', { name: 'Search workspace' });
+  const query = dialog.getByRole('searchbox');
+  await expect(query).toBeFocused();
+  await expect(dialog.getByText('Search tips', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Pages' })).toHaveCount(0);
+  await expect(dialog.getByRole('link')).toHaveCount(0);
+  await expect(dialog.getByText('No results found.')).toHaveCount(0);
+
+  await query.fill('zzzz-no-match');
+  await expect(dialog.getByText('No results found.')).toBeVisible();
+
+  await query.fill('sett');
+  const settings = dialog.getByRole('link', { name: 'Settings', exact: true });
+  await expect(settings.locator('svg.lucide-settings')).toHaveCount(1);
+  await query.press('Enter');
+  await expect(page).toHaveURL(/\/app\/settings$/);
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole('button', { name: 'Search workspace' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Recent' })).toBeVisible();
+  const recent = dialog.getByRole('link', { name: 'Settings', exact: true });
+  await expect(recent.locator('svg.lucide-settings')).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  await expect(recent).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
 test('a workspace without a paid plan shows one billing action and keeps usage in details', async ({
   page,
 }) => {
