@@ -109,7 +109,7 @@ test('a public trial CTA opens signup with the no-card terms and runs nothing', 
   await page.goto('/');
   const actions = page.locator('.landing-hero .landing-actions');
   await expect(actions.getByRole('link').first()).toHaveText('Start free trial');
-  await expect(actions.getByRole('link', { name: 'Explore the demo' })).toBeVisible();
+  await expect(actions.getByRole('link')).toHaveCount(1);
   await actions.getByRole('link', { name: 'Start free trial' }).click();
   await expect(page).toHaveURL('/login?mode=signup&trial=1');
   await expect(

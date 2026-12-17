@@ -7,6 +7,12 @@ import { Button } from './ui/button';
 import { Badge } from './ui/badge';
 import type { PlanBillingStatus } from '@/client/lib/billing-selection';
 
+const planTaglines: Record<(typeof publicPlans)[number]['id'], string> = {
+  starter: 'Watch your key buyer questions.',
+  growth: 'Cover more questions and markets.',
+  pro: 'The widest prompt and market coverage.',
+};
+
 export function PricingPlans({
   initialInterval = 'month',
   billing,
@@ -24,20 +30,22 @@ export function PricingPlans({
 }) {
   const [interval, setInterval] = useState(initialInterval);
   return (
-    <section aria-label="Monitoring plans" className="min-w-0 space-y-5">
-      <div className="flex flex-wrap items-center justify-center gap-3">
+    <section aria-label="Monitoring plans" className="min-w-0 space-y-6">
+      <div className="flex flex-col items-center gap-2 text-center">
+        {/* Segmented control: two equal pressed-state buttons in one track, CSS only. */}
         <div
           role="group"
           aria-label="Billing interval"
-          className="inline-flex rounded-lg border bg-card p-1"
+          className="grid grid-cols-2 rounded-full border bg-muted/60 p-1"
         >
           {(['month', 'year'] as const).map((value) => (
             <Button
               key={value}
               size="sm"
-              variant={interval === value ? 'secondary' : 'ghost'}
+              variant="ghost"
               aria-pressed={interval === value}
               disabled={busy}
+              className="h-8 min-w-24 rounded-full px-4 text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
               onClick={() => {
                 setInterval(value);
               }}
@@ -61,21 +69,26 @@ export function PricingPlans({
               (option) =>
                 option.planId === plan.id && option.interval === interval && option.available,
             );
+          // The card with the filled button: the user's selection, else Growth when nothing is selected.
+          const featured = selected || (!selectedPlan && plan.id === 'growth');
           return (
             <article
               key={plan.id}
               aria-label={`${plan.name} plan`}
-              className={`flex min-w-0 flex-col rounded-lg border bg-card p-5 sm:p-6 ${selected ? 'border-primary' : ''}`}
+              className={`flex min-w-0 flex-col rounded-lg border bg-card p-5 sm:p-6 ${selected ? 'border-foreground/25' : ''}`}
             >
-              <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
+              <div className="flex min-h-6 flex-wrap items-center justify-between gap-2">
                 <h2 className="text-section-title text-foreground">{plan.name}</h2>
                 {selected ? (
                   <Badge variant="secondary">Your selection</Badge>
                 ) : (
                   !selectedPlan &&
-                  plan.id === 'growth' && <Badge variant="secondary">Recommended</Badge>
+                  plan.id === 'growth' && (
+                    <span className="text-meta text-muted-foreground">Recommended</span>
+                  )
                 )}
               </div>
+              <p className="mt-1 text-sm text-muted-foreground">{planTaglines[plan.id]}</p>
               <p className="mt-5 flex flex-wrap items-baseline gap-1.5">
                 <strong className="text-kpi text-foreground tabular-nums">
                   $
@@ -92,7 +105,7 @@ export function PricingPlans({
                   ? `Billed $${plan.annualPriceUsd.toLocaleString('en-US')} annually · equivalent to $${(plan.annualPriceUsd / 12).toFixed(2)}/month`
                   : 'Billed monthly. Cancel renewal anytime.'}
               </p>
-              <ul className="my-5 space-y-3 border-t pt-5 text-sm">
+              <ul className="my-5 space-y-2.5 border-t pt-5 text-sm">
                 {[
                   `${String(plan.promptLimit)} active buyer prompts`,
                   `${String(plan.dailyChecks)} checks per day`,
@@ -114,9 +127,7 @@ export function PricingPlans({
                   variant={
                     // An unavailable plan renders as a disabled outline, so the one filled
                     // button is always an action the user can take.
-                    available && (selected || (!selectedPlan && plan.id === 'growth'))
-                      ? 'default'
-                      : 'outline'
+                    available && featured ? 'default' : 'outline'
                   }
                   disabled={busy || !available}
                   aria-busy={pending || undefined}

@@ -120,8 +120,13 @@
 .site-footer-grid {
   padding-block: 64px 56px;
   display: grid;
-  grid-template-columns: 2fr repeat(2, 1fr);
-  gap: 40px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 48px;
+}
+.site-footer-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
 }
 .site-footer-intro {
   display: grid;
@@ -134,30 +139,17 @@
   margin-top: 16px;
   line-height: 1.55;
 }
-.site-footer .site-footer-cta {
-  align-items: center;
-  gap: 6px;
-  margin-top: 24px;
-  min-height: 40px;
-  padding: 0 16px;
-  border-radius: 999px;
-  background: var(--site-ink);
-  color: white;
-  font-size: 14px;
-  font-weight: 550;
-  transition: background-color 160ms;
-}
-.site-footer .site-footer-cta:hover {
-  background: var(--site-blue);
-}
-.site-footer-bottom {
+.site-footer-bottom,
+.site-footer-bottom-start {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px 24px;
+}
+.site-footer-bottom {
+  justify-content: space-between;
   border-top: 1px solid var(--site-line);
-  padding-block: 20px 24px;
+  padding-block: 20px 28px;
 }
 .site-footer .site-footer-legal {
   flex-direction: row;
@@ -165,22 +157,20 @@
   gap: 4px 20px;
   font-size: 13px;
 }
-/* The closing wordmark: oversized, cropped by the bottom edge and fading into the page. */
-.site-footer-mark {
-  margin-bottom: -0.2em;
-  background: linear-gradient(180deg, var(--site-blue) 0%, rgb(22 98 249 / 0%) 82%);
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
-  font-size: clamp(64px, 17vw, 248px);
-  font-weight: 650;
-  letter-spacing: -0.05em;
-  line-height: 0.9;
-  opacity: 0.16;
-  text-align: center;
-  user-select: none;
-  pointer-events: none;
-  white-space: nowrap;
+.site-footer-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--site-muted);
+  font-size: 13px;
+}
+/* The dot repeats the label in colour; the label carries the meaning. */
+.site-footer-status span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #12a150;
+  box-shadow: 0 0 0 3px rgb(18 161 80 / 18%);
 }
 .site-footer nav {
   display: flex;
@@ -302,13 +292,6 @@
 .landing-actions a:first-child {
   color: var(--site-ink);
   background: white;
-}
-.landing-actions a:nth-child(2) {
-  background: #1245beab;
-  border: 1px solid #ffffff45;
-}
-.landing-actions a:nth-child(2):hover {
-  background: #103da8;
 }
 .landing :is(#product, #how-it-works) {
   scroll-margin-top: calc(var(--site-nav) + 24px);
@@ -539,10 +522,8 @@ ol.landing-columns li::before {
     padding-bottom: 48px;
   }
   .site-footer-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .site-footer-grid > div {
-    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
   }
 }
 @media (max-width: 680px) {
@@ -656,8 +637,5 @@ ol.landing-columns li::before {
   }
   .landing-actions svg {
     display: none;
-  }
-  .site-footer-grid {
-    grid-template-columns: 1fr 1fr;
   }
 }

@@ -18,9 +18,9 @@ test.describe('public visitor', () => {
       );
       if (path === '/') {
         await expect(page.getByText('AI visibility · In preview', { exact: true })).toBeVisible();
-        await expect(
-          page.getByRole('link', { name: 'Explore the demo', exact: true }).first(),
-        ).toHaveAttribute('href', '/demo');
+        await expect(page.locator('.landing-hero .landing-actions').getByRole('link')).toHaveText([
+          'Get started',
+        ]);
         await expect(page.getByText('Sample data', { exact: true }).first()).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath('landing-copy.png') });
       }
@@ -46,27 +46,27 @@ test.describe('public visitor', () => {
     expect(requests).toEqual([]);
   });
 
-  test('public pages share local Switzer and Newsreader without loading the old font', async ({
+  test('public pages use local Switzer only, including display headings', async ({
     page,
   }, testInfo) => {
     const unwantedFonts: string[] = [];
     page.on('request', (request) => {
-      if (/plus-jakarta|fonts\.(googleapis|gstatic)\.com/i.test(request.url()))
+      if (/plus-jakarta|newsreader|fonts\.(googleapis|gstatic)\.com/i.test(request.url()))
         unwantedFonts.push(request.url());
     });
     for (const path of ['/', '/demo', '/pricing', '/login', '/privacy', '/terms']) {
       await page.goto(path);
       await expect(page.locator('body')).toHaveCSS('font-family', /Switzer/);
       for (const heading of await page.locator('.font-display').all()) {
-        await expect(heading).toHaveCSS('font-family', /Newsreader/);
-        await expect(heading).toHaveCSS('font-weight', '400');
+        await expect(heading).toHaveCSS('font-family', /^"?Switzer/);
+        await expect(heading).toHaveCSS('font-weight', '500');
       }
       if (path === '/') {
         expect(
           await page.evaluate(async () => {
             const faces = await Promise.all([
               document.fonts.load('400 16px Switzer'),
-              document.fonts.load('400 48px Newsreader'),
+              document.fonts.load('500 48px Switzer'),
             ]);
             return faces.every(
               (loaded) => loaded.length > 0 && loaded.every((face) => face.status === 'loaded'),
@@ -94,17 +94,40 @@ test.describe('public visitor', () => {
       'Claude (optional)',
     ]);
     await expect(strip.locator('img[src="/engines/claude.svg"]')).toHaveCount(1);
-    const preview = page.getByRole('main').getByRole('link', { name: 'Explore the demo' });
-    await expect(preview).toHaveCount(2);
-    for (const link of await preview.all()) await expect(link).toHaveAttribute('href', '/demo');
-    await preview.first().click();
-    await expect(page).toHaveURL(/\/demo$/);
+    // Trial off: one primary action in the hero and in the closing block, no demo link.
+    for (const block of ['.landing-hero', '.landing-closing']) {
+      const actions = page.locator(`${block} .landing-actions`).getByRole('link');
+      await expect(actions).toHaveText(['Get started']);
+      await expect(actions).toHaveAttribute('href', '/login?mode=signup');
+    }
+    for (const region of ['main', 'contentinfo'] as const) {
+      await expect(page.getByRole(region).locator('a[href^="/demo"]')).toHaveCount(0);
+    }
+    await page.goto('/this-route-does-not-exist');
+    await expect(page.locator('a[href^="/demo"]')).toHaveCount(0);
+    // The page itself still loads for old links.
+    await page.goto('/demo');
     await expect(page.getByText('Sample data', { exact: true }).first()).toBeVisible();
+  });
+
+  test('phones see a stacked preview instead of the tabbed workspace', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    const preview = page.getByRole('region', { name: 'CedarFlow workspace preview' });
+    await expect(preview.getByText('Mentions by engine')).toBeVisible();
+    await expect(page.getByRole('tablist', { name: 'Product preview' })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.getByRole('tablist', { name: 'Product preview' })).toBeVisible();
   });
 
   test('interactive workspace explores sample answers without a live check or purchase', async ({
     page,
   }) => {
+    // Below 640px the hero shows the stacked preview (tested above), so use a wider viewport.
+    await page.setViewportSize({ width: 1280, height: 800 });
     const calls: string[] = [];
     page.on('request', (request) => {
       if (/\/api\/(v2|billing)\/|api\.(perplexity|openai)\.|serpapi\.com/.test(request.url()))
@@ -266,6 +289,19 @@ test.describe('public visitor', () => {
     const footer = page.getByRole('contentinfo');
     await expect(footer.getByText(/© \d{4} CiteScout/)).toBeVisible();
     await expect(footer.getByRole('link', { name: 'Support' })).toBeVisible();
+    await expect(footer.getByRole('link', { name: 'Privacy', exact: true })).toHaveAttribute(
+      'href',
+      '/privacy',
+    );
+    await expect(footer.getByRole('link', { name: 'Terms', exact: true })).toHaveAttribute(
+      'href',
+      '/terms',
+    );
+    // Plain status text, not a link, and no newsletter form or social row.
+    await expect(footer.getByText('All systems online', { exact: true })).toBeVisible();
+    await expect(footer.getByRole('link', { name: /systems online/ })).toHaveCount(0);
+    await expect(footer.getByRole('textbox')).toHaveCount(0);
+    await expect(footer.getByRole('link', { name: /Get started|Start free trial/ })).toHaveCount(0);
     expect(await footer.getByText('Built for The Build Games').count()).toBe(0);
   });
 

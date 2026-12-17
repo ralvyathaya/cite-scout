@@ -6,6 +6,7 @@ import { Button } from '@/client/components/ui/button';
 import { Card, CardContent } from '@/client/components/ui/card';
 import { publicPlans } from '@/shared/plans';
 import { PricingPlans } from '@/client/components/PricingPlans';
+import { PlanComparisonTable } from '@/client/components/PlanComparisonTable';
 import { Header, Footer } from '@/client/marketing/Navigation';
 import { ErrorBoundary } from '@/client/ErrorBoundary';
 import { OfflineBanner } from '@/client/OfflineBanner';
@@ -433,6 +434,9 @@ function Pricing() {
           <div className="mt-9">
             <PricingPlans />
           </div>
+          <div className="mt-12">
+            <PlanComparisonTable />
+          </div>
           <div className="mx-auto mt-8 max-w-2xl rounded-xl border bg-card p-5">
             <h2 className="mb-3 font-semibold">
               {trialAvailable ? 'Try ChatGPT Search for 7 days' : 'Start with a small pilot'}
@@ -562,7 +566,7 @@ function MarketingNotFound() {
               </Link>
             </Button>
             <Button asChild variant="outline">
-              <Link to="/demo">Explore the demo</Link>
+              <Link to="/pricing">See pricing</Link>
             </Button>
           </div>
         </div>
