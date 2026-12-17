@@ -243,6 +243,12 @@ test('AI setup shows progress, fills an editable draft, and saves the edited pro
   await expect(page.getByText('Example result. No website or AI request was made.')).toBeVisible();
   await expect(page.getByLabel('Brand name', { exact: true })).toHaveValue('CedarFlow');
   await expect(page.getByLabel('Competitor 1', { exact: true })).toHaveValue('Rival');
+  // The AI's reason comes with the same response; it is hidden once the name is edited.
+  const reason = page.getByText('Why: Illustrative alternative.', { exact: true });
+  await expect(reason).toBeVisible();
+  await expect(page.getByLabel('Competitor 1', { exact: true })).toHaveAccessibleDescription(
+    'Why: Illustrative alternative.',
+  );
   // Each competitor has a logo slot: a globe for unknown names, a bundled mark when one matches.
   const firstRow = page
     .locator('.onb-add-row')
@@ -254,6 +260,11 @@ test('AI setup shows progress, fills an editable draft, and saves the edited pro
     'src',
     '/brand/marks/otterly.png',
   );
+  await expect(reason).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add a competitor', exact: true }).click();
+  await page.getByLabel('Competitor 2', { exact: true }).fill('Typed Rival');
+  await expect(page.locator('.onb-reason')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Remove competitor 2', exact: true }).click();
   await page.getByLabel('Competitor 1', { exact: true }).fill('Rival');
   await page.getByLabel('Brand name', { exact: true }).fill('Edited CedarFlow');
   await next(page, 'Looks right');
@@ -293,6 +304,39 @@ test('AI setup shows progress, fills an editable draft, and saves the edited pro
     [aiPrompt(2), 'ai'],
   ]);
   expect(mutations.filter((path) => /\/(scans|geo\/runs)/.test(path))).toEqual([]);
+});
+
+test('a draft saved before competitor reasons existed still restores', async ({ page }) => {
+  await mockWorkspace(page, newAccount);
+  await page.addInitScript(() => {
+    sessionStorage.setItem(
+      'citescout:onboarding:v1',
+      JSON.stringify({
+        step: 1,
+        website: 'cedarflow.example',
+        domain: 'cedarflow.example',
+        profile: {
+          brandName: 'CedarFlow',
+          brandEvidence: '',
+          category: 'Customer onboarding software',
+          audience: 'Small B2B SaaS teams',
+          offers: [],
+          siteLanguage: 'en',
+          competitors: ['Rival'],
+        },
+        synthetic: true,
+        manual: false,
+        chosen: ['US-en'],
+        markets: {},
+      }),
+    );
+  });
+  await page.goto('/app/onboarding');
+  await expect(page.getByRole('heading', { name: 'Is this your business?' })).toBeVisible();
+  await expect(page.getByLabel('Competitor 1', { exact: true })).toHaveValue('Rival');
+  await expect(page.locator('.onb-reason')).toHaveCount(0);
+  await next(page, 'Looks right');
+  await expect(page.getByRole('heading', { name: 'Where do you want to be found?' })).toBeVisible();
 });
 
 test('unavailable AI setup keeps the website and offers setup by hand', async ({ page }) => {

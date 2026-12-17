@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyPreselection,
+  competitorReason,
   emptyDraft,
   limitsFor,
   marketProblem,
@@ -10,6 +11,7 @@ import {
   projectBody,
   promptProblem,
   suggestedMarket,
+  toProfile,
   type Draft,
 } from '../../src/client/pages/v2/onboarding-model';
 
@@ -125,5 +127,29 @@ describe('onboarding model', () => {
     expect(body.prompts[0]).toMatchObject({ country: 'DE', language: 'de', source: 'ai' });
     expect(body.prompts.filter((p) => p.country === 'US')).toHaveLength(5);
     expect(body.canonicalDomain).toBe('example.com');
+  });
+
+  it('keeps the AI reason per competitor name and drops it once the name is edited', () => {
+    const profile = toProfile({
+      brandName: 'Acme',
+      brandEvidence: '',
+      category: 'x',
+      audience: 'y',
+      offers: [],
+      siteLanguage: 'en',
+      tone: 'plain',
+      competitors: [{ name: ' Rival ', reason: 'Sells the same tool.' }],
+    });
+    expect(profile.competitors).toEqual([' Rival ']);
+    expect(competitorReason(profile, profile.competitors[0] ?? '')).toBe('Sells the same tool.');
+    expect(competitorReason(profile, 'Rival Inc')).toBeNull();
+    expect(competitorReason(profile, '')).toBeNull();
+    expect(competitorReason(profile, 'constructor')).toBeNull();
+    // A draft saved before reasons existed has no field and shows no hint.
+    const old = draft(['US-en']).profile;
+    expect(old && competitorReason(old, 'Rival')).toBeNull();
+    // The reason is never sent with the project.
+    const body = projectBody({ ...draft(['US-en']), profile }, 'key-12345');
+    expect(body.competitors).toEqual([{ name: 'Rival', canonicalDomain: null }]);
   });
 });

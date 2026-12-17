@@ -1,9 +1,10 @@
+import { Fragment } from 'react';
 import { Plus, X } from 'lucide-react';
 import { BrandAvatar } from '../../components/brand-icons';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { languageName } from '../../../shared/markets';
-import type { ProfileDraft } from './onboarding-model';
+import { competitorReason, type ProfileDraft } from './onboarding-model';
 
 // Competitor names that match a logo bundled with the app (brandMarks in brand-icons.tsx).
 // Onboarding competitors have no website and no saved id yet, so BrandAvatar cannot fetch a
@@ -94,33 +95,47 @@ export function OnboardingBrand({
             Guessed from your homepage and not verified. Fix any that are wrong.
           </p>
         )}
-        {profile.competitors.map((name, i) => (
-          <div className="onb-add-row" key={i}>
-            <BrandAvatar name={name} domain={bundledMarkDomain(name)} />
-            <Input
-              aria-label={`Competitor ${String(i + 1)}`}
-              maxLength={80}
-              value={name}
-              placeholder="Competitor name"
-              onChange={(e) => {
-                set({
-                  competitors: profile.competitors.map((c, j) => (j === i ? e.target.value : c)),
-                });
-              }}
-            />
-            <Button
-              type="button"
-              variant="outline"
-              aria-label={`Remove competitor ${String(i + 1)}`}
-              disabled={profile.competitors.length <= 1}
-              onClick={() => {
-                set({ competitors: profile.competitors.filter((_, j) => j !== i) });
-              }}
-            >
-              <X aria-hidden="true" />
-            </Button>
-          </div>
-        ))}
+        {profile.competitors.map((name, i) => {
+          const reason = manual ? null : competitorReason(profile, name);
+          const reasonId = `onb-competitor-reason-${String(i)}`;
+          return (
+            <Fragment key={i}>
+              <div className="onb-add-row">
+                <BrandAvatar name={name} domain={bundledMarkDomain(name)} />
+                <Input
+                  aria-label={`Competitor ${String(i + 1)}`}
+                  aria-describedby={reason ? reasonId : undefined}
+                  maxLength={80}
+                  value={name}
+                  placeholder="Competitor name"
+                  onChange={(e) => {
+                    set({
+                      competitors: profile.competitors.map((c, j) =>
+                        j === i ? e.target.value : c,
+                      ),
+                    });
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-label={`Remove competitor ${String(i + 1)}`}
+                  disabled={profile.competitors.length <= 1}
+                  onClick={() => {
+                    set({ competitors: profile.competitors.filter((_, j) => j !== i) });
+                  }}
+                >
+                  <X aria-hidden="true" />
+                </Button>
+              </div>
+              {reason && (
+                <p id={reasonId} className="onb-hint onb-reason">
+                  Why: {reason}
+                </p>
+              )}
+            </Fragment>
+          );
+        })}
         {profile.competitors.length < 3 && (
           <Button
             type="button"

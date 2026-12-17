@@ -28,6 +28,8 @@ export interface ProfileDraft {
   offers: string[];
   siteLanguage: string;
   competitors: string[];
+  /** Why the AI suggested a competitor, keyed by the name it gave. Absent in older drafts. */
+  competitorReasons?: Record<string, string>;
 }
 
 export interface PromptItem {
@@ -129,7 +131,17 @@ export function toProfile(profile: OnboardingPromptsSuggestion['profile']): Prof
     offers: [...profile.offers],
     siteLanguage: profile.siteLanguage,
     competitors: profile.competitors.map((c) => c.name),
+    competitorReasons: Object.fromEntries(
+      profile.competitors.map((c) => [c.name.trim(), c.reason]),
+    ),
   };
+}
+
+/** The AI's reason for this competitor name, or null once the user typed another name. */
+export function competitorReason(profile: ProfileDraft, name: string): string | null {
+  const reasons = profile.competitorReasons;
+  const key = name.trim();
+  return reasons && key && Object.hasOwn(reasons, key) ? (reasons[key] ?? null) : null;
 }
 
 /** How many prompts to pre-select per market so the total fits the plan (min 3 each). */

@@ -308,6 +308,9 @@
   gap: 8px;
   align-items: center;
 }
+.onb-reason {
+  margin: -2px 0 2px;
+}
 
 /* markets */
 .onb-markets {
