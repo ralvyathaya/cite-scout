@@ -442,6 +442,91 @@ ol.landing-columns li::before {
   margin: auto;
 }
 
+/* Pricing FAQ: CSS port of the Arc UI FAQ section, accordion variant (see PricingFaq.tsx). */
+.pricing-faq {
+  max-width: 48rem;
+  margin-inline: auto;
+  padding: 0 16px 56px;
+}
+.pricing-faq h2 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.pricing-faq-list {
+  margin-top: 24px;
+  border-top: 1px solid var(--border);
+}
+.pricing-faq-item {
+  border-bottom: 1px solid var(--border);
+}
+.pricing-faq-item button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  padding-block: 16px;
+  border-radius: 4px;
+  text-align: left;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 150ms;
+}
+.pricing-faq-item button:hover,
+.pricing-faq-item[data-open='true'] button {
+  color: var(--primary);
+}
+.pricing-faq-item button:focus-visible,
+.pricing-faq-contact a:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 3px;
+}
+.pricing-faq-icon {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+  transition: transform 200ms ease;
+}
+.pricing-faq-item[data-open='true'] .pricing-faq-icon {
+  transform: rotate(45deg);
+  color: var(--primary);
+}
+.pricing-faq-item p {
+  max-width: 65ch;
+  padding: 0 32px 18px 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--muted-foreground);
+}
+.pricing-faq-contact {
+  margin-top: 24px;
+  font-size: 14px;
+  color: var(--muted-foreground);
+}
+.pricing-faq-contact a {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (min-width: 640px) {
+  .pricing-faq {
+    padding-inline: 24px;
+  }
+}
+@media (min-width: 1024px) {
+  .pricing-faq {
+    padding-bottom: 64px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pricing-faq-icon,
+  .pricing-faq-item button {
+    transition: none;
+  }
+}
+
 @media (max-width: 1000px) {
   .site-width {
     width: calc(100% - 64px);

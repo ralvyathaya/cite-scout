@@ -263,6 +263,25 @@ test.describe('public visitor', () => {
     await question.press('Enter');
     await expect(question).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByText(/from the self-serve billing portal/)).toBeHidden();
+
+    // Arrow keys, Home and End move focus between questions without opening them.
+    const questions = page.locator('.pricing-faq-item button');
+    await questions.first().focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(questions.nth(1)).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(questions.last()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(questions.first()).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(questions.last()).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(questions.first()).toBeFocused();
+    await expect(questions.nth(1)).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('link', { name: 'support@cite-scout.com' })).toHaveAttribute(
+      'href',
+      'mailto:support@cite-scout.com',
+    );
   });
 
   test('plan setup preserves a bounded selection through sign-in', async ({ page }) => {
