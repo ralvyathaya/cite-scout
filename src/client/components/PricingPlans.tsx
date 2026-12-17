@@ -75,7 +75,7 @@ export function PricingPlans({
             <article
               key={plan.id}
               aria-label={`${plan.name} plan`}
-              className={`relative flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card p-5 sm:p-6 ${featured ? 'border-primary/40 shadow-[0_18px_40px_-24px_rgb(22_98_249/0.45)] ring-1 ring-primary/20' : ''}`}
+              className={`relative flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card p-5 sm:p-6 ${featured ? 'border-primary/40 shadow-[0_18px_40px_-24px_rgb(22_98_249/0.45)] ring-1 ring-primary/20' : ''}`}
             >
               {featured && (
                 <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-primary" />

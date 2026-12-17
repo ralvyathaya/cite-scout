@@ -72,7 +72,7 @@ export function PlanComparisonTable() {
   return (
     <section
       aria-labelledby={`${id}-title`}
-      className="min-w-0 overflow-hidden rounded-xl border bg-card text-sm"
+      className="min-w-0 overflow-hidden rounded-lg border bg-card text-sm"
     >
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 px-5 pt-6 pb-5 sm:px-8 sm:pt-8">
         <div className="max-w-xl">
