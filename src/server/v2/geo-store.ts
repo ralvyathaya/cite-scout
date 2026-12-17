@@ -176,14 +176,6 @@ export async function saveGeoSettings(
   const owner = ownerTest(env, userId, at);
   if (!owner && plan && input.engines.some((engine) => !plan.engines.includes(engine)))
     throw new Error('ENGINE_NOT_IN_PLAN');
-  if (!owner && !plan) {
-    // No plan: keep or drop engines freely, but add none beyond what is saved or the default set.
-    const allowed = new Set<string>([
-      ...(await readGeoSettings(env, userId)).engines,
-      ...defaultGeoEngines(publicPlans[0].engines),
-    ]);
-    if (input.engines.some((engine) => !allowed.has(engine))) throw new Error('ENGINE_NOT_IN_PLAN');
-  }
   if (
     input.engines.includes('claude_web_search') &&
     // Same gate as startGeoRun: flag, key and a budget ceiling. Opting in needs all three.
@@ -192,6 +184,15 @@ export async function saveGeoSettings(
     const existing = await readGeoSettings(env, userId);
     if (!existing.engines.includes('claude_web_search') || input.dailyEnabled)
       throw new Error('GEO_CLAUDE_DISABLED');
+  }
+  // After the Claude gate, so a Claude opt-in while Claude is off still reports GEO_CLAUDE_DISABLED.
+  if (!owner && !plan) {
+    // No plan: keep or drop engines freely, but add none beyond what is saved or the default set.
+    const allowed = new Set<string>([
+      ...(await readGeoSettings(env, userId)).engines,
+      ...defaultGeoEngines(publicPlans[0].engines),
+    ]);
+    if (input.engines.some((engine) => !allowed.has(engine))) throw new Error('ENGINE_NOT_IN_PLAN');
   }
   if (input.dailyEnabled && !(await hasPaidAccess(env, userId, at)))
     throw new Error('PAID_ACCESS_REQUIRED');
