@@ -68,6 +68,100 @@ export async function sendFirstReportEmail(input: {
   if (!response.ok) throw new Error('EMAIL_DELIVERY_FAILED');
 }
 
+export interface RetentionEmailInput {
+  apiKey: string;
+  from: string;
+  to: string;
+  appUrl: string;
+  unsubscribeToken: string;
+}
+
+interface RetentionContent {
+  idempotencyKey: string;
+  subject: string;
+  /** Paragraphs as plain text. They are escaped for the HTML part. */
+  lines: string[];
+  link: { label: string; path: string };
+  /** Why the reader gets this email, shown above the stop links. */
+  reason: string;
+}
+
+/**
+ * Recurring emails carry one-click unsubscribe headers (RFC 8058) and a plain text part, so mail
+ * providers treat them as wanted updates. Throws EMAIL_DELIVERY_FAILED.
+ */
+async function sendRetentionEmail(input: RetentionEmailInput, content: RetentionContent) {
+  const origin = new URL(input.appUrl).origin;
+  const link = `${origin}${content.link.path}`;
+  const settings = `${origin}/app/settings#account`;
+  const unsubscribe = `${origin}/api/email/unsubscribe?token=${encodeURIComponent(input.unsubscribeToken)}`;
+  const footer = `${content.reason} Turn it off in Settings: ${settings} or unsubscribe from these emails: ${unsubscribe}`;
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    signal: AbortSignal.timeout(10_000),
+    headers: {
+      Authorization: `Bearer ${input.apiKey}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': content.idempotencyKey,
+    },
+    body: JSON.stringify({
+      from: input.from,
+      to: [input.to],
+      subject: content.subject,
+      headers: {
+        'List-Unsubscribe': `<${unsubscribe}>, <mailto:support@cite-scout.com?subject=unsubscribe>`,
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      },
+      html: [
+        ...content.lines.map((line) => `<p>${escapeHtml(line)}</p>`),
+        `<p><a href="${escapeHtml(link)}">${escapeHtml(content.link.label)}</a></p>`,
+        `<p style="color:#666;font-size:12px">${escapeHtml(content.reason)} <a href="${escapeHtml(settings)}">Turn it off in Settings</a> or <a href="${escapeHtml(unsubscribe)}">unsubscribe</a>.</p>`,
+      ].join(''),
+      text: [...content.lines, `${content.link.label}: ${link}`, footer].join('\n\n'),
+    }),
+  });
+  if (!response.ok) throw new Error('EMAIL_DELIVERY_FAILED');
+}
+
+/** Monday summary of one project's last 7 days. The lines come from saved analysis only. */
+export function sendWeeklyDigestEmail(
+  input: RetentionEmailInput & {
+    projectId: string;
+    week: string;
+    brandName: string;
+    lines: string[];
+  },
+): Promise<void> {
+  const brand = input.brandName.trim() || 'your brand';
+  return sendRetentionEmail(input, {
+    idempotencyKey: `weekly-digest/${input.projectId}/${input.week}`,
+    subject: `Your weekly CiteScout summary for ${brand}`,
+    lines: input.lines,
+    link: { label: 'Open your overview', path: '/app/overview' },
+    reason: 'You get this weekly summary because email updates are on for your CiteScout account.',
+  });
+}
+
+/** Sent when a tracked competitor moves ahead of the brand in saved answers. */
+export function sendCompetitorAlertEmail(
+  input: RetentionEmailInput & {
+    projectId: string;
+    day: string;
+    brandName: string;
+    competitorName: string;
+    lines: string[];
+  },
+): Promise<void> {
+  const brand = input.brandName.trim() || 'your brand';
+  return sendRetentionEmail(input, {
+    idempotencyKey: `competitor-alert/${input.projectId}/${input.day}`,
+    subject: `${input.competitorName} moved ahead of ${brand} in AI answers`,
+    lines: input.lines,
+    link: { label: 'See your competitors', path: '/app/competitors' },
+    reason: 'You get this alert because competitor alerts are on for your CiteScout account.',
+  });
+}
+
 export async function sendFeedbackEmail(input: {
   apiKey: string;
   from: string;
