@@ -386,10 +386,67 @@ function watchWidth(notify: () => void) {
   };
 }
 
+const compact = window.matchMedia('(max-width: 639px)');
+function watchCompact(notify: () => void) {
+  compact.addEventListener('change', notify);
+  return () => {
+    compact.removeEventListener('change', notify);
+  };
+}
+
+/** Phones: two stacked summary cards instead of the tabbed workspace. */
+function CompactPreview() {
+  return (
+    <section className="sample-compact" aria-label="CedarFlow workspace preview" id="product">
+      <div className="sample-compact-card">
+        <p className="sample-compact-head">
+          <span>C</span>CedarFlow · Overview<small>Sample data</small>
+        </p>
+        <p className="sample-compact-kpi">
+          {percent(mentions, total)}%
+          <small>
+            brand mentions · {mentions} of {total} answers
+          </small>
+        </p>
+        <dl>
+          <div>
+            <dt>Saved answers</dt>
+            <dd>{total}</dd>
+          </div>
+          <div>
+            <dt>Active prompts</dt>
+            <dd>15</dd>
+          </div>
+        </dl>
+      </div>
+      <div className="sample-compact-card sample-engines">
+        <strong>Mentions by engine</strong>
+        {engines.map(({ name, icon, mentions: count }) => {
+          const score = percent(count, answersPerEngine);
+          return (
+            <div key={icon}>
+              <p>
+                <img src={`/engines/${icon}.svg`} alt="" width="16" height="16" />
+                {name}
+                <b>{score}%</b>
+              </p>
+              <div className="engine-bar">
+                <span style={{ width: String(score) + '%' }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export function ProductPreview() {
   const [tab, setTab] = useState('Overview');
   const mobile = useSyncExternalStore(watchWidth, () => narrow.matches);
+  const phone = useSyncExternalStore(watchCompact, () => compact.matches);
   const answersTab = useRef<HTMLButtonElement>(null);
+  if (phone) return <CompactPreview />;
   return (
     <Tabs.Root
       className="sample-workspace"

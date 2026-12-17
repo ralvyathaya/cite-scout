@@ -110,9 +110,24 @@ test.describe('public visitor', () => {
     await expect(page.getByText('Sample data', { exact: true }).first()).toBeVisible();
   });
 
+  test('phones see a stacked preview instead of the tabbed workspace', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    const preview = page.getByRole('region', { name: 'CedarFlow workspace preview' });
+    await expect(preview.getByText('Mentions by engine')).toBeVisible();
+    await expect(page.getByRole('tablist', { name: 'Product preview' })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.getByRole('tablist', { name: 'Product preview' })).toBeVisible();
+  });
+
   test('interactive workspace explores sample answers without a live check or purchase', async ({
     page,
   }) => {
+    // Below 640px the hero shows the stacked preview (tested above), so use a wider viewport.
+    await page.setViewportSize({ width: 1280, height: 800 });
     const calls: string[] = [];
     page.on('request', (request) => {
       if (/\/api\/(v2|billing)\/|api\.(perplexity|openai)\.|serpapi\.com/.test(request.url()))
