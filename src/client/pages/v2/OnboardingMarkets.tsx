@@ -1,8 +1,8 @@
-import { useId, useMemo, useState } from 'react';
+import { useId } from 'react';
 import { Link } from 'react-router';
-import { X } from 'lucide-react';
+import { Check, Plus, X } from 'lucide-react';
 import { CountryFlag, MarketName } from '../../components/CountryFlag';
-import { Input } from '../../components/ui/input';
+import { Combobox } from '../../components/ui/combobox';
 import { countryName, languageName, listMarkets, type Market } from '../../../shared/markets';
 import { MAX_MARKETS, marketProblem, type Limits } from './onboarding-model';
 
@@ -36,7 +36,13 @@ const ROWS: Row[] = listMarkets()
       a.language.localeCompare(b.language),
   );
 
-const PAGE = 40;
+const rowKey = (r: Row) => r.market.id;
+const rowMatches = (r: Row, needle: string) =>
+  needle.split(/\s+/).every((w) => r.haystack.includes(w));
+const rowStatus = (count: number, needle: string) =>
+  count === 0
+    ? 'No match. Check the spelling or try the English name.'
+    : `${String(count)} market${count === 1 ? '' : 's'}${needle ? ' found' : ''}. Available ones come first.`;
 
 export function OnboardingMarkets({
   chosen,
@@ -50,18 +56,11 @@ export function OnboardingMarkets({
   /** Market id matching the site language. */
   suggested: string;
 }) {
-  const [query, setQuery] = useState('');
-  const [shown, setShown] = useState(PAGE);
-  const searchId = useId();
   const statusId = useId();
-  const needle = query.trim().toLowerCase();
-  const rows = useMemo(
-    () =>
-      needle ? ROWS.filter((r) => needle.split(/\s+/).every((w) => r.haystack.includes(w))) : ROWS,
-    [needle],
-  );
   const problem = marketProblem(chosen, limits);
   const over = chosen.length > limits.markets;
+  const full = chosen.length >= MAX_MARKETS;
+  const last = ROWS.find((r) => r.market.id === chosen.at(-1));
 
   function toggle(id: string) {
     if (chosen.includes(id)) onChange(chosen.filter((x) => x !== id));
@@ -124,79 +123,63 @@ export function OnboardingMarkets({
         </ul>
       )}
 
-      <label htmlFor={searchId} className="onb-label">
-        Search countries and languages
-      </label>
-      <Input
-        id={searchId}
-        type="search"
-        autoComplete="off"
+      <Combobox
+        items={ROWS}
+        itemKey={rowKey}
+        matches={rowMatches}
+        status={rowStatus}
+        selected={(r) => chosen.includes(r.market.id)}
+        disabled={(r) => !r.market.supported || (full && !chosen.includes(r.market.id))}
+        onPick={(r) => {
+          toggle(r.market.id);
+        }}
+        triggerClassName="onb-combo-trigger"
+        trigger={
+          last ? (
+            <>
+              <CountryFlag country={last.market.country} />
+              <span className="truncate">{last.country}</span>
+            </>
+          ) : (
+            <>
+              <Plus aria-hidden="true" className="size-3.5" />
+              <span>Add a market</span>
+            </>
+          )
+        }
+        triggerLabel={last ? `${last.country}: add or remove markets` : 'Add a market'}
+        describedBy={statusId}
+        searchLabel="Search countries and languages"
+        listLabel="Markets"
         placeholder="Try Germany, Español or 日本語"
-        value={query}
-        aria-describedby={statusId}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setShown(PAGE);
+        renderItem={(r) => {
+          const id = r.market.id;
+          return (
+            <>
+              <span className="onb-flag">
+                <CountryFlag country={r.market.country} />
+              </span>
+              <span className="onb-row-text">
+                <span>{r.country}</span>
+                <span className="onb-row-sub">
+                  {r.language}
+                  {r.native.toLowerCase() !== r.language.toLowerCase() && ` · ${r.native}`}
+                </span>
+              </span>
+              {r.market.supported ? (
+                id === suggested && <span className="onb-tag">Matches your site</span>
+              ) : (
+                <span className="onb-tag onb-tag-soon">Coming soon</span>
+              )}
+              <Check
+                aria-hidden="true"
+                className="onb-combo-check size-4 shrink-0"
+                data-on={chosen.includes(id) || undefined}
+              />
+            </>
+          );
         }}
       />
-      <p className="onb-hint" role="status" aria-live="polite">
-        {rows.length === 0
-          ? 'No match. Check the spelling or try the English name.'
-          : `${String(rows.length)} market${rows.length === 1 ? '' : 's'}${needle ? ' found' : ''}. Available ones come first.`}
-      </p>
-
-      <ul className="onb-list" aria-label="Markets">
-        {rows.slice(0, shown).map((r) => {
-          const id = r.market.id;
-          const checked = chosen.includes(id);
-          const disabled = !r.market.supported || (!checked && chosen.length >= MAX_MARKETS);
-          return (
-            <li key={id}>
-              <label
-                className="onb-row"
-                data-disabled={disabled || undefined}
-                data-checked={checked || undefined}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  disabled={disabled}
-                  onChange={() => {
-                    toggle(id);
-                  }}
-                  aria-describedby={statusId}
-                />
-                <span className="onb-flag">
-                  <CountryFlag country={r.market.country} />
-                </span>
-                <span className="onb-row-text">
-                  <span>{r.country}</span>
-                  <span className="onb-row-sub">
-                    {r.language}
-                    {r.native.toLowerCase() !== r.language.toLowerCase() && ` · ${r.native}`}
-                  </span>
-                </span>
-                {r.market.supported ? (
-                  id === suggested && <span className="onb-tag">Matches your site</span>
-                ) : (
-                  <span className="onb-tag onb-tag-soon">Coming soon</span>
-                )}
-              </label>
-            </li>
-          );
-        })}
-      </ul>
-      {rows.length > shown && (
-        <button
-          type="button"
-          className="onb-more"
-          onClick={() => {
-            setShown(shown + PAGE);
-          }}
-        >
-          Show more ({rows.length - shown} left)
-        </button>
-      )}
     </div>
   );
 }

@@ -39,6 +39,15 @@ async function loadedFlag(scope: Locator) {
   return flag.getAttribute('src');
 }
 
+const pickerTrigger = (page: Page) =>
+  page.getByRole('button', { name: /add or remove markets|^Add a market$/ });
+const options = (page: Page) =>
+  page.getByRole('listbox', { name: 'Markets', exact: true }).getByRole('option');
+async function openPicker(page: Page) {
+  await pickerTrigger(page).click();
+  await expect(page.getByRole('listbox', { name: 'Markets', exact: true })).toBeVisible();
+}
+
 const noHorizontalScroll = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
 
@@ -71,23 +80,60 @@ test('market settings draw real flags with full country and language names', asy
   await main.getByRole('button', { name: 'Canada · French' }).click();
   await expect(chips.nth(0)).toHaveText('Canada·FrenchMain');
 
-  const search = page.getByLabel('Search countries and languages', { exact: true });
+  await expect(page.getByText(/Show more/)).toHaveCount(0);
+  await openPicker(page);
+  const search = page.getByRole('combobox', { name: 'Search countries and languages' });
   await search.fill('Indonesia');
-  const indonesia = page
-    .getByRole('list', { name: 'Markets', exact: true })
-    .getByRole('listitem')
-    .first();
+  const indonesia = options(page).first();
   await expect(indonesia).toContainText('Indonesian');
   expect(await loadedFlag(indonesia)).toBe('/flags/id.svg');
 
   await search.fill('Afghanistan');
-  const soon = page
-    .getByRole('list', { name: 'Markets', exact: true })
-    .getByRole('listitem')
-    .first();
+  const soon = options(page).first();
   await expect(soon).toContainText('Coming soon');
+  await expect(soon).toHaveAttribute('aria-disabled', 'true');
   expect(await loadedFlag(soon)).toBe('/flags/af.svg');
   expect(await noHorizontalScroll(page)).toBe(true);
+});
+
+test('the market combobox works by keyboard and stops at the market cap', async ({ page }) => {
+  await workspace(page);
+  await page.goto('/app/settings#monitoring');
+  const chips = page.getByRole('list', { name: 'Your markets' }).getByRole('listitem');
+  await expect(chips).toHaveCount(4);
+  const trigger = pickerTrigger(page);
+  await expect(trigger).toHaveAccessibleName('United Kingdom: add or remove markets');
+
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const search = page.getByRole('combobox', { name: 'Search countries and languages' });
+  await expect(search).toBeFocused();
+  await page.keyboard.type('zzzz');
+  await expect(page.getByRole('status').filter({ hasText: 'No match.' })).toBeVisible();
+  await expect(options(page)).toHaveCount(0);
+  await page.keyboard.press('Enter'); // nothing to pick, nothing breaks
+
+  await search.fill('germany');
+  await page.keyboard.press('ArrowDown');
+  const germany = options(page).first();
+  await expect(germany).toHaveAttribute('data-active', 'true');
+  await expect(search).toHaveAttribute('aria-activedescendant', /.+/);
+  await page.keyboard.press('Enter');
+  await expect(germany).toHaveAttribute('aria-selected', 'true');
+  await expect(chips).toHaveCount(5);
+  await expect(chips.nth(4)).toContainText('Germany');
+  await expect(chips.nth(0)).toContainText('Main');
+
+  // Five is the cap: other available markets are disabled, chosen ones can still be removed.
+  await search.fill('France');
+  await expect(options(page).first()).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Enter');
+  await expect(chips).toHaveCount(5);
+
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('listbox', { name: 'Markets', exact: true })).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAccessibleName('Germany: add or remove markets');
 });
 
 test('a flag that fails to load falls back to a globe beside the country name', async ({
@@ -96,11 +142,9 @@ test('a flag that fails to load falls back to a globe beside the country name', 
   await page.route('**/flags/id.svg', (route) => route.fulfill({ status: 404, body: '' }));
   await workspace(page);
   await page.goto('/app/settings#monitoring');
-  await page.getByLabel('Search countries and languages', { exact: true }).fill('Indonesia');
-  const row = page
-    .getByRole('list', { name: 'Markets', exact: true })
-    .getByRole('listitem')
-    .first();
+  await openPicker(page);
+  await page.getByRole('combobox', { name: 'Search countries and languages' }).fill('Indonesia');
+  const row = options(page).first();
   await expect(row).toContainText('Indonesia');
   await expect(row.locator('[data-flag-fallback]')).toBeVisible();
   await expect(row.locator('img[src^="/flags/"]')).toHaveCount(0);
