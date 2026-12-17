@@ -95,6 +95,82 @@ operatorRoutes.post('/geo/reconcile', async (c) => {
     );
   }
 });
+const HOUR_MS = 3_600_000;
+const funnelDays = z.coerce
+  .number()
+  .int()
+  .transform((days) => Math.min(365, Math.max(1, days)));
+
+function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const value =
+    sorted.length % 2
+      ? (sorted[middle] ?? 0)
+      : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
+  return Math.round((value / HOUR_MS) * 10) / 10;
+}
+
+const rate = (part: number, whole: number) =>
+  whole ? Math.round((part / whole) * 1000) / 1000 : null;
+
+/**
+ * Signup -> first report -> subscribed for users who signed up in the last `days` days.
+ * Aggregates only: no emails, names or ids leave this route. First report uses the rule in
+ * first-report-email.ts (first completed analysis attempt of a project the user owns).
+ * `subscribed` means the user has a non-test subscription row; the row keeps only the latest
+ * status, so this is "subscribed at least once", not "paying now".
+ */
+operatorRoutes.get('/funnel', async (c) => {
+  const raw = c.req.query('days');
+  const parsed =
+    raw === undefined ? { success: true as const, data: 30 } : funnelDays.safeParse(raw);
+  if (!parsed.success)
+    return c.json(
+      { error: { code: 'VALIDATION_ERROR', message: 'days must be a whole number.' } },
+      422,
+    );
+  const days = parsed.data;
+  const now = Date.now();
+  const since = now - days * 86_400_000;
+  const excluded = getConfig(c.env).GEO_INTERNAL_TEST_USER_ID;
+  const { results } = await c.env.DB.prepare(
+    `SELECT u.created_at AS signedUpAt,
+      (SELECT MIN(a.completed_at) FROM geo_processing_attempts a
+        JOIN projects p ON p.id = a.project_id
+        WHERE p.user_id = u.id AND a.kind = 'analysis' AND a.state = 'completed') AS firstReportAt,
+      (SELECT MIN(s.created_at) FROM subscriptions s
+        WHERE s.user_id = u.id AND s.test_mode = 0) AS subscribedAt
+    FROM users u
+    WHERE u.created_at >= ? AND (? = '' OR u.id <> ?)`,
+  )
+    .bind(since, excluded, excluded)
+    .all<{ signedUpAt: number; firstReportAt: number | null; subscribedAt: number | null }>();
+  const reported = results.filter((row) => row.firstReportAt !== null);
+  const subscribed = results.filter((row) => row.subscribedAt !== null);
+  return c.json({
+    data: {
+      days,
+      since: new Date(since).toISOString(),
+      signedUp: results.length,
+      firstReport: reported.length,
+      subscribed: subscribed.length,
+      rates: {
+        signupToFirstReport: rate(reported.length, results.length),
+        signupToSubscribed: rate(subscribed.length, results.length),
+      },
+      medianHours: {
+        signupToFirstReport: median(
+          reported.map((row) => Math.max(0, (row.firstReportAt ?? 0) - row.signedUpAt)),
+        ),
+        signupToSubscribed: median(
+          subscribed.map((row) => Math.max(0, (row.subscribedAt ?? 0) - row.signedUpAt)),
+        ),
+      },
+    },
+  });
+});
 operatorRoutes.post('/geo/cost', async (c) => {
   const parsed = z
     .object({

@@ -380,6 +380,54 @@ describe('public plan monitoring limits', () => {
     expect(await response.json()).toMatchObject({ error: { code: 'ENGINE_NOT_IN_PLAN' } });
     expect((await readGeoSettings(env, owner.userId)).configured).toBe(false);
   });
+  describe('a user with no plan', () => {
+    const app = new Hono<{ Bindings: CloudflareBindings }>().route('/api/v2', v2Routes);
+    const put = async (userId: string, engines: string[], locationCode = 2840) =>
+      app.request(
+        '/api/v2/geo/settings',
+        {
+          method: 'PUT',
+          headers: { Cookie: await cookie(userId), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...settings, dailyEnabled: false, engines, locationCode }),
+        },
+        bindings(),
+      );
+    it('cannot add an engine beyond the saved or default set', async () => {
+      const { userId } = await seed(1, false, at);
+      const response = await put(userId, [...settings.engines, 'chatgpt_search']);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ error: { code: 'ENGINE_NOT_IN_PLAN' } });
+      expect((await readGeoSettings(bindings(), userId)).configured).toBe(false);
+    });
+    it('can save a location change with the default engines in any order', async () => {
+      const { userId } = await seed(1, false, at);
+      const response = await put(userId, [...settings.engines].reverse(), 2826);
+      expect(response.status).toBe(200);
+      expect((await readGeoSettings(bindings(), userId)).locationCode).toBe(2826);
+    });
+    it('can remove an engine it holds, even one outside the defaults', async () => {
+      const { userId, projectId } = await seed(1, false, at);
+      // Saved under a plan that no longer matches the config, so it holds a non-default engine.
+      await bindings()
+        .DB.prepare(
+          `INSERT INTO geo_settings
+          (project_id,engines_json,daily_enabled,language_code,location_code,device,revision,updated_at)
+          VALUES (?,?,0,'en',2840,'desktop',1,?)`,
+        )
+        .bind(
+          projectId,
+          JSON.stringify(['chatgpt_search', 'perplexity', 'openai_web_search']),
+          at.getTime(),
+        )
+        .run();
+      const response = await put(userId, ['openai_web_search', 'chatgpt_search']);
+      expect(response.status).toBe(200);
+      expect((await readGeoSettings(bindings(), userId)).engines).toEqual([
+        'chatgpt_search',
+        'openai_web_search',
+      ]);
+    });
+  });
   it('refuses to opt into Claude while its flag, key or budget ceiling is missing', async () => {
     const { env, owner } = await subscriber(3);
     const withClaude = {
