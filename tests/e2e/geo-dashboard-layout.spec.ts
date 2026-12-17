@@ -292,9 +292,31 @@ test('the outer workspace header aligns with the brand and sidebar selection sta
   await expect(current).toHaveCSS('background-color', 'rgb(233, 235, 239)');
   await expect(current).toHaveCSS('color', 'rgb(17, 24, 39)');
   await expect(current).toHaveCSS('box-shadow', 'none');
+  // The brand row and the top bar end on one line, and the sidebar border continues above it.
+  const brandRow = await page.locator('.workspace-topbar-brand').boundingBox();
+  const tools = await page.locator('.workspace-topbar-tools').boundingBox();
+  const aside = await sidebar.boundingBox();
+  if (!brandRow || !tools || !aside) throw new Error('Expected top bar bounds');
+  expect(brandRow.y + brandRow.height).toBeCloseTo(tools.y + tools.height, 0);
+  expect(brandRow.width).toBeCloseTo(aside.width, 0);
+  const collapseIcon = await collapse.locator('svg').getAttribute('class');
   await collapse.click();
-  const expand = sidebar.getByRole('button', { name: 'Expand sidebar' });
+  const expand = topbar.getByRole('button', { name: 'Expand sidebar' });
   await expect(expand).toBeFocused();
+  await expect(sidebar.getByRole('button', { name: 'Expand sidebar' })).toHaveCount(0);
+  // Collapsed, the toggle sits in the top bar just before the breadcrumb, with its own icon.
+  const crumb = await topbar.getByRole('navigation', { name: 'Breadcrumb' }).boundingBox();
+  const toggle = await expand.boundingBox();
+  if (!crumb || !toggle) throw new Error('Expected toggle and breadcrumb bounds');
+  expect(toggle.x + toggle.width).toBeLessThanOrEqual(crumb.x);
+  expect(toggle.x).toBeGreaterThanOrEqual(
+    (await page.locator('.workspace-topbar-tools').boundingBox())?.x ?? 0,
+  );
+  expect(await expand.locator('svg').getAttribute('class')).not.toBe(collapseIcon);
+  const compactBrand = await page.locator('.workspace-topbar-brand').boundingBox();
+  const compactTools = await page.locator('.workspace-topbar-tools').boundingBox();
+  if (!compactBrand || !compactTools) throw new Error('Expected compact top bar bounds');
+  expect(compactBrand.y + compactBrand.height).toBeCloseTo(compactTools.y + compactTools.height, 0);
   await page.reload();
   await expect(expand).toBeVisible();
   await expand.click();

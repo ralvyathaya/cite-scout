@@ -378,7 +378,11 @@ body:has(.auth-page, .landing, .site-header, .site-footer) {
     justify-content: space-between;
     gap: 8px;
     min-width: 0;
+    height: var(--workspace-topbar-height);
     padding-inline: 24px 12px;
+    /* The sidebar's right border continues through the brand row, and the header's one bottom
+       border runs under both cells, so the brand row and the top bar end on the same line. */
+    border-right: 1px solid var(--sidebar-border);
   }
   .workspace-topbar-tools {
     padding-inline: 20px 8px;
@@ -480,9 +484,6 @@ body:has(.auth-page, .landing, .site-header, .site-footer) {
     span
     span {
     display: none;
-  }
-  .workspace-sidebar > .workspace-sidebar-toggle {
-    align-self: center;
   }
   .workspace-shell[data-compact-sidebar='true']
     .workspace-sidebar
