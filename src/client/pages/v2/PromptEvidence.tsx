@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { Link } from 'react-router';
 import { Button } from '../../components/ui/button';
 import { EngineIcon } from '../../components/EngineIcon';
+import { StateBlock } from '../../components/app';
 import { summarizeVisibility, type ReportTrends } from '../../lib/executive-report';
 import { geoSurfaces, type GeoObservation, type GeoObservationPage } from '../../../shared/geo';
 import { AnswerEvidence } from './GeoWorkspace';
@@ -159,7 +160,17 @@ export function PromptEvidence({ promptId, returnTo }: { promptId: string; retur
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">No saved answers for this prompt yet.</p>
+          <StateBlock
+            variant="empty"
+            title="No saved answers for this prompt yet"
+            description="Answers show here after the next monitoring check."
+            className="py-6"
+            primaryAction={
+              <Button asChild variant="outline" size="sm">
+                <Link to="/app/overview">Go to Overview</Link>
+              </Button>
+            }
+          />
         )}
       </section>
     </div>

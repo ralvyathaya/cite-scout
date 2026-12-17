@@ -786,7 +786,12 @@ export function GeoMonitor({
               </Button>
             ))}
             {history.data && !history.data.runs.length && !history.data.dailyOutcomes.length && (
-              <p className={small}>No monitoring outcomes recorded yet.</p>
+              <StateBlock
+                variant="empty"
+                title="No checks yet"
+                description="Each monitoring check shows here with its saved answers."
+                className="py-6"
+              />
             )}
           </section>
         </div>
@@ -1939,7 +1944,16 @@ function EnginePerformance({
       {trends.loading ? (
         <StateBlock variant="loading" title="Loading engine performance…" />
       ) : !visibleEngines.length ? (
-        <p className={small}>{trends.error ? 'Engine data unavailable' : 'No engine data yet'}</p>
+        <StateBlock
+          variant={trends.error ? 'error' : 'empty'}
+          title={trends.error ? 'Engine data unavailable' : 'No engine data yet'}
+          description={
+            trends.error
+              ? 'Reload the page to try again.'
+              : 'Results per engine show here after your first check.'
+          }
+          className="py-6"
+        />
       ) : (
         <>
           <ul className="flex flex-1 flex-col divide-y">
@@ -1993,8 +2007,22 @@ function EnginePerformance({
               );
             })}
           </ul>
-          {trends.error && <p className={small}>Engine data unavailable</p>}
-          {!trends.error && !reports.size && <p className={small}>No eligible samples yet</p>}
+          {trends.error && (
+            <StateBlock
+              variant="error"
+              title="Engine data unavailable"
+              description="Reload the page to try again."
+              className="py-4"
+            />
+          )}
+          {!trends.error && !reports.size && (
+            <StateBlock
+              variant="empty"
+              title="No eligible samples yet"
+              description="Rates show once an engine returns an answer that can be scored."
+              className="py-4"
+            />
+          )}
         </>
       )}
     </section>
@@ -3127,10 +3155,12 @@ export function GeoObservationDetail() {
         </p>
         {analyses.loading && <StateBlock variant="loading" title="Loading analysis history…" />}
         {analyses.data?.length === 0 && (
-          <Empty>
-            No analysis is available for this answer yet. You can still review the saved answer and
-            its sources.
-          </Empty>
+          <StateBlock
+            variant="empty"
+            title="Not analysed yet"
+            description="No analysis is available for this answer yet. You can still review the saved answer and its sources."
+            className="py-6"
+          />
         )}
       </section>
       {analyses.data?.map((analysis) => (
@@ -4719,16 +4749,17 @@ export function GeoCompetitors() {
           </div>
         ) : !classified.length ? (
           <div className="p-4">
-            <Empty>
-              No analyzed competitor comparisons in this scope yet. Visibility is unknown until
-              eligible evidence is available.{' '}
-              <Link
-                className="text-primary hover:underline"
-                to={`/app/observations?${filter.query}`}
-              >
-                View saved answers
-              </Link>
-            </Empty>
+            <StateBlock
+              variant="empty"
+              title="No competitor comparisons yet"
+              description="No analyzed competitor comparisons in this scope yet. Visibility is unknown until eligible evidence is available."
+              className="py-6"
+              primaryAction={
+                <Button asChild variant="outline" size="sm">
+                  <Link to={`/app/observations?${filter.query}`}>View saved answers</Link>
+                </Button>
+              }
+            />
           </div>
         ) : !comparisons.length ? (
           <StateBlock
@@ -4990,7 +5021,17 @@ export function GeoCompetitors() {
                 ))}
               </ul>
             ) : (
-              <p className={small}>No competitors configured.</p>
+              <StateBlock
+                variant="empty"
+                title="No competitors yet"
+                description="Add the brands you compete with to see who AI answers mention instead."
+                className="py-6"
+                primaryAction={
+                  <Button asChild size="sm">
+                    <Link to="/app/settings#brand-context">Add competitors</Link>
+                  </Button>
+                }
+              />
             )}
           </section>
         </div>

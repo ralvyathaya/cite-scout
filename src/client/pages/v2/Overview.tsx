@@ -308,7 +308,17 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
           ) : (
             !rows.loading &&
             !questions.length && (
-              <p className="text-body text-text-secondary">Add your buyer questions in Prompts.</p>
+              <StateBlock
+                variant="empty"
+                title="No prompts yet"
+                description="Add the questions your buyers ask AI."
+                className="py-6"
+                primaryAction={
+                  <Button asChild size="sm">
+                    <Link to="/app/questions">Add prompts</Link>
+                  </Button>
+                }
+              />
             )
           )}
           <div className="-mx-2 divide-y">
@@ -395,11 +405,16 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
               </Button>
             </>
           ) : (
-            <div className="text-body text-text-secondary">
-              {selectedRow
-                ? 'This prompt has no saved answer yet. Monitor prompts to capture original evidence.'
-                : 'Select an active prompt after completing project setup.'}
-            </div>
+            <StateBlock
+              variant="empty"
+              title={selectedRow ? 'No answer evidence yet' : 'No prompt selected'}
+              description={
+                selectedRow
+                  ? 'This prompt has no saved answer yet. Monitor prompts to capture original evidence.'
+                  : 'Select an active prompt after completing project setup.'
+              }
+              className="py-6"
+            />
           )}
         </section>
       </div>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { StateBlock } from '../../components/app';
 import { Button } from '../../components/ui/button';
 import {
   Card,
@@ -142,7 +143,22 @@ export function AiTools() {
             {list.error.message}
           </p>
         ) : tokens.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No tokens yet.</p>
+          <StateBlock
+            variant="empty"
+            title="No tokens yet."
+            description="Create a token to connect Claude Code, Codex or Cursor."
+            className="py-6"
+            primaryAction={
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => document.getElementById('ai-tool-name')?.focus()}
+              >
+                Create your first token
+              </Button>
+            }
+          />
         ) : (
           <ul className="divide-y">
             {tokens.map((token) => (
