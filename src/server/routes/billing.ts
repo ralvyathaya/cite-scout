@@ -18,6 +18,9 @@ import {
   verifyDodoCheckoutProduct,
 } from '../dodo-billing';
 import { readJson, requireSession } from '../http';
+import { consumeRateLimit } from '../rate-limit';
+import { eventStatement } from '../v2/events';
+import { cancelReasonSchema } from '../../shared/cancel-reasons';
 
 export const billingRoutes = new Hono<{ Bindings: CloudflareBindings }>();
 
@@ -154,6 +157,44 @@ billingRoutes.post('/checkout', async (c) => {
       502,
     );
   }
+});
+
+// Optional cancel survey shown before the Dodo portal. It never blocks cancelling: the client
+// opens the portal whether this succeeds, fails or is skipped.
+// shortcut: reasons live in product_events, which is purged after 90 days; move them to their
+// own table if longer history is needed.
+billingRoutes.post('/cancel-reason', async (c) => {
+  const session = await requireSession(c, createAuth(c.env));
+  if (!session)
+    return c.json({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' } }, 401);
+  const parsed = cancelReasonSchema.safeParse(await readJson(c.req.raw, 4096));
+  if (!parsed.success)
+    return c.json(
+      {
+        error: {
+          code: 'INVALID_CANCEL_REASON',
+          message: 'Choose a reason and keep the note under 500 characters.',
+        },
+      },
+      422,
+    );
+  const userId = session.user.id;
+  if (!(await consumeRateLimit(c.env.DB, `cancel-reason:${userId}`, 10, 3600)))
+    return c.json(
+      { error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.' } },
+      429,
+    );
+  const now = new Date();
+  const { note, reason } = parsed.data;
+  // One reason per user per UTC day; a repeat the same day is ignored, not an error.
+  await eventStatement(c.env, {
+    name: 'cancel_reason',
+    dedupeKey: `cancel-reason:${userId}:${now.toISOString().slice(0, 10)}`,
+    userId,
+    properties: note ? { reason, note } : { reason },
+    now,
+  }).run();
+  return c.json({ data: { saved: true } });
 });
 
 billingRoutes.post('/portal', async (c) => {

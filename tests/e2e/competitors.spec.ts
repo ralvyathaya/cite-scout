@@ -224,6 +224,23 @@ test('comparison loading, unavailable responses, empty answers and missing analy
   expect(writes).toEqual([]);
 });
 
+test('a project with no competitors offers a way to add one', async ({ page }) => {
+  const { writes } = await workspace(page);
+  const saved = (await new GeoFixtureWorkspace().request('/project')) as {
+    project: Record<string, unknown>;
+  };
+  await page.route('**/api/v2/project', (route) =>
+    route.fulfill({ json: { data: { ...saved, project: { ...saved.project, competitors: [] } } } }),
+  );
+  await page.goto('/app/competitors');
+  await expect(page.getByText('No competitors yet', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Add competitors', exact: true })).toHaveAttribute(
+    'href',
+    '/app/settings#brand-context',
+  );
+  expect(writes).toEqual([]);
+});
+
 test('competitor tables, long names and filter popovers fit desktop and mobile', async ({
   page,
 }, testInfo) => {

@@ -66,6 +66,7 @@ import { useGuideMilestone } from './workspace-guide';
 import { isPlaybookListState } from './playbook-navigation';
 import { WorkspaceModal, ChoiceButtons, ChoiceList, ActiveFilters } from './WorkspaceControls';
 import { GeoFollowUpDialog } from './GeoFollowUpDialog';
+import { CancelFlow } from './CancelFlow';
 import { MarketSettings } from './MarketSettings';
 import { PeriodEmpty } from './PeriodEmpty';
 import { actionCopy, actionSummary, contentBriefFor } from './action-copy';
@@ -786,7 +787,12 @@ export function GeoMonitor({
               </Button>
             ))}
             {history.data && !history.data.runs.length && !history.data.dailyOutcomes.length && (
-              <p className={small}>No monitoring outcomes recorded yet.</p>
+              <StateBlock
+                variant="empty"
+                title="No checks yet"
+                description="Each monitoring check shows here with its saved answers."
+                className="py-6"
+              />
             )}
           </section>
         </div>
@@ -935,7 +941,7 @@ export function GeoMonitor({
               {billing.loading
                 ? 'Checking plan availability…'
                 : salesClosed
-                  ? 'Your project is saved. New subscriptions are paused. Explore a sample report while you wait.'
+                  ? 'Your project is saved. New subscriptions are paused. Contact support@cite-scout.com to get early access.'
                   : (reason ?? 'Run your first check to save AI answers for your active prompts.')}
             </p>
             {!reason && data.plan && allowance.data && (
@@ -946,30 +952,16 @@ export function GeoMonitor({
               </p>
             )}
             <div className="flex flex-wrap items-center gap-3">
-              {salesClosed ? (
-                <Button asChild>
-                  <Link to="/demo">
-                    Explore demo <ArrowRight className="size-4" aria-hidden />
-                  </Link>
-                </Button>
-              ) : reason &&
-                !billing.loading &&
-                !settings.loading &&
-                !capabilities.loading &&
-                !allowance.loading &&
-                !error ? (
-                recoveryLink(true)
-              ) : (
-                !reason && start
-              )}
-              {!salesClosed && !billing.loading && (
-                <Link
-                  className="text-sm font-medium text-muted-foreground hover:underline"
-                  to="/demo"
-                >
-                  Explore demo
-                </Link>
-              )}
+              {salesClosed
+                ? null
+                : reason &&
+                    !billing.loading &&
+                    !settings.loading &&
+                    !capabilities.loading &&
+                    !allowance.loading &&
+                    !error
+                  ? recoveryLink(true)
+                  : !reason && start}
             </div>
           </div>
           <section className="min-w-0 rounded-lg border bg-card" aria-label="Active prompts">
@@ -1953,7 +1945,16 @@ function EnginePerformance({
       {trends.loading ? (
         <StateBlock variant="loading" title="Loading engine performance…" />
       ) : !visibleEngines.length ? (
-        <p className={small}>{trends.error ? 'Engine data unavailable' : 'No engine data yet'}</p>
+        <StateBlock
+          variant={trends.error ? 'error' : 'empty'}
+          title={trends.error ? 'Engine data unavailable' : 'No engine data yet'}
+          description={
+            trends.error
+              ? 'Reload the page to try again.'
+              : 'Results per engine show here after your first check.'
+          }
+          className="py-6"
+        />
       ) : (
         <>
           <ul className="flex flex-1 flex-col divide-y">
@@ -2007,8 +2008,22 @@ function EnginePerformance({
               );
             })}
           </ul>
-          {trends.error && <p className={small}>Engine data unavailable</p>}
-          {!trends.error && !reports.size && <p className={small}>No eligible samples yet</p>}
+          {trends.error && (
+            <StateBlock
+              variant="error"
+              title="Engine data unavailable"
+              description="Reload the page to try again."
+              className="py-4"
+            />
+          )}
+          {!trends.error && !reports.size && (
+            <StateBlock
+              variant="empty"
+              title="No eligible samples yet"
+              description="Rates show once an engine returns an answer that can be scored."
+              className="py-4"
+            />
+          )}
         </>
       )}
     </section>
@@ -3141,10 +3156,12 @@ export function GeoObservationDetail() {
         </p>
         {analyses.loading && <StateBlock variant="loading" title="Loading analysis history…" />}
         {analyses.data?.length === 0 && (
-          <Empty>
-            No analysis is available for this answer yet. You can still review the saved answer and
-            its sources.
-          </Empty>
+          <StateBlock
+            variant="empty"
+            title="Not analysed yet"
+            description="No analysis is available for this answer yet. You can still review the saved answer and its sources."
+            className="py-6"
+          />
         )}
       </section>
       {analyses.data?.map((analysis) => (
@@ -4733,16 +4750,17 @@ export function GeoCompetitors() {
           </div>
         ) : !classified.length ? (
           <div className="p-4">
-            <Empty>
-              No analyzed competitor comparisons in this scope yet. Visibility is unknown until
-              eligible evidence is available.{' '}
-              <Link
-                className="text-primary hover:underline"
-                to={`/app/observations?${filter.query}`}
-              >
-                View saved answers
-              </Link>
-            </Empty>
+            <StateBlock
+              variant="empty"
+              title="No competitor comparisons yet"
+              description="No analyzed competitor comparisons in this scope yet. Visibility is unknown until eligible evidence is available."
+              className="py-6"
+              primaryAction={
+                <Button asChild variant="outline" size="sm">
+                  <Link to={`/app/observations?${filter.query}`}>View saved answers</Link>
+                </Button>
+              }
+            />
           </div>
         ) : !comparisons.length ? (
           <StateBlock
@@ -5004,7 +5022,17 @@ export function GeoCompetitors() {
                 ))}
               </ul>
             ) : (
-              <p className={small}>No competitors configured.</p>
+              <StateBlock
+                variant="empty"
+                title="No competitors yet"
+                description="Add the brands you compete with to see who AI answers mention instead."
+                className="py-6"
+                primaryAction={
+                  <Button asChild size="sm">
+                    <Link to="/app/settings#brand-context">Add competitors</Link>
+                  </Button>
+                }
+              />
             )}
           </section>
         </div>
@@ -5027,6 +5055,8 @@ export function GeoBilling() {
     billing.data?.plansEnabled === true &&
     billing.data.checkoutOptions?.some((option) => option.available) === true;
   const canManage = billing.data?.portalAvailable === true && !fixtureMode().requested;
+  const cancellable =
+    canManage && ['active', 'on_trial'].includes(billing.data?.subscription?.status ?? '');
   const checkoutReturned = params.get('checkout') === 'complete';
   async function openBilling(action: 'portal' | BillingSelection) {
     if (pending.current) return;
@@ -5154,7 +5184,17 @@ export function GeoBilling() {
             <p className="text-body text-text-secondary">
               Manage payment details and download invoices from your billing portal.
             </p>
-            {canChoosePlan && manage}
+            {(canChoosePlan || cancellable) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {canChoosePlan && manage}
+                {cancellable && (
+                  <CancelFlow
+                    disabled={operation !== null}
+                    onContinue={() => openBilling('portal')}
+                  />
+                )}
+              </div>
+            )}
           </section>
         )}
         {data.project && (
