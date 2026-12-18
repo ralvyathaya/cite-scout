@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/cloudflare';
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
 import { createAuth } from './auth';
@@ -25,6 +26,7 @@ import { recordCronHeartbeat, statusRoutes } from './routes/status';
 import { mcpTokenRoutes } from './routes/mcp-tokens';
 import { purgeMcpOldRows } from './mcp/cleanup';
 import { handleMcpRequest } from './mcp/handler';
+import { browserIngestOrigin, browserMonitoring, workerMonitoring } from './monitoring';
 
 interface AppEnv {
   Bindings: CloudflareBindings;
@@ -56,6 +58,8 @@ app.use(
         'https://challenges.cloudflare.com',
         'https://cloud.umami.is',
         'https://api-gateway.umami.dev',
+        // Browser Sentry ingest host, only when SENTRY_FRONTEND_DSN is set.
+        (c) => browserIngestOrigin(c.env as CloudflareBindings),
       ],
       frameSrc: ['https://challenges.cloudflare.com'],
       fontSrc: ["'self'", 'data:'],
@@ -134,6 +138,7 @@ app.get('/api/public-config', (c) =>
         getConfig(c.env).ONBOARDING_SUGGESTIONS_TOTAL_BUDGET_USD > 0 &&
         typeof c.env.OPENAI_API_KEY === 'string' &&
         Boolean(c.env.OPENAI_API_KEY.trim()),
+      monitoring: browserMonitoring(c.env),
     },
   }),
 );
@@ -211,6 +216,7 @@ app.onError((error, c) => {
     );
   }
 
+  if (c.env.SENTRY_DSN?.trim()) Sentry.captureException(error);
   console.error(
     JSON.stringify({ event: 'request_failed', route: c.req.path, error_code: 'INTERNAL_ERROR' }),
   );
@@ -250,7 +256,24 @@ async function scheduled(controller: ScheduledController, env: CloudflareBinding
   await recordCronHeartbeat(env.DB).catch(() => undefined);
 }
 
-export default {
+const handleScheduled: NonNullable<ExportedHandler<CloudflareBindings>['scheduled']> = scheduled;
+const monitoredHandler = Sentry.withSentry(workerMonitoring, {
   fetch: app.fetch,
-  scheduled,
+  scheduled: handleScheduled,
+});
+
+// Without SENTRY_DSN the Sentry wrapper is skipped entirely: same handlers as before.
+export default {
+  fetch(request: Request, env?: Parameters<typeof app.fetch>[1], context?: ExecutionContext) {
+    if (context && env && 'SENTRY_DSN' in env && env.SENTRY_DSN?.trim()) {
+      return monitoredHandler.fetch(request, env, context);
+    }
+    return app.fetch(request, env, context);
+  },
+  scheduled(controller: ScheduledController, env: CloudflareBindings, context?: ExecutionContext) {
+    if (context && env.SENTRY_DSN?.trim()) {
+      return monitoredHandler.scheduled(controller, env, context);
+    }
+    return scheduled(controller, env);
+  },
 } satisfies ExportedHandler<CloudflareBindings>;

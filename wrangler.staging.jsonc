@@ -4,6 +4,8 @@
   "main": "./dist/citescout/index.js",
   "compatibility_date": "2026-09-16",
   "compatibility_flags": ["nodejs_compat"],
+  // Worker version id, used as the Sentry release.
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "build": { "command": "node scripts/check-staging.mjs" },
   "assets": {
     "directory": "./dist/client",

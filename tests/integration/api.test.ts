@@ -2,7 +2,8 @@ import { env, exports } from 'cloudflare:workers';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { users } from '../../src/db/schema';
-import { cookie, db, seed } from './fixtures';
+import worker from '../../src/server';
+import { cookie, db, seed, withBindings } from './fixtures';
 
 const ORIGIN = 'https://citescout.test';
 
@@ -53,6 +54,32 @@ describe('public API surface', () => {
     expect(text).not.toContain('GEO_TRIAL_KEY');
     expect(text).not.toContain('TURNSTILE_SECRET');
     expect(text).not.toContain(env.TURNSTILE_SECRET_KEY);
+  });
+
+  it('keeps Sentry off without DSNs: no browser config and no ingest host in CSP', async () => {
+    const response = await call('/api/public-config');
+    const body = await response.json<{ data: Record<string, unknown> }>();
+    expect(body.data).not.toHaveProperty('monitoring');
+    expect(response.headers.get('Content-Security-Policy')).not.toContain('sentry.io');
+  });
+
+  it('returns only a public browser DSN when monitoring is configured', async () => {
+    const request = new Request(`${ORIGIN}/api/public-config`);
+    const dsn = 'https://public-key@o123.ingest.us.sentry.io/456';
+    const serverDsn = 'https://worker-key@o123.ingest.us.sentry.io/789';
+    const config = withBindings({ SENTRY_DSN: serverDsn, SENTRY_FRONTEND_DSN: dsn });
+    const response = await worker.fetch(request, config);
+    const data = await response.json<{ data: Record<string, unknown> }>();
+    expect(data.data.monitoring).toEqual({ dsn, environment: env.DEPLOYMENT_ENV });
+    expect(JSON.stringify(data)).not.toContain(serverDsn);
+    expect(response.headers.get('Content-Security-Policy')).toContain(
+      'https://o123.ingest.us.sentry.io',
+    );
+
+    const privateDsn = 'https://public-key:secret-key@o123.ingest.us.sentry.io/456';
+    const rejected = await worker.fetch(request, { ...config, SENTRY_FRONTEND_DSN: privateDsn });
+    const rejectedData = await rejected.json<{ data: Record<string, unknown> }>();
+    expect(rejectedData.data).not.toHaveProperty('monitoring');
   });
 
   it('returns a typed 404 envelope for unknown API routes', async () => {
