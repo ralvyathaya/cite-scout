@@ -17,7 +17,10 @@ export default defineConfig(async () => {
             cloudflareTest({
               remoteBindings: false,
               wrangler: { configPath: './wrangler.jsonc' },
-              miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+              // Empty DSNs keep Sentry off in tests even when a local .dev.vars sets them.
+              miniflare: {
+                bindings: { TEST_MIGRATIONS: migrations, SENTRY_DSN: '', SENTRY_FRONTEND_DSN: '' },
+              },
             }),
           ],
           test: {

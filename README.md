@@ -83,6 +83,19 @@ wrangler secret put OPERATOR_SECRET --config wrangler.production.jsonc
 
 (Dodo secrets, `DODO_PAYMENTS_API_KEY` and `DODO_PAYMENTS_WEBHOOK_KEY`, follow the same pattern.)
 
+### Sentry monitoring
+
+Set the Worker secrets `SENTRY_DSN` (the `citescout-server` DSN) and
+`SENTRY_FRONTEND_DSN` (the `citescout-frontend` DSN). Locally use `.dev.vars`.
+Each SDK turns on only when its DSN is set; with neither, Sentry is fully off.
+The Worker sends only the public frontend DSN to the browser through
+`/api/public-config`, and the browser loads the Sentry chunk only then. The CSP
+`connect-src` adds the frontend DSN's ingest host only when it is set.
+
+Events use `DEPLOYMENT_ENV` as the environment and the Worker version as the
+release. Tracing samples 10%. Default PII, Session Replay and breadcrumbs are off.
+Source map upload is not configured yet.
+
 ## Preview and dogfood testing
 
 `npm run deploy:preview` uploads a version without touching production traffic and
