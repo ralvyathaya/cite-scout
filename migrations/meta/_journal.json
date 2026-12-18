@@ -120,6 +120,13 @@
       "when": 1797300000000,
       "tag": "0016_remove_lemonsqueezy",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797514154774,
+      "tag": "0017_email_preferences",
+      "breakpoints": true
     }
   ]
 }

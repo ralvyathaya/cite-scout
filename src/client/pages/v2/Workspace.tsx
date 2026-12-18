@@ -35,6 +35,7 @@ import { BrandAvatar } from '../../components/brand-icons';
 import { FeedbackButton } from '../../components/FeedbackButton';
 import { WorkspaceHeading } from './WorkspaceHeading';
 import { Input } from '../../components/ui/input';
+import { Switch } from '../../components/ui/switch';
 import { Textarea } from '../../components/ui/textarea';
 import {
   Dialog,
@@ -1673,6 +1674,7 @@ export function V2Settings() {
           <AiTools />
         </div>
       )}
+      {activeTab === '#account' && <EmailUpdates fixture={fixture.requested} />}
       {activeTab === '#account' && (
         <section id="account" className={`${box} max-w-3xl scroll-mt-20 space-y-4`}>
           <h2 className="text-section-title text-foreground">Delete account permanently</h2>
@@ -1719,6 +1721,80 @@ export function V2Settings() {
             </p>
           )}
         </section>
+      )}
+    </section>
+  );
+}
+
+interface EmailPreferences {
+  weeklyDigest: boolean;
+  competitorAlerts: boolean;
+}
+const emailOptions = [
+  {
+    key: 'weeklyDigest',
+    title: 'Weekly summary',
+    text: 'Every Monday: how often AI answers named your brand, by engine, and the competitor recommended most.',
+  },
+  {
+    key: 'competitorAlerts',
+    title: 'Competitor alerts',
+    text: 'When a tracked competitor moves ahead of your brand in saved answers. At most one a day.',
+  },
+] as const;
+
+function EmailUpdates({ fixture }: { fixture: boolean }) {
+  const prefs = useResource<EmailPreferences>(fixture ? null : '/api/email/preferences');
+  const action = useAction(prefs.reload);
+  return (
+    <section
+      id="email-updates"
+      className={`${box} max-w-3xl space-y-4`}
+      aria-labelledby="email-updates-title"
+    >
+      <h2 id="email-updates-title" className="text-section-title text-foreground">
+        Email updates
+      </h2>
+      <p className="text-body text-text-secondary">
+        These emails are about your own saved checks. Turn either one off here, or use the
+        unsubscribe link in any of them.
+      </p>
+      {fixture ? (
+        <p className="text-meta text-muted-foreground">
+          Email settings are unavailable in this fixture.
+        </p>
+      ) : prefs.error ? (
+        <Failure error={prefs.error} />
+      ) : (
+        <ul className="divide-y">
+          {emailOptions.map((option) => (
+            <li key={option.key} className="flex items-start justify-between gap-4 py-3">
+              <div className="min-w-0">
+                <p id={`email-${option.key}`} className="text-sm font-medium">
+                  {option.title}
+                </p>
+                <p className="text-sm text-muted-foreground">{option.text}</p>
+              </div>
+              <Switch
+                aria-labelledby={`email-${option.key}`}
+                checked={prefs.data?.[option.key] ?? false}
+                disabled={!prefs.data || action.busy}
+                onCheckedChange={(checked) => {
+                  const current = prefs.data;
+                  if (!current) return;
+                  void action.run(async () => {
+                    await api(
+                      '/api/email/preferences',
+                      { ...current, [option.key]: checked },
+                      'PUT',
+                    );
+                    notify('success', 'Email settings saved');
+                  }, 'Could not save email settings');
+                }}
+              />
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );
