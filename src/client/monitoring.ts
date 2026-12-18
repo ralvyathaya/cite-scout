@@ -1,5 +1,6 @@
 import type { ErrorInfo } from 'react';
 import type { BrowserMonitoringConfig } from '../shared/sentry';
+import { fixtureRequested } from './lib/fixture-session';
 import type * as SentryBrowser from './sentry';
 
 type SentryModule = typeof SentryBrowser;
@@ -25,7 +26,11 @@ export async function loadMonitoring(
   }
 }
 
-const monitoring = typeof window === 'undefined' ? Promise.resolve(undefined) : loadMonitoring();
+// Fixture mode makes no API calls, so it never starts monitoring either.
+const monitoring =
+  typeof window === 'undefined' || fixtureRequested()
+    ? Promise.resolve(undefined)
+    : loadMonitoring();
 
 export function captureReactError(error: Error, info: ErrorInfo): void {
   void monitoring.then((sentry) => sentry?.captureRenderError(error, info));
