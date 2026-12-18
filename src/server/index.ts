@@ -16,9 +16,12 @@ import { operatorRoutes } from './routes/operator';
 import { processGeoCollectors } from './v2/collectors';
 import { processGeoAnalysis } from './v2/analysis';
 import { processFirstReportEmails } from './v2/first-report-email';
+import { processRetentionEmails } from './v2/digest-email';
+import { emailPreferenceRoutes } from './routes/email-preferences';
 import { publicGeoTrialAvailable } from './v2/geo-trial';
 import { BodyTooLargeError } from './http';
 import { feedbackRoutes } from './routes/feedback';
+import { recordCronHeartbeat, statusRoutes } from './routes/status';
 import { mcpTokenRoutes } from './routes/mcp-tokens';
 import { purgeMcpOldRows } from './mcp/cleanup';
 import { handleMcpRequest } from './mcp/handler';
@@ -117,6 +120,7 @@ function logRequest(
 }
 
 app.get('/api/health', (c) => c.json({ data: { status: 'ok', service: 'citescout' } }));
+app.route('/api/status', statusRoutes);
 app.get('/api/public-config', (c) =>
   c.json({
     data: {
@@ -187,6 +191,7 @@ app.route('/api/account', accountRoutes);
 app.route('/api/feedback', feedbackRoutes);
 app.route('/api/operator', operatorRoutes);
 app.route('/api/mcp-tokens', mcpTokenRoutes);
+app.route('/api/email', emailPreferenceRoutes);
 app.all('/mcp', (c) => handleMcpRequest(c.req.raw, c.env, c.executionCtx));
 app.post('/api/webhooks/dodo', (c) => handleDodoWebhook(c.req.raw, c.env));
 
@@ -236,10 +241,13 @@ async function scheduled(controller: ScheduledController, env: CloudflareBinding
   );
   await processGeoAnalysis(env, 5, new Date());
   await processFirstReportEmails(env, new Date()).catch(() => undefined); // Never blocks the cron.
+  await processRetentionEmails(env, new Date()).catch(() => undefined); // Weekly digest and alerts.
   await env.DB.prepare('DELETE FROM product_events WHERE received_at < ?')
     .bind(Date.now() - 90 * 86400000)
     .run();
   await purgeMcpOldRows(env.DB).catch(() => undefined); // Retention for MCP audit rows and dead tokens.
+  // Last, so a tick that crashed earlier leaves the heartbeat stale and /api/status says delayed.
+  await recordCronHeartbeat(env.DB).catch(() => undefined);
 }
 
 export default {

@@ -1,5 +1,5 @@
-import { ArrowRight, ChevronDown } from 'lucide-react';
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { ArrowRight } from 'lucide-react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { Link, Route, Routes } from 'react-router';
 import { Badge } from '@/client/components/ui/badge';
 import { Button } from '@/client/components/ui/button';
@@ -8,10 +8,13 @@ import { publicPlans } from '@/shared/plans';
 import { PricingPlans } from '@/client/components/PricingPlans';
 import { PlanComparisonTable } from '@/client/components/PlanComparisonTable';
 import { Header, Footer } from '@/client/marketing/Navigation';
+import { PricingFaq } from '@/client/marketing/PricingFaq';
+import { Changelog } from '@/client/marketing/Changelog';
+import { Status } from '@/client/marketing/Status';
 import { ErrorBoundary } from '@/client/ErrorBoundary';
 import { OfflineBanner } from '@/client/OfflineBanner';
 import { Login } from '@/client/pages/Login';
-import { usePageTitle } from '@/client/use-page-title';
+import { usePageMeta } from '@/client/use-page-title';
 import { trialSignupPath, usePublicConfig } from '@/client/lib/public-config';
 import { PublicConfigProvider } from '@/client/lib/PublicConfigProvider';
 
@@ -136,7 +139,11 @@ function PilotOffer({ trialAvailable }: { trialAvailable: boolean }) {
 }
 
 function Demo() {
-  usePageTitle('Example');
+  usePageMeta({
+    title: 'Example',
+    description:
+      'Follow a fictional company from an AI answer to a suggested task and a follow-up check. Sample data only.',
+  });
   return (
     <>
       <Header />
@@ -311,107 +318,12 @@ function Demo() {
   );
 }
 
-const pricingFaq = [
-  {
-    question: 'What does every plan include?',
-    answer: `Starter, Growth and Pro include one brand workspace, Answers, Sources, Competitors, Diagnoses, Action Playbook and comparable follow-up measurements. The difference is capacity: ${publicPlans.map((plan) => `${plan.name} has ${String(plan.promptLimit)} active prompts and ${String(plan.dailyChecks)} daily checks`).join('; ')}. New plan sales remain closed until release checks are complete.`,
-  },
-  {
-    question: 'What does CiteScout observe?',
-    answer:
-      'The new plans cover Perplexity, OpenAI Web Search API and Google AI Overviews by default, with Claude as an optional engine. With Claude added, a full round is larger than the daily checks, so not every prompt runs on every engine each day. API results can differ from consumer apps. A saved answer is a sample; a brand mention is not a ranking, recommendation or evidence of increased revenue.',
-  },
-  {
-    question: 'What is included in the pilot?',
-    answer:
-      'Three fixed questions, an initial check, and one follow-up scheduled 72 hours after the initial checks end. No card required. The trial expires 14 days after it starts. Availability and usage limits can delay checks or prevent a retry. Contact us to start the pilot.',
-  },
-  {
-    question: 'How are checks counted?',
-    answer:
-      'One check means one prompt on one engine. Manual and scheduled checks share the daily allowance, with at most one new check for the same prompt and engine per UTC day. Reading or refreshing saved evidence does not use checks. Unused capacity does not roll over. An attempted check may return a partial answer or no AI answer.',
-  },
-  {
-    question: 'How does annual billing work?',
-    answer: `Annual subscriptions are billed upfront: ${publicPlans.map((plan) => `${plan.name} $${plan.annualPriceUsd.toLocaleString('en-US')}/year`).join(', ')}. This saves 16.7% compared with twelve monthly payments. Daily allowances stay the same throughout the year; annual billing does not provide a year of checks at once. Prices exclude applicable taxes.`,
-  },
-  {
-    question: 'Can I change my prompts and competitors later?',
-    answer:
-      'The trial question set and brand configuration stay fixed while it runs. Paid plans allow prompt changes within the selected plan limit and up to three tracked competitors. Replacing a captured prompt keeps its history and starts a new comparison baseline. A downgrade preserves saved prompts and asks you to choose which remain active if you exceed the new limit.',
-  },
-  {
-    question: 'Can I cancel anytime?',
-    answer:
-      'Yes, from the self-serve billing portal. Cancelling stops renewal; monitoring remains available until the end of the paid period, subject to usage and availability. Saved answers remain available to read after monitoring access ends.',
-  },
-  {
-    question: 'What if my brand is missing or nothing changes?',
-    answer:
-      'Inspect the original answer and its supporting sources. A follow-up with no detected change is a valid result. CiteScout does not promise visibility gains, rankings or revenue.',
-  },
-] as const;
-
-function Faq({ trialAvailable }: { trialAvailable: boolean }) {
-  const items = pricingFaq.map((item) =>
-    trialAvailable && item.question === 'What is included in the pilot?'
-      ? {
-          question: 'What is included in the 7-day trial?',
-          answer:
-            'One website, three buyer questions in ChatGPT Search and one scheduled follow-up. Your trial starts after the first check is requested. You can keep reading the results after it ends. A paid subscription starts only when you choose a plan and complete checkout.',
-        }
-      : item,
-  );
-  const [open, setOpen] = useState<number | null>(0);
-  return (
-    <section
-      className="mx-auto max-w-3xl px-4 pb-14 sm:px-6 lg:pb-16"
-      aria-labelledby="faq-heading"
-    >
-      <h2 className="text-xl font-semibold tracking-tight" id="faq-heading">
-        Frequently asked questions
-      </h2>
-      <div className="mt-6 border-t">
-        {items.map((item, index) => {
-          const isOpen = open === index;
-          return (
-            <div key={item.question} className="border-b">
-              <h3>
-                <button
-                  type="button"
-                  aria-expanded={isOpen}
-                  aria-controls={`pricing-answer-${String(index)}`}
-                  className="flex w-full items-center justify-between gap-4 rounded-sm py-4 text-left text-sm font-medium transition-colors hover:text-primary"
-                  onClick={() => {
-                    setOpen(isOpen ? null : index);
-                  }}
-                >
-                  {item.question}
-                  <ChevronDown
-                    className={`size-4 shrink-0 text-muted-foreground transition-transform ${
-                      isOpen ? 'rotate-180' : ''
-                    }`}
-                    aria-hidden="true"
-                  />
-                </button>
-              </h3>
-              <p
-                id={`pricing-answer-${String(index)}`}
-                hidden={!isOpen}
-                className="pb-4 text-sm leading-relaxed text-muted-foreground"
-              >
-                {item.answer}
-              </p>
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
 function Pricing() {
-  usePageTitle('Pricing');
+  usePageMeta({
+    title: 'Pricing',
+    description:
+      'CiteScout plans for one brand: buyer prompts checked in AI search engines, with the same evidence tools in every plan.',
+  });
   const trialAvailable = usePublicConfig()?.geoTrialAvailable === true;
   return (
     <>
@@ -444,7 +356,7 @@ function Pricing() {
             <PilotOffer trialAvailable={trialAvailable} />
           </div>
         </div>
-        <Faq trialAvailable={trialAvailable} />
+        <PricingFaq trialAvailable={trialAvailable} />
       </main>
       <Footer />
     </>
@@ -484,7 +396,10 @@ function Legal({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function Privacy() {
-  usePageTitle('Privacy policy');
+  usePageMeta({
+    title: 'Privacy policy',
+    description: 'What CiteScout stores, which providers process it, and how to ask for deletion.',
+  });
   return (
     <Legal title="Privacy policy">
       <p>
@@ -514,7 +429,10 @@ function Privacy() {
 }
 
 function Terms() {
-  usePageTitle('Terms of service');
+  usePageMeta({
+    title: 'Terms of service',
+    description: 'CiteScout terms: usage limits, billing, cancellation and refunds.',
+  });
   return (
     <Legal title="Terms of service">
       <p>
@@ -548,7 +466,7 @@ function Terms() {
 }
 
 function MarketingNotFound() {
-  usePageTitle('Page not found');
+  usePageMeta({ title: 'Page not found', notFound: true });
   return (
     <>
       <Header />
@@ -606,6 +524,8 @@ export function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />
+        <Route path="/changelog" element={<Changelog />} />
+        <Route path="/status" element={<Status />} />
         <Route
           path="/app/*"
           element={
