@@ -10,7 +10,7 @@ const pricingFaq = [
   {
     question: 'What does CiteScout observe?',
     answer:
-      'The new plans cover Perplexity, OpenAI Web Search API and Google AI Overviews by default, with Claude as an optional engine. With Claude added, a full round is larger than the daily checks, so not every prompt runs on every engine each day. API results can differ from consumer apps. A saved answer is a sample; a brand mention is not a ranking, recommendation or evidence of increased revenue.',
+      'Each plan starts with Perplexity, OpenAI Web Search API, and Google AI Overviews. You can add Claude in Settings. With Claude enabled, a full round takes more checks than your daily allowance. API results can differ from consumer apps. A saved answer is a sample. A brand mention does not establish a ranking, recommendation, or change in revenue.',
   },
   {
     question: 'What is included in the pilot?',

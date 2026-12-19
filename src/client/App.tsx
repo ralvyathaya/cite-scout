@@ -338,8 +338,8 @@ function Pricing() {
               Keep checking the questions buyers ask.
             </h1>
             <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
-              One brand, three AI search engines with Claude optional, and the same evidence tools
-              in every plan. Choose the number of buyer prompts you need to monitor.
+              Every plan covers one brand and includes the same tools for reviewing answers and
+              citations. Choose how many buyer prompts you want to track.
             </p>
           </div>
 

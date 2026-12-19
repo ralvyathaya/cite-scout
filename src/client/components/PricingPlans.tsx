@@ -109,7 +109,7 @@ export function PricingPlans({
                 {[
                   `${String(plan.promptLimit)} active buyer prompts`,
                   `${String(plan.dailyChecks)} checks per day`,
-                  `${String(defaultGeoEngines(plan.engines).length)} AI search engines daily, Claude optional`,
+                  `${String(defaultGeoEngines(plan.engines).length)} AI search engines by default`,
                   'One brand workspace',
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-2">
@@ -158,12 +158,15 @@ export function PricingPlans({
           Every plan includes Answers, Sources, Competitors, Diagnoses, Action Playbook and
           comparable follow-up measurements.
         </p>
-        <p>Perplexity · OpenAI Web Search API · Google AI Overviews · Claude (optional)</p>
+        <p>
+          Each plan starts with Perplexity, OpenAI Web Search API, and Google AI Overviews. You can
+          add Claude in Settings.
+        </p>
         <p className="text-xs">
-          One check = one prompt on one engine. Manual and scheduled checks share the daily
-          allowance; no rollover. The default three engines fit every active prompt each day. Adding
-          Claude makes a full round larger than the daily checks, so not every prompt runs on every
-          engine each day; Settings shows what a daily round needs before you save. Prices exclude
+          Each check runs one prompt on one engine. Manual and scheduled checks share a daily
+          allowance that resets each day. With the three default engines, every active prompt can
+          run daily. Adding Claude means a full round takes more checks than your daily allowance.
+          Settings shows how many checks a full round needs before you save. Prices exclude
           applicable taxes.
         </p>
         {!onCheckout && !billing?.plansEnabled && (
