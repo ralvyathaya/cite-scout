@@ -37,7 +37,7 @@ test.describe('public visitor', () => {
         /owner preview|legacy|synthetic|fixture|collector|provider calls|bounded recovery|baseline phase closes|founder-assisted/i,
       );
       if (path === '/') {
-        await expect(page.getByText('AI visibility · In preview', { exact: true })).toBeVisible();
+        await expect(page.getByRole('region', { name: 'AI search engines' })).toBeVisible();
         await expect(page.locator('.landing-hero .landing-actions').getByRole('link')).toHaveText([
           'Get started',
         ]);
@@ -105,13 +105,12 @@ test.describe('public visitor', () => {
     await expect(page.getByRole('heading', { level: 1 })).toContainText(
       'See when AI mentions your brand. Discover which sources it cites.',
     );
-    await expect(page.getByText('AI visibility · In preview')).toBeVisible();
-    const strip = page.getByRole('region', { name: 'AI search engines in preview' });
+    const strip = page.getByRole('region', { name: 'AI search engines' });
     await expect(strip.getByRole('listitem')).toHaveText([
       'Perplexity',
       'OpenAI Web Search API',
       'Google AI Overviews',
-      'Claude (optional)',
+      'Claude',
     ]);
     await expect(strip.locator('img[src="/engines/claude.svg"]')).toHaveCount(1);
     // Trial off: one primary action in the hero and in the closing block, no demo link.
@@ -262,9 +261,10 @@ test.describe('public visitor', () => {
     const body = await page.locator('body').innerText();
     expect(body).not.toMatch(/\$19|most popular|Gemini|AI agent|multi-brand|ChatGPT Search/i);
     expect(body).toContain(
-      'Perplexity · OpenAI Web Search API · Google AI Overviews · Claude (optional)',
+      'Each plan starts with Perplexity, OpenAI Web Search API, and Google AI Overviews. You can add Claude in Settings.',
     );
-    expect(body).toContain('3 AI search engines daily, Claude optional');
+    expect(body).toContain('3 AI search engines by default');
+    expect(body).not.toMatch(/Claude\s*(?:\(optional\)|optional)/i);
     expect(body).not.toContain('4 AI search engines');
     await page.screenshot({
       path: testInfo.outputPath('pricing-plans-annual.png'),

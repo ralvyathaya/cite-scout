@@ -32,13 +32,12 @@ const engines = [
 ];
 
 // The strip lists every supported engine; the sample numbers above cover only three of them.
-// Claude is opt-in in every plan, so the strip says so instead of promising it daily.
-const supportedEngines = [...engines, { name: 'Claude (optional)', icon: 'claude' }];
+const supportedEngines = [...engines, { name: 'Claude', icon: 'claude' }];
 
 export function EngineStrip() {
   return (
-    <section className="engine-strip" aria-label="AI search engines in preview">
-      <p>AI visibility · In preview</p>
+    <section className="engine-strip" aria-labelledby="search-engines-label">
+      <p id="search-engines-label">AI search engines</p>
       <ul>
         {supportedEngines.map(({ name, icon }) => (
           <li key={icon}>

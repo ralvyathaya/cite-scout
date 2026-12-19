@@ -42,7 +42,7 @@ const rows: Row[] = [
   },
   {
     label: 'AI search engines',
-    detail: 'Claude optional',
+    detail: 'Add Claude in Settings',
     values: publicPlans.map((plan) => `${String(defaultGeoEngines(plan.engines).length)} + Claude`),
   },
   { label: 'Brand workspaces', values: publicPlans.map(() => '1') },
