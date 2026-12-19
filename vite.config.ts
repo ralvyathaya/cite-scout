@@ -33,10 +33,8 @@ function homepageHtml(shell: string): string {
 function homepageAsset(): Plugin {
   return {
     name: 'citescout:homepage-asset',
+    apply: 'build',
     applyToEnvironment: (environment) => environment.name === 'client',
-    transformIndexHtml(html, { server, originalUrl }) {
-      return server && originalUrl?.split('?')[0] === '/' ? homepageHtml(html) : html;
-    },
     generateBundle: {
       order: 'post',
       handler(_options, bundle) {
