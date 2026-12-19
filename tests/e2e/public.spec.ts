@@ -1,5 +1,25 @@
 import { expect, test } from '@playwright/test';
 
+test('only the homepage has its hero heading in the initial HTML', async ({ request }) => {
+  const homepage = await request.get('/?utm_source=bing');
+  expect(homepage.status()).toBe(200);
+  const html = await homepage.text();
+  expect(html.match(/<h1\b/g)).toHaveLength(1);
+  expect(html).toContain(
+    '<h1 id="hero-title">See when AI mentions your brand. <span>Discover which sources it cites.</span></h1>',
+  );
+
+  const pricing = await request.get('/pricing', { headers: { 'Sec-Fetch-Mode': 'navigate' } });
+  expect(pricing.status()).toBe(200);
+  expect(await pricing.text()).not.toContain('id="hero-title"');
+
+  for (const path of ['/_homepage', '/_homepage.html']) {
+    const alias = await request.get(path, { maxRedirects: 0 });
+    expect(alias.status()).toBe(301);
+    expect(new URL(alias.headers().location ?? '', alias.url()).pathname).toBe('/');
+  }
+});
+
 test.describe('public visitor', () => {
   test('marketing copy explains demo data and access without internal labels', async ({
     page,

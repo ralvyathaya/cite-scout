@@ -126,7 +126,7 @@ export default function Landing() {
         <section className="landing-hero blue-field" aria-labelledby="hero-title">
           <div className="landing-copy">
             <h1 id="hero-title">
-              {brand.tagline} <span>Discover which sources it cites.</span>
+              {brand.tagline} <span>{brand.taglineDetail}</span>
             </h1>
             <p>{brand.description}</p>
             <Actions />
