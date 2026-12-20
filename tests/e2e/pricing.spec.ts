@@ -311,6 +311,7 @@ test('monitoring shows checks per round and tells a full schedule from used chec
   await page.reload();
   await expect(page.getByRole('button', { name: 'Monitor Prompts', exact: true })).toBeEnabled();
   await expect(page.getByText(/Daily schedule needs 20 checks per round/)).toBeVisible();
+  await expect(page.getByText(/Daily schedule needs/)).not.toContainText(/optional|internal/i);
   await expect(page.getByText(/your plan allows 15 per day/)).toBeVisible();
 });
 
@@ -380,6 +381,9 @@ test('opting into Claude shows the round impact and needs a confirmation before 
   const form = page.getByRole('form', { name: 'Monitoring configuration' });
   const claude = form.getByRole('checkbox', { name: 'Claude', exact: true });
   await expect(claude).not.toBeChecked();
+  const engineRow = form.locator('label').filter({ hasText: 'Claude' });
+  await expect(engineRow).toContainText('Available for monitoring');
+  await expect(engineRow).not.toContainText(/optional|internal/i);
   await expect(form.getByRole('status', { name: 'Claude round check' })).toHaveCount(0);
   await claude.check();
   const notice = form.getByRole('status', { name: 'Claude round check' });

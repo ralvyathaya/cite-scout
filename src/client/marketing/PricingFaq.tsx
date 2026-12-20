@@ -15,7 +15,7 @@ const pricingFaq = [
   {
     question: 'What is included in the pilot?',
     answer:
-      'Three fixed questions, an initial check, and one follow-up scheduled 72 hours after the initial checks end. No card required. The trial expires 14 days after it starts. Availability and usage limits can delay checks or prevent a retry. Contact us to start the pilot.',
+      'The guided pilot uses your account’s single free trial. It starts with three fixed questions on Perplexity. We schedule a follow-up for successful checks 72 hours after the first round ends. Availability and usage limits can delay checks. The pilot lasts 14 days from your first check. No card required.',
   },
   {
     question: 'How are checks counted?',
@@ -46,7 +46,7 @@ const pricingFaq = [
 const trialItem = {
   question: 'What is included in the 7-day trial?',
   answer:
-    'One website, three buyer questions in ChatGPT Search and one scheduled follow-up. Your trial starts after the first check is requested. You can keep reading the results after it ends. A paid subscription starts only when you choose a plan and complete checkout.',
+    'One website, three buyer questions in ChatGPT Search and one scheduled follow-up. Each account gets one free trial, including any guided pilot. Your trial starts when you request the first check. You can keep reading the results after it ends. A paid subscription starts only when you choose a plan and complete checkout.',
 };
 
 /**

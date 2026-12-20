@@ -32,12 +32,17 @@ if (command === 'enroll') {
   output = `INSERT OR IGNORE INTO pilot_enrollments
     (user_id,qualified_at,manual_check_at,role,authority_confirmed,example_verified)
     SELECT id,${String(now)},${String(checked)},${quoted(value.role)},1,1 FROM users
-    WHERE id=${user} AND (SELECT count(*) FROM pilot_enrollments)<10;
+    WHERE id=${user} AND (SELECT count(*) FROM pilot_enrollments)<10
+    AND NOT EXISTS (SELECT 1 FROM geo_trials WHERE user_id=${user});
 INSERT OR IGNORE INTO product_events
     (id,dedupe_key,name,user_id,received_at,occurred_at,source,assisted,properties_json)
     SELECT ${id},${quoted(`pilot_qualified:${value.userId}`)},'pilot_qualified',user_id,${String(now)},qualified_at,'operator',${String(Number(value.assisted))},'{"policyVersion":"pilot-v2-1"}'
-    FROM pilot_enrollments WHERE user_id=${user};
-SELECT user_id,trial_state,policy_version FROM pilot_enrollments WHERE user_id=${user};`;
+    FROM pilot_enrollments WHERE user_id=${user}
+    AND NOT EXISTS (SELECT 1 FROM geo_trials WHERE user_id=${user});
+SELECT user_id,trial_state,policy_version FROM pilot_enrollments WHERE user_id=${user}
+  AND NOT EXISTS (SELECT 1 FROM geo_trials WHERE user_id=${user})
+UNION ALL
+SELECT user_id,'TRIAL_ALREADY_USED',NULL FROM geo_trials WHERE user_id=${user};`;
 } else {
   const value = z
     .object({

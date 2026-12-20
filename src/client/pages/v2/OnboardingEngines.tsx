@@ -76,7 +76,6 @@ export function OnboardingEngines({
       {rows.map((engine) => {
         const checked = chosen.includes(engine);
         const capability = capabilities?.engines[engine];
-        const optional = optionalGeoEngines.includes(engine);
         return (
           <label key={engine} className="onb-engine">
             <input
@@ -98,10 +97,8 @@ export function OnboardingEngines({
             <EngineIcon engine={engine} tile />
             <span>
               {geoSurfaces[engine].label}{' '}
-              {(optional || (capability && !capability.available)) && (
-                <span className="onb-engine-note">
-                  {optional ? 'Optional' : 'Not available yet'}
-                </span>
+              {capability && !capability.available && (
+                <span className="onb-engine-note">Not available yet</span>
               )}
             </span>
           </label>

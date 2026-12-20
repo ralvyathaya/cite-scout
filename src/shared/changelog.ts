@@ -28,7 +28,7 @@ export const changelog: readonly ChangelogEntry[] = [
       'A report period with no new answer now shows the latest saved answer instead of an empty page.',
       'The app has an account menu, a notification center and a setup checklist.',
       'Markets show real country flags, and brand logos no longer sit in a frame.',
-      'Pricing explains how checks are counted for each round, including the optional Claude engine.',
+      'The pricing page explains how adding Claude affects the number of checks in a round.',
     ],
   },
   {

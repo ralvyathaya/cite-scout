@@ -82,7 +82,6 @@ import type { Billing, WorkspaceContext } from './Workspace';
 import {
   geoRoundFit,
   geoSurfaces,
-  optionalGeoEngines,
   type GeoAllowance,
   type GeoEngine,
   type GeoObservation,
@@ -573,7 +572,7 @@ export function GeoMonitor({
   const scheduleWarning =
     settings.data?.dailyEnabled && schedule && schedule.checksPerRound > 0
       ? schedule.fit === 'over_daily_limit'
-        ? `Daily schedule needs ${String(schedule.checksPerRound)} checks per round (${String(schedule.activePrompts)} prompts × ${String(schedule.engines.length)} engines), but your plan allows ${String(dailyLimit)} per day. Scheduled checks are skipped until you pause prompts or remove engines${schedule.engines.includes('claude_web_search') ? ', such as the optional Claude engine' : ''}.`
+        ? `Daily schedule needs ${String(schedule.checksPerRound)} checks per round (${String(schedule.activePrompts)} prompts × ${String(schedule.engines.length)} engines), but your plan allows ${String(dailyLimit)} per day. Pause prompts or remove engines to fit your daily allowance and resume scheduled checks.`
         : schedule.fit === 'over_remaining_today'
           ? `Today’s scheduled round still needs ${String(schedule.pendingToday)} checks and ${String(schedule.remainingToday)} are left today. It is skipped today and tries again after the UTC reset.`
           : null
@@ -5622,7 +5621,6 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
                 return (
                   <label
                     key={engine}
-                    title={capability?.reason ?? undefined}
                     className={`flex min-w-0 items-start gap-2.5 border-b px-2 py-3 ${checked ? 'bg-surface-selected [&_.text-muted-foreground]:text-text-secondary' : 'hover:bg-surface-subtle'}`}
                   >
                     <input
@@ -5648,7 +5646,6 @@ export function GeoSettingsPanel({ summary = false }: { summary?: boolean }) {
                         {geoSurfaces[engine].label}
                       </span>
                       <span className={`block ${small}`}>
-                        {optionalGeoEngines.includes(engine) && 'Optional · '}
                         {outsidePlan
                           ? 'Outside your current plan'
                           : capability?.available

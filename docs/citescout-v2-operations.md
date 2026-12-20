@@ -29,6 +29,17 @@ npm run check:v2
 
 ## Enrollment (maksimum 10 akun qualified)
 
+Setiap akun mendapat satu kesempatan uji coba gratis. Demo, pembuatan akun dan permintaan
+informasi tidak memakai jatah. Jelaskan aturan ini dan minta persetujuan peserta sebelum
+pendaftaran. Pendaftaran yang berhasil mengalokasikan jatah untuk pilot Perplexity. Masa
+14 hari dimulai saat pemeriksaan awal dimulai. Pengecekan ulang untuk pertanyaan yang
+berhasil dijadwalkan 72 jam setelah putaran awal selesai.
+
+Pastikan migrasi `0018_one_trial_per_account` sudah diterapkan pada lingkungan tujuan.
+Jika hasil berisi `TRIAL_ALREADY_USED`, akun sudah memakai trial ChatGPT Search. Hentikan
+pendaftaran, termasuk jika trial itu sudah dihentikan atau kedaluwarsa. Jangan menghapus
+riwayat untuk membuka kesempatan baru.
+
 Peserta membuat akun terlebih dahulu. Founder memperoleh user ID, memastikan role B2B SaaS dan empat kriteria qualification dalam spec. Jangan enroll akun founder/dogfood ke cohort evaluasi. Tidak mengganti peserta tidak aktif untuk memperbaiki denominator.
 
 Simpan input **di luar Git**, misalnya `C:\private\enrollment.json`:
@@ -52,7 +63,7 @@ npx tsx scripts/pilot.ts enroll C:\private\enrollment.json | Set-Content -Encodi
 npx wrangler d1 execute DB --remote --config wrangler.production.jsonc --file C:\private\enrollment.sql
 ```
 
-Gunakan `--local --config wrangler.jsonc` untuk database development. Hasil SELECT harus berisi enrollment; hasil kosong berarti user tidak ada atau cohort sudah penuh. Menjalankan ulang input tidak memberi trial kedua. Jika proses terputus setelah enrollment sebelum event, jalankan ulang SQL yang sama untuk melengkapi event idempotent.
+Gunakan `--local --config wrangler.jsonc` untuk database development. Pastikan hasil SELECT berisi status `eligible` sebelum memulai pilot. Hasil kosong berarti user tidak ada atau cohort sudah penuh. Menjalankan ulang input tidak memberi trial kedua. Jika proses terputus setelah enrollment sebelum event, jalankan ulang SQL yang sama untuk melengkapi event idempotent.
 
 ## Ledger interpretasi privat
 

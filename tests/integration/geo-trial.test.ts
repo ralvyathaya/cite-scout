@@ -10,6 +10,7 @@ import { readGeoRun, startGeoRun } from '../../src/server/v2/geo-store';
 import { processGeoCollectors } from '../../src/server/v2/collectors';
 import { queueGeoAnalysis } from '../../src/server/v2/analysis';
 import { geoTrialRequestSchema } from '../../src/shared/geo-trial';
+import { startScan } from '../../src/server/v2/scans';
 
 const at = new Date('2026-10-23T00:30:00Z');
 const input = geoTrialRequestSchema.parse({});
@@ -69,6 +70,89 @@ afterEach(async () => {
       .bind(JSON.stringify(reservations.results.map(({ reservation_id }) => reservation_id))),
     db.prepare('DELETE FROM geo_trials'),
   ]);
+});
+
+function enrollPilot(env: CloudflareBindings, userId: string) {
+  return env.DB.prepare(
+    `INSERT OR IGNORE INTO pilot_enrollments
+      (user_id,qualified_at,manual_check_at,role,authority_confirmed,example_verified)
+      VALUES (?,?,?,'founder',1,1)`,
+  )
+    .bind(userId, at.getTime(), at.getTime())
+    .run();
+}
+
+describe('one free trial per account', () => {
+  it('reserves a pilot even before project setup and after the pilot ends', async () => {
+    const env = bindings();
+    const { userId, projectId } = await owner(env);
+    await env.DB.prepare('DELETE FROM projects WHERE id=?').bind(projectId).run();
+    await enrollPilot(env, userId);
+    expect(await readGeoTrial(env, userId, at)).toMatchObject({ reason: 'ineligible' });
+    await env.DB.prepare("UPDATE pilot_enrollments SET trial_state='expired' WHERE user_id=?")
+      .bind(userId)
+      .run();
+    await expect(startGeoTrial(env, userId, input, at)).rejects.toThrow('GEO_TRIAL_UNAVAILABLE');
+  });
+
+  it('keeps the trial with the account after stopping it or removing the project', async () => {
+    const env = bindings();
+    const { userId, projectId } = await owner(env);
+    await startGeoTrial(env, userId, input, at);
+    expect((await enrollPilot(env, userId)).meta.changes).toBe(0);
+    await stopGeoTrial(env, userId, at);
+    await env.DB.prepare('DELETE FROM projects WHERE id=?').bind(projectId).run();
+    expect((await enrollPilot(env, userId)).meta.changes).toBe(0);
+    expect(await readGeoTrial(env, userId, at)).toMatchObject({ reason: 'ineligible' });
+    await env.DB.prepare('DELETE FROM users WHERE id=?').bind(userId).run();
+    expect(await env.DB.prepare('SELECT user_id,project_id FROM geo_trials').first()).toEqual({
+      user_id: null,
+      project_id: null,
+    });
+  });
+
+  it('admits exactly one path during competing requests, without duplicate work', async () => {
+    const env = bindings();
+    const { userId, projectId } = await owner(env);
+    const [geo] = await Promise.allSettled([
+      startGeoTrial(env, userId, input, at),
+      enrollPilot(env, userId),
+      enrollPilot(env, userId),
+    ]);
+    const pilot = await env.DB.prepare('SELECT 1 FROM pilot_enrollments WHERE user_id=?')
+      .bind(userId)
+      .first();
+    expect(geo.status).toBe(pilot ? 'rejected' : 'fulfilled');
+    const counts = await env.DB.prepare(
+      `SELECT (SELECT count(*) FROM geo_trials WHERE project_id=?) AS trials,
+       (SELECT count(*) FROM scan_runs WHERE project_id=?) AS runs,
+       (SELECT count(*) FROM provider_call_reservations WHERE user_id=?) AS checks`,
+    )
+      .bind(projectId, projectId, userId)
+      .first();
+    expect(counts).toEqual(
+      pilot ? { trials: 0, runs: 0, checks: 0 } : { trials: 1, runs: 1, checks: 3 },
+    );
+  });
+
+  it('refuses a pilot baseline after an expired GEO trial even when GEO is off', async () => {
+    const env = bindings();
+    const { userId, projectId } = await owner(env);
+    await startGeoTrial(env, userId, input, at);
+    await env.DB.prepare('UPDATE projects SET v2_enabled_at=? WHERE id=?')
+      .bind(at.getTime(), projectId)
+      .run();
+    const later = new Date(at.getTime() + 8 * 86400000);
+    expect((await readGeoTrial(env, userId, later)).state).toBe('expired');
+    await expect(
+      startScan(bindings({ GEO_TRIAL_ENABLED: 'false' }), userId, 'baseline', later),
+    ).rejects.toThrow('TRIAL_ALREADY_USED');
+    expect(
+      await env.DB.prepare("SELECT id FROM scan_runs WHERE project_id=? AND trigger_type='trial'")
+        .bind(projectId)
+        .first(),
+    ).toBeNull();
+  });
 });
 
 describe('GEO trial admission and spending', () => {

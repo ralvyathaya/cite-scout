@@ -424,6 +424,32 @@ test('unavailable AI setup keeps the website and offers setup by hand', async ({
   expect(calls).toBe(1);
 });
 
+test('the guided pilot explains the single trial before starting a Perplexity baseline', async ({
+  page,
+}) => {
+  const { mutations } = await mockWorkspace(page, {
+    ...newAccount,
+    enrolled: true,
+    trial: { state: 'eligible', startedAt: null, expiresAt: null, followupDueAt: null },
+  });
+  const scans: unknown[] = [];
+  await page.route('**/api/v2/scans', async (route) => {
+    scans.push(route.request().postDataJSON());
+    await route.fulfill({ status: 503, json: { error: { message: 'Pilot check paused.' } } });
+  });
+  await page.goto('/app/onboarding');
+  await manualSetup(page, undefined, async () => {
+    await expect(engine(page, 'Perplexity')).toBeChecked();
+    await expect(engine(page, 'Perplexity')).toBeDisabled();
+  });
+  await expect(page.getByText(/14-day Perplexity pilot starts/)).toContainText('one free trial');
+  expect(mutations).toEqual([]);
+  await next(page, 'Save and run my first check');
+  await expect(page.getByText('Pilot check paused.')).toBeVisible();
+  expect(scans).toEqual([{ mode: 'baseline' }]);
+  expect(mutations).toEqual(['/api/v2/project', '/api/v2/scans']);
+});
+
 test('an existing Perplexity subscription runs the first check only after the final confirmation', async ({
   page,
 }) => {
@@ -496,7 +522,7 @@ test('a paid plan can opt into Claude, sees the round warning and saves the choi
   await next(page, 'Looks right');
   await next(page, 'Write my prompts');
   await expect(page.getByText('5 of 5 prompts selected')).toBeVisible();
-  const claude = engine(page, /Claude/);
+  const claude = engine(page, /^Claude$/);
   await expect(claude).not.toBeChecked();
   const warning = page.getByText('With Claude, one round is 20 checks.', { exact: false });
   await expect(warning).toHaveCount(0);

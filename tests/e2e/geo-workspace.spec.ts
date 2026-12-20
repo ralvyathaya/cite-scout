@@ -459,6 +459,7 @@ test('engine availability explains customer options without internal setup detai
     .filter({ has: page.getByRole('checkbox', { name: 'OpenAI Web Search API', exact: true }) });
   await expect(openai).toContainText('Currently unavailable');
   await expect(openai).not.toContainText('OPENAI_API_KEY');
+  await expect(openai).not.toHaveAttribute('title', /OPENAI_API_KEY/);
   await expect(openai).not.toContainText('gpt-6-luna');
   await expect(page.getByRole('combobox')).toHaveCount(0);
 });

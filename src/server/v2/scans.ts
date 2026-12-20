@@ -154,6 +154,12 @@ export async function startScan(
   if (mode === 'today' && !paid) throw new Error('PAID_ACCESS_REQUIRED');
   if (mode === 'today' && enrollment?.paid_starts_at && enrollment.paid_starts_at > now.getTime())
     throw new Error('PAID_STARTS_NEXT_UTC_DAY');
+  // Older enrollments may predate the cross-trial guard. Paid runs and retries are unaffected.
+  if (
+    mode === 'baseline' &&
+    (await statement(env, 'SELECT 1 FROM geo_trials WHERE user_id=?', userId).first())
+  )
+    throw new Error('TRIAL_ALREADY_USED');
   if (mode === 'baseline' && (paid || enrollment?.trial_state !== 'eligible'))
     throw new Error(enrollment ? 'TRIAL_ALREADY_USED' : 'PILOT_ENROLLMENT_REQUIRED');
   const context = await freeze(env, project);

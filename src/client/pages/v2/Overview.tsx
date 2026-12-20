@@ -106,7 +106,7 @@ function LegacyOverview({ configurationAvailable }: { configurationAvailable: bo
             {reason ??
               (data.canScan
                 ? 'Perplexity · daily checks within your usage allowance.'
-                : 'Start your trial baseline.')}
+                : 'Start your 14-day Perplexity pilot. This is your one free trial.')}
           </p>
         </div>
       </div>
