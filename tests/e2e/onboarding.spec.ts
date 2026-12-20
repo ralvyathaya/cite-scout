@@ -522,7 +522,7 @@ test('a paid plan can opt into Claude, sees the round warning and saves the choi
   await next(page, 'Looks right');
   await next(page, 'Write my prompts');
   await expect(page.getByText('5 of 5 prompts selected')).toBeVisible();
-  const claude = engine(page, /Claude/);
+  const claude = engine(page, /^Claude$/);
   await expect(claude).not.toBeChecked();
   const warning = page.getByText('With Claude, one round is 20 checks.', { exact: false });
   await expect(warning).toHaveCount(0);

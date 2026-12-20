@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+const claudeQualifier = /claude\s*\(?(?:optional|internal)\b|\b(?:optional|internal)\s+claude/i;
+
 test('only the homepage has its hero heading in the initial HTML', async ({ request }) => {
   const homepage = await request.get('/?utm_source=bing');
   expect(homepage.status()).toBe(200);
@@ -33,6 +35,7 @@ test.describe('public visitor', () => {
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       const copy = await page.locator('body').textContent();
+      expect(copy).not.toMatch(claudeQualifier);
       expect(copy).not.toMatch(
         /owner preview|legacy|synthetic|fixture|collector|provider calls|bounded recovery|baseline phase closes|founder-assisted/i,
       );
@@ -265,7 +268,7 @@ test.describe('public visitor', () => {
       'Each plan starts with Perplexity, OpenAI Web Search API, and Google AI Overviews. You can add Claude in Settings.',
     );
     expect(body).toContain('3 AI search engines by default');
-    expect(body).not.toMatch(/Claude\s*(?:\(optional\)|optional)/i);
+    expect(body).not.toMatch(claudeQualifier);
     expect(body).not.toContain('4 AI search engines');
     await page.screenshot({
       path: testInfo.outputPath('pricing-plans-annual.png'),
@@ -353,6 +356,7 @@ test.describe('public visitor', () => {
     await expect(page).toHaveURL(/\/changelog$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Changelog');
     await expect(page).toHaveTitle('Changelog — CiteScout');
+    await expect(page.locator('main')).not.toContainText(claudeQualifier);
     const dates = await page
       .locator('main time')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('datetime') ?? ''));
