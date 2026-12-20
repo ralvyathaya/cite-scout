@@ -173,8 +173,12 @@ Keep GEO flags off/zero while gates are unresolved. A production `AI` binding or
 The trial starts from the final setup step or Overview after email verification. It takes three buyer
 questions and uses the default United States and English trial scope. The scheduler checks the same eligible
 questions again about 72 hours after the baseline settles, within the seven-day window. A changed
-brand context or an unusable baseline can prevent the second check. Paid monitoring and the older
-pilot retain their existing access rules.
+brand context or an unusable baseline can prevent the second check. Each account can use one
+free trial across ChatGPT Search and the guided Perplexity pilot. Enrolling in the pilot reserves
+that choice before project setup. Stopping a trial or deleting a project does not renew eligibility.
+Paid monitoring retains its existing access rules. Apply `0018_one_trial_per_account` before
+deploying the updated Worker or using the enrollment script. The migration links existing trial
+receipts to their project owners. Deleting an account clears that link.
 
 Leave `GEO_TRIAL_ENABLED` off until the deployment candidate passes an owner-only staging run.
 Provision a stable `GEO_TRIAL_KEY` secret of at least 32 characters and apply the additive D1

@@ -675,6 +675,10 @@ export const geoTrials = sqliteTable(
   'geo_trials',
   {
     id: text('id').primaryKey(),
+    // Keep trial history across project deletion, but detach it when the account is erased.
+    userId: text('user_id')
+      .unique()
+      .references(() => users.id, { onDelete: 'set null' }),
     projectId: text('project_id')
       .unique()
       .references(() => projects.id, { onDelete: 'set null' }),

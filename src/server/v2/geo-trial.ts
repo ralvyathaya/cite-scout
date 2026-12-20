@@ -71,17 +71,23 @@ export function publicGeoTrialAvailable(env: CloudflareBindings, at = new Date()
 async function trialIdentity(env: CloudflareBindings, userId: string, at: Date) {
   const config = getConfig(env);
   const ownerRequired = config.DEPLOYMENT_ENV === 'staging';
-  const user = await sql(env, 'SELECT email,email_verified FROM users WHERE id=?', userId).first<{
-    email: string;
-    email_verified: number;
-  }>();
   if (ownerRequired && userId !== internalTestUserId(env, at)) return 'paused';
   if (!geoTrialConfigured(env, at) || !config.GEO_TRIAL_KEY) return 'paused';
+  // A pilot can be reserved before onboarding creates a project.
+  const user = await sql(
+    env,
+    `SELECT email,email_verified,
+      (EXISTS(SELECT 1 FROM pilot_enrollments WHERE user_id=u.id)
+       OR EXISTS(SELECT 1 FROM geo_trials WHERE user_id=u.id)) AS trial_used
+     FROM users u WHERE id=?`,
+    userId,
+  ).first<{ email: string; email_verified: number; trial_used: number }>();
   if (!user?.email_verified) return 'unverified';
+  if (user.trial_used) return 'ineligible';
   const project = await sql(
     env,
     `SELECT id,canonical_domain,
-    (${paidProjectSql(env)} OR EXISTS(SELECT 1 FROM pilot_enrollments WHERE user_id=p.user_id)) AS ineligible
+    (${paidProjectSql(env)}) AS ineligible
     FROM projects p WHERE user_id=?`,
     at.getTime(),
     userId,
@@ -223,8 +229,8 @@ export async function startGeoTrial(
     sql(
       env,
       `INSERT OR IGNORE INTO geo_trials
-      (id,project_id,account_key,domain_key,starts_at,expires_at,baseline_run_id,follow_up_run_id)
-      SELECT ?,p.id,?,?,?,?,?,? FROM projects p JOIN users u ON u.id=p.user_id
+      (id,user_id,project_id,account_key,domain_key,starts_at,expires_at,baseline_run_id,follow_up_run_id)
+      SELECT ?,p.user_id,p.id,?,?,?,?,?,? FROM projects p JOIN users u ON u.id=p.user_id
       WHERE p.id=? AND p.user_id=? AND p.context_version=? AND p.updated_at=? AND p.canonical_domain=? AND u.email_verified=1 AND u.email=?
       AND NOT (${paidProjectSql(env)} OR EXISTS(SELECT 1 FROM pilot_enrollments WHERE user_id=p.user_id))
       AND (SELECT count(*) FROM prompts q WHERE q.project_id=p.id AND q.enabled=1 AND q.archived_at IS NULL)=3

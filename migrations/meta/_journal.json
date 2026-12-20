@@ -127,6 +127,13 @@
       "when": 1797514154774,
       "tag": "0017_email_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1797756661241,
+      "tag": "0018_one_trial_per_account",
+      "breakpoints": true
     }
   ]
 }

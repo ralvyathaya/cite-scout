@@ -39,6 +39,7 @@ for (const name of [
   '0015_mcp_tokens',
   '0016_remove_lemonsqueezy',
   '0017_email_preferences',
+  '0018_one_trial_per_account',
 ]) {
   if (name === '0002_citescout_v2')
     db.exec(`
@@ -69,6 +70,18 @@ for (const name of [
   if (name === '0007_geo_processing_usage')
     db.exec(`INSERT INTO geo_processing_attempts(id,request_id,kind,provider,input_hash,input_json,state,estimated_cost_usd,created_at,due_at)
       VALUES('retained-processing','retained-request','analysis','workers_ai','retained-hash','{}','failed','0.01',1767225600000,1767225600000)`);
+  if (name === '0018_one_trial_per_account') {
+    // Simulate an expired GEO trial and an unused pilot grant from before the shared rule.
+    db.exec(`
+      INSERT INTO users(id,name,email,created_at,updated_at) VALUES('overlap','Test','overlap@example.test',1,1);
+      INSERT INTO projects(id,user_id,name,brand_name,canonical_domain,v2_enabled_at,created_at,updated_at)
+        VALUES('old-project','overlap','Test','Test','overlap.test',1,1,1);
+      INSERT INTO pilot_enrollments(user_id,qualified_at,manual_check_at,role,authority_confirmed,example_verified)
+        VALUES('overlap',1,1,'founder',1,1);
+      INSERT INTO geo_trials(id,project_id,account_key,domain_key,starts_at,expires_at,baseline_run_id,follow_up_run_id)
+        VALUES('expired','old-project','account','domain',1,2,'first','second');
+    `);
+  }
   db.exec(readFileSync(`migrations/${name}.sql`, 'utf8'));
 }
 assert.ok(legacyAnswer);
@@ -193,6 +206,17 @@ const env = {
   PER_USER_MONTHLY_PROVIDER_CALL_CAP: '350',
 } as unknown as CloudflareBindings;
 const now = new Date('2026-10-08T12:00:00Z');
+assert.equal(
+  db.prepare("SELECT user_id FROM geo_trials WHERE id='expired'").get()?.user_id,
+  'overlap',
+);
+await assert.rejects(startScan(env, 'overlap', 'baseline', now), /TRIAL_ALREADY_USED/);
+assert.equal(
+  db.prepare("SELECT count(*) AS n FROM scan_runs WHERE project_id='old-project'").get()?.n,
+  0,
+);
+db.exec("DELETE FROM users WHERE id='overlap'");
+assert.equal(db.prepare("SELECT user_id FROM geo_trials WHERE id='expired'").get()?.user_id, null);
 // The first request after sign-in must work for both upgraded and new accounts.
 const legacyWorkspace = await projectPayload(env, 'legacy');
 assert.equal(legacyWorkspace.project?.id, 'legacy');
@@ -326,6 +350,11 @@ try {
   await processDueScans(env, 20, new Date(now.getTime() + 86400000));
   assert.equal(calls, 12);
   assert.equal((await readRun(env, 'failure', failed))?.status, 'failed');
+  assert.equal(
+    db.prepare("SELECT followup_due_at FROM pilot_enrollments WHERE user_id='failure'").get()
+      ?.followup_due_at,
+    null,
+  );
   seed('capped');
   await startScan(env, 'capped', 'baseline', now);
   await processDueScans({ ...env, GLOBAL_DAILY_PROVIDER_CALL_CAP: '1' }, 20, now);
@@ -399,6 +428,29 @@ try {
     'reserved',
     'Legacy recovery cannot retire a GEO collector lease',
   );
+  await cancelTrial(env, 'cross-provider-cap');
+  // Two answers succeeded. Exhaust the last one's retry, then check the 72-hour boundary.
+  seed('partial');
+  const partial = await startScan(env, 'partial', 'baseline', sharedBudgetDay);
+  await processDueScans(env, 2, sharedBudgetDay);
+  fail = true;
+  await processDueScans(env, 1, sharedBudgetDay);
+  await processDueScans(env, 1, new Date(sharedBudgetDay.getTime() + 86400000));
+  assert.equal((await readRun(env, 'partial', partial))?.status, 'partial');
+  fail = false;
+  const beforeFollowUp = calls;
+  const completed = db.prepare('SELECT completed_at FROM scan_runs WHERE id=?').get(partial);
+  const due = Number(completed?.completed_at) + 3 * 86400000;
+  assert.equal(
+    db.prepare("SELECT followup_due_at FROM pilot_enrollments WHERE user_id='partial'").get()
+      ?.followup_due_at,
+    due,
+  );
+  await processDueScans(env, 20, new Date(due - 1));
+  assert.equal(calls, beforeFollowUp);
+  await processDueScans(env, 20, new Date(due));
+  assert.equal(calls - beforeFollowUp, 2, 'Only the two successful prompts should run again');
+  assert.equal((await questionRows(env, 'partial')).summary.comparable, 2);
   console.log(
     'V2 self-check passed: migration, trial/retry/caps, concurrent claims, evidence, ownership, refund ordering, cohort SQL and deletion.',
   );
