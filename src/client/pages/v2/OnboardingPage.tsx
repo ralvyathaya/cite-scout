@@ -168,7 +168,7 @@ export function V2Onboarding() {
           engines: ['perplexity'],
           note: data.plan
             ? 'Your plan checks your prompts on Perplexity.'
-            : 'Your first check uses Perplexity.',
+            : 'Your guided pilot uses Perplexity and counts as your one free trial.',
         }
       : canStartTrial
         ? {
@@ -705,7 +705,9 @@ export function V2Onboarding() {
                 {reviewMode
                   ? 'Finish the review. Nothing is saved and no check runs.'
                   : baseline
-                    ? 'We save your project and start your first check. Answers usually appear on the Prompts page within a few minutes. Your dashboard then shows what to do next.'
+                    ? data.canScan
+                      ? 'We save your project and start your first check. Follow its progress on the Prompts page.'
+                      : 'Your 14-day Perplexity pilot starts with this check. This is your one free trial. Follow its progress on the Prompts page.'
                     : canStartTrial
                       ? trialSummary
                       : 'We save your project. Then your dashboard shows what to do next: run your first check.'}

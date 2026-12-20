@@ -3,7 +3,7 @@ import type { GeoTrial } from '../../../shared/geo-trial';
 import { useResource } from './api';
 
 export const trialSummary =
-  'Check three buyer questions in ChatGPT Search for the United States in English. We schedule one follow-up about 72 hours after the first checks finish. Up to six checks in total. No card required.';
+  'Check three buyer questions in ChatGPT Search for the United States in English. We schedule one follow-up about 72 hours after the first checks finish. Up to six checks in total. One free trial per account. No card required.';
 
 export function trialRunPath(runId: string | null) {
   return runId ? `/app/overview?geoRun=${encodeURIComponent(runId)}` : '/app/overview';

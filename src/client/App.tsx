@@ -107,8 +107,8 @@ function PilotOffer({ trialAvailable }: { trialAvailable: boolean }) {
       <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">
         <p>
           Check three buyer questions in ChatGPT Search with a follow-up about 72 hours after the
-          first checks finish. No card required. You can keep reading your saved results after the
-          trial ends.
+          first checks finish. One free trial per account, including any guided pilot. No card
+          required. You can keep reading your saved results after the trial ends.
         </p>
         <Button asChild>
           <Link to={trialSignupPath}>
@@ -120,12 +120,12 @@ function PilotOffer({ trialAvailable }: { trialAvailable: boolean }) {
   return (
     <div className="space-y-2 text-xs leading-relaxed text-muted-foreground">
       <p>
-        Try 3 buyer questions with an initial check and one follow-up. New monitoring plans start at
-        ${publicPlans[0].monthlyPriceUsd}/month and are being prepared for public availability.
+        Explore three buyer questions with a guided 14-day Perplexity pilot. We schedule a follow-up
+        for questions that returned an answer, 72 hours after the first round ends.
       </p>
       <p>
-        The follow-up is scheduled 72 hours after the initial checks end. No card required.
-        Availability and usage limits can delay checks; you can review their status in Settings.
+        One free trial per account. Joining the pilot uses your trial. No card required. Monitoring
+        plans start at ${publicPlans[0].monthlyPriceUsd}/month and are coming soon.
       </p>
       <p>
         We can help you start the pilot.{' '}

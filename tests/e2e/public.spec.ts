@@ -260,6 +260,7 @@ test.describe('public visitor', () => {
     await expect(page.getByRole('status')).toContainText('Setup does not purchase a subscription');
     const body = await page.locator('body').innerText();
     expect(body).not.toMatch(/\$19|most popular|Gemini|AI agent|multi-brand|ChatGPT Search/i);
+    expect(body).toContain('One free trial per account. Joining the pilot uses your trial.');
     expect(body).toContain(
       'Each plan starts with Perplexity, OpenAI Web Search API, and Google AI Overviews. You can add Claude in Settings.',
     );

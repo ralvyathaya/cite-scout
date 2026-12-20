@@ -128,13 +128,12 @@ test('setup restores a draft on refresh and only starts the trial after consent'
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Ready to start' })).toBeVisible();
   await expect(page.getByText('3 selected', { exact: true })).toBeVisible();
+  await expect(page.getByText(/One free trial per account/)).toBeVisible();
   expect(writes).toEqual([]);
   await page.getByRole('button', { name: 'Create workspace & start trial' }).click();
   await expect(page).toHaveURL('/app/overview?geoRun=trial-baseline');
   expect(writes).toEqual(['project', 'start']);
-  expect(
-    await page.evaluate(() => sessionStorage.getItem('citescout:onboarding:v1')),
-  ).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('citescout:onboarding:v1'))).toBeNull();
 });
 
 test('saving a project for later leaves trial initiation available from Overview', async ({
@@ -147,6 +146,7 @@ test('saving a project for later leaves trial initiation available from Overview
   await expect(page).toHaveURL('/app/overview');
   expect(writes).toEqual(['project']);
   const offer = page.getByRole('region', { name: 'Start your 7-day trial' });
+  await expect(offer).toContainText('One free trial per account.');
   await offer.getByRole('button', { name: 'Start free trial' }).click();
   await expect(page).toHaveURL('/app/overview?geoRun=trial-baseline');
   await expect(page.getByRole('region', { name: 'Your ChatGPT Search trial' })).toContainText(
